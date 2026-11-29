@@ -88,16 +88,9 @@ export default defineConfig({
         },
       },
     },
-    minify: 'terser',
-    terserOptions: {
-      compress: {
-        passes: 2,
-        drop_debugger: true,
-      },
-      format: {
-        comments: false,
-      },
-    },
+    // Vite 8 ships the rolldown/oxc minifier by default; it needs no extra
+    // config and drops `debugger` statements out of the box.
+    minify: 'oxc',
     sourcemap: process.env.NODE_ENV !== 'production',
     cssCodeSplit: true,
     assetsInlineLimit: 4096,
