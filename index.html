@@ -1,137 +1,55 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta property="csp-nonce" content="" />
-    <title>CatalystLab — Multi-Dimensional Web Health & Telemetry Platform</title>
-    <meta name="description" content="Precision auditing for the modern engineering stack. Multi-dimensional web health, architecture intelligence & automated telemetry diagnostics across 42 global edge nodes." />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CatalystLab — Scored Picks for Makers, Students and Home Labs</title>
+    <meta name="description" content="Reviews and buying guides for USB-C hubs, mini PCs, soldering kits, microscopes, SSDs and STEM kits — every score from the published Catalyst Score rubric." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111827" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
-    <meta name="theme-color" content="#FFFFFF" />
+    <meta name="theme-color" content="#0C1222" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <meta name="color-scheme" content="light dark" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="dns-prefetch" href="https://fonts.googleapis.com">
-    <link rel="dns-prefetch" href="https://fonts.gstatic.com">
-    <link rel="dns-prefetch" href="https://images.unsplash.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
-    <script>
-      // Pre-paint theme & strict-CSP runtime hygiene (Plan 3.8: zero 'unsafe-inline').
-      (function () {
-        try {
-          var meta = document.querySelector('meta[property="csp-nonce"]');
-          var nonce = meta ? meta.getAttribute('content') : '';
-          if (nonce && typeof Document !== 'undefined') {
-            var origCreate = Document.prototype.createElement;
-            Document.prototype.createElement = function (tagName, options) {
-              var el = origCreate.call(this, tagName, options);
-              if (tagName && String(tagName).toLowerCase() === 'style' && !el.nonce) {
-                el.nonce = nonce;
-              }
-              return el;
-            };
-          }
-          if (typeof Element !== 'undefined') {
-            var origSetAttr = Element.prototype.setAttribute;
-            Element.prototype.setAttribute = function (name, value) {
-              var lower = name ? String(name).toLowerCase() : '';
-              if (lower.indexOf('on') === 0 && value === 'return;') {
-                if (lower in this) {
-                  this[lower] = function () {};
-                }
-                return;
-              }
-              return origSetAttr.call(this, name, value);
-            };
-          }
-          if (typeof CSSStyleDeclaration !== 'undefined') {
-            var desc = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText');
-            if (desc && desc.set && desc.configurable) {
-              Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
-                configurable: true,
-                enumerable: desc.enumerable,
-                get: desc.get,
-                set: function (val) {
-                  var str = String(val || '');
-                  var parts = str.split(';');
-                  for (var i = 0; i < parts.length; i++) {
-                    var idx = parts[i].indexOf(':');
-                    if (idx > 0) {
-                      var prop = parts[i].slice(0, idx).trim();
-                      var raw = parts[i].slice(idx + 1).trim();
-                      var imp = /!important$/i.test(raw);
-                      this.setProperty(prop, imp ? raw.replace(/\s*!important$/i, '') : raw, imp ? 'important' : '');
-                    }
-                  }
-                }
-              });
-            }
-          }
-          var saved = localStorage.getItem('catalystlab_theme_preference');
-          var theme = (saved === 'light' || saved === 'dark' || saved === 'system') ? saved : 'light';
-          var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var root = document.documentElement;
-          root.setAttribute('data-theme', dark ? 'dark' : 'light');
-          root.style.setProperty('color-scheme', dark ? 'dark' : 'light');
-          if (dark) root.classList.add('dark');
-        } catch (e) { /* noop */ }
-      })();
-    </script>
+    <meta name="color-scheme" content="light" />
     <link rel="canonical" href="https://www.catalystlab.tech/" />
-    <link rel="alternate" type="application/rss+xml" title="CatalystLab Engineering & Web Telemetry RSS Feed" href="https://www.catalystlab.tech/rss.xml" />
+    <link rel="alternate" type="application/rss+xml" title="The Lab Notebook — CatalystLab" href="https://www.catalystlab.tech/rss.xml" />
     <meta property="og:site_name" content="CatalystLab" />
-    <meta property="og:title" content="CatalystLab — Multi-Dimensional Web Health & Telemetry" />
-    <meta property="og:description" content="Precision auditing for the modern engineering stack. Multi-dimensional web health, architecture intelligence & automated telemetry diagnostics across 42 global edge nodes." />
+    <meta property="og:title" content="CatalystLab — Scored Picks for Makers, Students and Home Labs" />
+    <meta property="og:description" content="Reviews and buying guides for mini PCs, USB-C hubs, soldering kits, microscopes and STEM gear — scored with the published Catalyst Score rubric." />
     <meta property="og:image" content="https://www.catalystlab.tech/og-image.png" />
     <meta property="og:url" content="https://www.catalystlab.tech/" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@CatalystLab" />
-    <meta name="twitter:creator" content="@CatalystLab" />
-    <meta name="twitter:title" content="CatalystLab — Engineering Telemetry & Diagnostics" />
-    <meta name="twitter:description" content="Instant multi-dimensional web health audits across 8 specialized diagnostic engines. Precision auditing for modern engineering." />
+    <meta name="twitter:title" content="CatalystLab — Scored Picks for Makers and Home Labs" />
+    <meta name="twitter:description" content="Honest scores from a published rubric. Amazon affiliate links fund the work — never the other way round." />
     <meta name="twitter:image" content="https://www.catalystlab.tech/og-image.png" />
-    <!-- JSON-LD Structured Data for Google SEO -->
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "CatalystLab",
-      "operatingSystem": "All",
-      "applicationCategory": "DeveloperApplication",
-      "description": "Multi-Dimensional Web Health, OWASP Security, WCAG Accessibility, and AI Readiness Telemetry Platform.",
+      "@type": "Organization",
+      "name": "CatalystLab Inc.",
       "url": "https://www.catalystlab.tech/",
-      "author": {
-        "@type": "Organization",
-        "name": "CatalystLab Inc."
-      },
-      "offers": {
-        "@type": "AggregateOffer",
-        "priceCurrency": "USD",
-        "lowPrice": "0",
-        "highPrice": "199",
-        "offerCount": "3"
-      }
+      "logo": "https://www.catalystlab.tech/icon-512.png",
+      "description": "Independent buying guides, reviews and kits for makers, students, remote workers and small labs."
     }
     </script>
   </head>
   <body class="min-h-screen font-sans antialiased">
     <noscript>
-      <!-- The prerendered document inside #root already carries the page, its
-           heading and its links, so this note adds context instead of
-           replacing the page (SEO audit 2026-10-23, issue 1). It reuses the
-           shell classes so no inline style (and no extra CSP hash) is needed. -->
-      <div class="seo-shell">
-        <div class="seo-shell__main">
-          <p class="seo-shell__lede">JavaScript is off, so the live audit tools are unavailable in this tab. Everything on this page is readable, and every link works. Enable JavaScript to run the engines.</p>
-        </div>
+      <div class="mx-auto my-16 max-w-2xl px-6">
+        <p class="text-2xl font-extrabold tracking-tight">CatalystLab — scored picks for makers, students and home labs</p>
+        <p class="mt-4">JavaScript is off, so the interactive buying guides will not load. Enable JavaScript or use the links below — every route has a static shell.</p>
+        <ul>
+          <li><a href="/best">Best Picks — buying guides</a></li>
+          <li><a href="/reviews">In-depth reviews</a></li>
+          <li><a href="/kits">Catalyst Kits — complete benches</a></li>
+          <li><a href="/projects">Build-this-weekend projects</a></li>
+          <li><a href="/experiments">Bench experiments</a></li>
+          <li><a href="/disclosure">Affiliate disclosure</a></li>
+        </ul>
       </div>
     </noscript>
     <div id="root"></div>

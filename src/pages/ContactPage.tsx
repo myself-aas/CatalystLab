@@ -1,286 +1,146 @@
-import React, { useEffect, useRef, useState } from 'react';
-import contactImage from '../assets/images/page-contact.jpg';
-import { PlateImage } from '../components/common/PlateImage';
-import contactImageWebp from '../assets/images/page-contact.webp';
-import contactImageAvif from '../assets/images/page-contact.avif';
-import { 
- AlertCircle,
- ArrowRight,
- Send,
- RotateCw,
- Cpu,
- Layers,
- FileCheck,
- ShieldCheck,
- Clock,
- Globe,
- Activity
-} from 'lucide-react';
-import { PageTransition, LazyReveal } from '../components/common/LazyAnimate';
-import { motion } from 'motion/react';
+import React, { useState } from 'react';
+import { Mail, Send, AlertCircle, CheckCircle2, PackageSearch, Wrench, Scale } from 'lucide-react';
 import { SEOHead } from '../components/common/SEOHead';
-import { submitContactInquiry } from '../lib/firebase';
-import { logger } from '../lib/logger';
-import { GlobalFaqSection } from '../components/common/GlobalFaqSection';
-import { MASTER_FAQ_CATEGORIES } from '../data/faqData';
-import type { FaqCategory } from '../components/common/GlobalFaqSection';
+import { Crumbs } from '../components/common/Crumbs';
+import { SUPPORT_MAILBOX, TIPS_MAILBOX, LEGAL_MAILBOX } from '../config/site';
+
+const TOPICS = [
+  { id: 'support', label: 'Something\u2019s broken with the site', Icon: Wrench },
+  { id: 'product', label: 'Suggest a product to test', Icon: PackageSearch },
+  { id: 'correction', label: 'Correct something we published', Icon: Scale },
+  { id: 'other', label: 'Something else', Icon: Mail },
+] as const;
 
 export const ContactPage: React.FC = () => {
- const [submitted, setSubmitted] = useState(false);
- const [ticketId, setTicketId] = useState('');
- const [department, setDepartment] = useState('technical');
- const [name, setName] = useState('');
- const [email, setEmail] = useState('');
- const [targetUrl, setTargetUrl] = useState('');
- const [message, setMessage] = useState('');
- const [isSubmitting, setIsSubmitting] = useState(false);
- const [honeypot, setHoneypot] = useState('');
- const [submitError, setSubmitError] = useState<string | null>(null);
- const successPanelRef = useRef<HTMLDivElement>(null);
+  const [topic, setTopic] = useState<string>('product');
+  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState('');
+  const [website, setWebsite] = useState(''); // honeypot
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [error, setError] = useState('');
 
- // Move focus to the success panel when the form is replaced, so keyboard
- // and screen-reader users are not dropped back to <body> (forms pass, R4).
- useEffect(() => {
-   if (submitted) successPanelRef.current?.focus();
- }, [submitted]);
+  const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (status === 'sending') return;
+    setStatus('sending');
+    setError('');
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic, email, message, website }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setStatus('error');
+        setError(data.error ?? 'Failed to send — please email us directly.');
+        return;
+      }
+      setStatus('sent');
+    } catch {
+      setStatus('error');
+      setError('Network error — please email us directly.');
+    }
+  };
 
- const departments = [
- { id: 'technical', label: 'Technical Audit' },
- { id: 'enterprise', label: 'Enterprise Engines' },
- { id: 'billing', label: 'Billing' },
- { id: 'security', label: 'Security' }
- ];
+  return (
+    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10">
+      <SEOHead
+        title="Contact CatalystLab — Support, Tips and Corrections"
+        description="Reach the bench: support for site issues, tips for product testing, corrections for published numbers, and the legal mailbox for privacy requests."
+        canonicalPath="/contact"
+      />
+      <Crumbs trail={[['Contact', '/contact']]} />
 
- const handleSubmit = async (e: React.FormEvent) => {
- e.preventDefault();
- setIsSubmitting(true);
- setSubmitError(null);
- try {
- const id = await submitContactInquiry({
- name,
- email,
- department,
- message,
- honeypot,
- metadata: {
- targetUrl: targetUrl || 'Not provided',
- priority: 'medium',
- attachDiagnostics: true
- }
- });
- logger.info('Support ticket transmitted via ContactPage form', { ticketId: id });
- setTicketId(id);
- setSubmitted(true);
- } catch (error) {
- logger.error('Failed to transmit support ticket', error as Error);
- setSubmitError('Transmission failed. Please attempt again or reach out to support@catalystlab.tech directly.');
- } finally {
- setIsSubmitting(false);
- }
- };
+      <header className="mt-5">
+        <p className="kicker kicker--amber">Contact</p>
+        <h1 className="h-1 mt-2">Talk to the bench</h1>
+        <p className="lede mt-4">We read everything. We answer most things. We test what you send us — fairly and in public.</p>
+      </header>
 
- return (
- <PageTransition>
- <SEOHead 
- title="Contact Engineering | CatalystLab" 
- description="Direct line to CatalystLab engineering. No sales fluff. Support, enterprise API keys, and custom technical integrations."
- />
+      <div className="mt-8 grid gap-8 md:grid-cols-5">
+        {/* Mailboxes */}
+        <div className="md:col-span-2 space-y-3">
+          {[
+            { label: 'Support', address: SUPPORT_MAILBOX, note: 'Site bugs, broken pages, account-ish things' },
+            { label: 'Tips & product submissions', address: TIPS_MAILBOX, note: '"You should test X" — yes, please' },
+            { label: 'Legal & privacy', address: LEGAL_MAILBOX, note: 'Data requests, legal notices, corrections of fact' },
+          ].map(({ label, address, note }) => (
+            <div key={label} className="card p-4">
+              <h2 className="small font-mono-data uppercase tracking-widest text-[var(--color-ink-mute)]">{label}</h2>
+              <a href={`mailto:${address}`} className="mt-1 block font-bold text-[var(--color-signal-deep)] hover:underline underline-offset-4 break-all">{address}</a>
+              <p className="small mute mt-1">{note}</p>
+            </div>
+          ))}
+          <p className="small mute px-1">Typical turnaround: 1–3 business days. For test results corrections, bring evidence and we will re-run the bench.</p>
+        </div>
 
- <div className="min-h-[100dvh] ds-page-top px-4 sm:px-6 lg:px-8 w-full max-w-7xl mx-auto flex flex-col gap-16 lg:gap-24">
- 
- {/* Split Hero Section */}
- <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-start">
- 
- {/* Left Column: Copy & Benchmarks */}
- <div className="flex flex-col gap-8">
- <div>
- <h1 className="text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-[-0.04em] text-foreground leading-[1.1] mb-6">
- Direct line to our engineering team.
- </h1>
- <p className="text-lg sm:text-xl text-muted-foreground leading-relaxed tracking-[-0.01em]">
- No sales fluff. Whether you're debugging an OWASP flag, setting up CI/CD pipeline triggers, or upgrading to Enterprise, you speak directly with the engineers building the engines.
- </p>
- <figure className="mt-2">
-   <PlateImage src={contactImage} webp={contactImageWebp} avif={contactImageAvif} alt="CatalystLab support specialist ready to help" className="w-full rounded-2xl border border-ink-navy/[0.08] object-cover aspect-[16/9]" />
- </figure>
- </div>
+        {/* Form */}
+        <form onSubmit={onSubmit} className="md:col-span-3 card p-6" aria-label="Contact form">
+          {status === 'sent' ? (
+            <div className="flex flex-col items-center text-center gap-3 py-6" role="status">
+              <CheckCircle2 size={40} className="text-[var(--color-pass)]" aria-hidden="true" />
+              <h2 className="h-3">Message received.</h2>
+              <p className="small text-[var(--color-ink-soft)] max-w-sm">Thanks — we will get back to you within a few business days. If it is time-sensitive, email {SUPPORT_MAILBOX} directly.</p>
+            </div>
+          ) : (
+            <>
+              <label className="hidden" aria-hidden="true">Website
+                <input type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+              </label>
 
- <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-8 border-t border-border">
- <div className="flex flex-col gap-2">
- <Clock className="size-5 text-foreground" />
- <span className="text-2xl font-semibold text-foreground tracking-[-0.02em]">&lt; 18m</span>
- <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Avg Response</span>
- </div>
- <div className="flex flex-col gap-2">
- <Globe className="size-5 text-foreground" />
- <span className="text-2xl font-semibold text-foreground tracking-[-0.02em]">38</span>
- <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Edge PoPs</span>
- </div>
- <div className="flex flex-col gap-2">
- <Activity className="size-5 text-foreground" />
- <span className="text-2xl font-semibold text-foreground tracking-[-0.02em]">99.99%</span>
- <span className="text-xs font-mono text-muted-foreground uppercase tracking-wider">P95 SLA</span>
- </div>
- </div>
- </div>
+              <fieldset>
+                <legend className="small font-mono-data uppercase tracking-widest text-[var(--color-ink-mute)]">What is this about?</legend>
+                <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {TOPICS.map(({ id, label, Icon }) => (
+                    <label
+                      key={id}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-[0.85rem] font-semibold cursor-pointer transition-colors ${
+                        topic === id ? 'border-[var(--color-ink)] bg-[var(--color-paper-deep)]' : 'border-[var(--color-line)] hover:border-[var(--color-line-strong)]'
+                      }`}
+                    >
+                      <input type="radio" name="topic" value={id} checked={topic === id} onChange={() => setTopic(id)} className="sr-only" />
+                      <Icon size={15} aria-hidden="true" className="shrink-0 text-[var(--color-signal-deep)]" />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
- {/* Right Column: Floating Glass Form */}
- <div className="relative group">
- <div className="pointer-events-none absolute -inset-4 bg-gradient-to-br from-cream/20 to-transparent opacity-50 blur-3xl rounded-[3rem] z-0 transition-opacity duration-500 group-hover:opacity-70" />
- 
- <div className="relative z-10 ds-card bg-surface/90 backdrop-blur-xl border-border rounded-2xl p-6 sm:p-8 shadow-2xl">
- {submitted ? (
- <div ref={successPanelRef} role="status" tabIndex={-1} className="flex flex-col items-center justify-center text-center gap-4">
- <div className="size-16 rounded-full bg-cream/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mb-2">
- <Send className="size-8" />
- </div>
- <h3 className="text-2xl font-semibold text-foreground tracking-[-0.02em]">Transmission Complete</h3>
- <p className="text-muted-foreground text-sm leading-relaxed max-w-sm">
- Ticket <span className="text-foreground font-mono">{ticketId}</span> dispatched to the {department} queue. A receipt has been sent to {email}.
- </p>
- <button 
- onClick={() => {
- setSubmitted(false);
- setMessage('');
- }}
- className="mt-6 px-6 py-2.5 rounded-full bg-foreground/10 text-foreground text-sm font-medium hover:bg-foreground/20 transition-colors"
- >
- Submit Another Inquiry
- </button>
- </div>
- ) : (
- <form onSubmit={handleSubmit} className="flex flex-col gap-5" aria-describedby={submitError ? 'contact-form-error' : undefined}>
- {submitError && (
-  <div id="contact-form-error" role="alert" tabIndex={-1} className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-300 flex items-start gap-2.5">
-   <AlertCircle className="size-4 text-rose-400 shrink-0 mt-0.5" />
-   <p className="font-medium text-rose-200 leading-snug">{submitError}</p>
-  </div>
- )}
- {/* Honeypot anti-bot field (hidden from humans; bots fill it) */}
- <div className="hidden" aria-hidden="true">
- <label htmlFor="contact-website">Website</label>
- <input
- id="contact-website"
- name="website"
- type="text"
- tabIndex={-1}
- autoComplete="off"
- value={honeypot}
- onChange={e => setHoneypot(e.target.value)}
- />
- </div>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
- <div className="flex flex-col gap-2">
- <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Name</label>
- <input 
- type="text" 
- required 
- value={name} 
- onChange={e => setName(e.target.value)}
- placeholder="Jane Doe"
- className="ds-input text-foreground bg-surface border-border focus:border-primary focus:ring-primary"
- />
- </div>
- <div className="flex flex-col gap-2">
- <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Work Email</label>
- <input 
- type="email" 
- required 
- value={email} 
- onChange={e => setEmail(e.target.value)}
- placeholder="jane@company.com"
- className="ds-input text-foreground bg-surface border-border focus:border-primary focus:ring-primary"
- />
- </div>
- </div>
+              <label htmlFor="contact-email" className="block small font-mono-data uppercase tracking-widest text-[var(--color-ink-mute)] mt-4">Your email</label>
+              <input
+                id="contact-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="mt-1.5 w-full h-11 rounded-xl border border-[var(--color-line-strong)] px-4 focus:outline-none focus:ring-2 focus:ring-[var(--color-signal)]"
+              />
 
- <div className="flex flex-col gap-2">
- <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Topic</label>
- <div className="grid grid-cols-2 gap-2 relative">
- {departments.map((dep) => (
- <button
- key={dep.id}
- type="button"
- onClick={() => setDepartment(dep.id)}
- className={`relative px-4 py-3 rounded-xl text-sm font-medium transition-colors text-left overflow-hidden border ${
- department === dep.id 
- ? 'text-foreground border-cream/30' 
- : 'bg-surface text-muted-foreground border-border hover:border-border-strong hover:text-foreground'
- }`}
- >
- {department === dep.id && (
- <motion.div
- layoutId="contact-active-topic"
- className="absolute inset-0 bg-cream/10 z-0"
- transition={{ type: 'spring', bounce: 0.2, duration: 0.6 }}
- />
- )}
- <span className="relative z-10">{dep.label}</span>
- </button>
- ))}
- </div>
- </div>
+              <label htmlFor="contact-message" className="block small font-mono-data uppercase tracking-widest text-[var(--color-ink-mute)] mt-4">Message</label>
+              <textarea
+                id="contact-message"
+                required
+                minLength={12}
+                rows={5}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="Be specific: product name, firmware, what you expected, what happened."
+                className="mt-1.5 w-full rounded-xl border border-[var(--color-line-strong)] p-4 focus:outline-none focus:ring-2 focus:ring-[var(--color-signal)]"
+              />
 
- <div className="flex flex-col gap-2">
- <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Target Domain (Optional)</label>
- <input 
- type="text" 
- value={targetUrl} 
- onChange={e => setTargetUrl(e.target.value)}
- placeholder="https://example.com"
- className="ds-input text-foreground bg-surface border-border focus:border-primary focus:ring-primary"
- />
- </div>
+              {status === 'error' && (
+                <p className="small mt-2 flex items-center gap-1.5 text-[var(--color-fail)]" role="alert"><AlertCircle size={14} aria-hidden="true" /> {error}</p>
+              )}
 
- <div className="flex flex-col gap-2">
- <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">Message</label>
- <textarea 
- required 
- rows={4} 
- value={message} 
- onChange={e => setMessage(e.target.value)}
- placeholder="How can we help?"
- className="ds-input text-foreground bg-surface border-border focus:border-primary focus:ring-primary resize-none"
- />
- </div>
-
- <button 
- type="submit" 
- disabled={isSubmitting}
- className="ds-btn w-full bg-foreground text-background hover:bg-neutral-200 font-semibold shadow-lg shadow-foreground/5 active:scale-[0.98] mt-2"
- >
- {isSubmitting ? (
- <>
- <RotateCw className="size-4 animate-spin" />
- Transmitting...
- </>
- ) : (
- <>
- Submit Request
- <ArrowRight className="size-4" />
- </>
- )}
- </button>
- </form>
- )}
- </div>
- </div>
- </div>
-
- {/* FAQ Section mapped from existing */}
- <LazyReveal direction="up">
- <div className="border-t border-border mt-8">
- <GlobalFaqSection 
- categories={MASTER_FAQ_CATEGORIES.slice(0, 3)} 
- title="Instant Answers & Diagnostic Troubleshooting" 
- subtitle="Quick solutions to common technical issues, API configurations, and SLA questions." 
- />
- </div>
- </LazyReveal>
-
- </div>
- </PageTransition>
- );
+              <button type="submit" className="btn btn--ink mt-4" disabled={status === 'sending'}>
+                {status === 'sending' ? 'Sending…' : 'Send to the bench'} <Send size={15} aria-hidden="true" />
+              </button>
+            </>
+          )}
+        </form>
+      </div>
+    </div>
+  );
 };
-
-export default ContactPage;

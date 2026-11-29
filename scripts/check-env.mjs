@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * CatalystLab environment & staging/production template parity preflight
- * (Plan items 5.6, 10.1, D14, Q32).
+ * CatalystLab environment preflight.
  *
  * Verifies:
- *   1. Exact key-set parity across `.env.example`, `.env.staging.example`,
- *      and `.env.production.example` (Plan 10.1 validator: zero schema drift).
- *   2. Canonical production origin (`https://www.catalystlab.tech`) and fail-closed
- *      `PAYMENTS_ENABLED=false` default in `.env.production.example` (D14, Q32).
+ *   1. Key-set parity across `.env.example`, `.env.staging.example` and
+ *      `.env.production.example` (zero schema drift).
+ *   2. Canonical production origin in `.env.production.example`.
  *   3. Presence of required runtime variables in `NODE_ENV=production` / `CI`.
+ *
+ * The affiliate platform has no secrets in the critical path: with an empty
+ * template the site builds and serves fine; only the Amazon Associates tag
+ * (non-secret, client-visible) needs a real value at deploy time.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,7 +25,7 @@ function parseEnvTemplate(filePath) {
     const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!m) continue;
     let val = m[2].trim();
-    if ((val.startsWith('"') && val.startsWith('"')) || (val.startsWith("'") && val.startsWith("'"))) {
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
       val = val.slice(1, -1);
     }
     map.set(m[1], val);
@@ -34,7 +36,6 @@ function parseEnvTemplate(filePath) {
 const failures = [];
 const warnings = [];
 
-// --- 1. Template key-parity audit (Plan 10.1 validator) --------------------
 const baseTemplatePath = resolve(process.cwd(), '.env.example');
 const stagingTemplatePath = resolve(process.cwd(), '.env.staging.example');
 const prodTemplatePath = resolve(process.cwd(), '.env.production.example');
@@ -43,15 +44,9 @@ const baseMap = parseEnvTemplate(baseTemplatePath);
 const stagingMap = parseEnvTemplate(stagingTemplatePath);
 const prodMap = parseEnvTemplate(prodTemplatePath);
 
-if (baseMap.size === 0) {
-  failures.push('Missing or empty `.env.example` template.');
-}
-if (stagingMap.size === 0) {
-  failures.push('Missing or empty `.env.staging.example` template (Plan 10.1).');
-}
-if (prodMap.size === 0) {
-  failures.push('Missing or empty `.env.production.example` template (Plan 10.1).');
-}
+if (baseMap.size === 0) failures.push('Missing or empty `.env.example` template.');
+if (stagingMap.size === 0) failures.push('Missing or empty `.env.staging.example` template.');
+if (prodMap.size === 0) failures.push('Missing or empty `.env.production.example` template.');
 
 if (baseMap.size > 0 && stagingMap.size > 0 && prodMap.size > 0) {
   const compareKeys = (labelA, mapA, labelB, mapB) => {
@@ -68,12 +63,12 @@ if (baseMap.size > 0 && stagingMap.size > 0 && prodMap.size > 0) {
 
   if (prodMap.get('APP_ORIGIN') !== 'https://www.catalystlab.tech') {
     failures.push(
-      `Invalid APP_ORIGIN in .env.production.example: expected "https://www.catalystlab.tech" (D14), found "${prodMap.get('APP_ORIGIN') || ''}"`
+      `Invalid APP_ORIGIN in .env.production.example: expected "https://www.catalystlab.tech", found "${prodMap.get('APP_ORIGIN') || ''}"`
     );
   }
 }
 
-// --- 2. Load local `.env*` overrides without mutating already-set env ------
+// --- Load local `.env*` overrides without mutating already-set env ----------
 for (const f of ['.env.production.local', '.env.production', '.env.local', '.env']) {
   const fileMap = parseEnvTemplate(resolve(process.cwd(), f));
   for (const [k, v] of fileMap.entries()) {
@@ -82,19 +77,7 @@ for (const f of ['.env.production.local', '.env.production', '.env.local', '.env
 }
 
 const required = {
-  'FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_SERVICE_ACCOUNT_PATH': () =>
-    Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_PATH),
   'APP_ORIGIN or VITE_APP_ORIGIN': () => Boolean(process.env.APP_ORIGIN || process.env.VITE_APP_ORIGIN)
-};
-
-const optional = {
-  'JWT_SECRET / PAYMENT_SIGNING_SECRET': () => Boolean(process.env.JWT_SECRET || process.env.PAYMENT_SIGNING_SECRET),
-  'PAYMENTS_ENABLED explicit flag (Q32)': () =>
-    process.env.PAYMENTS_ENABLED === 'true' || process.env.PAYMENTS_ENABLED === 'false',
-  'UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN': () =>
-    Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN),
-  'MONGODB_URI': () => Boolean(process.env.MONGODB_URI),
-  'TRUST_PROXY=true (behind edge Worker proxy)': () => process.env.TRUST_PROXY === 'true'
 };
 
 for (const [name, check] of Object.entries(required)) {
@@ -105,10 +88,9 @@ for (const [name, check] of Object.entries(required)) {
   }
 }
 
-for (const [name, check] of Object.entries(optional)) {
-  if (!check()) {
-    warnings.push(`Optional/not-configured: ${name}`);
-  }
+const tag = process.env.VITE_AMAZON_ASSOCIATE_TAG || 'catalystlab-20';
+if (!/^[a-z0-9][a-z0-9-]{2,40}-20$/i.test(tag)) {
+  warnings.push(`VITE_AMAZON_ASSOCIATE_TAG "${tag}" does not look like an Associates tag (expected something like "catalystlab-20").`);
 }
 
 if (warnings.length) {
