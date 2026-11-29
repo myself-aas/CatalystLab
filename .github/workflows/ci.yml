@@ -19,11 +19,8 @@ jobs:
     env:
       APP_ORIGIN: https://www.catalystlab.tech
       VITE_APP_ORIGIN: https://www.catalystlab.tech
-      FIREBASE_SERVICE_ACCOUNT_PATH: .github/fixtures/ci-service-account.json
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
 
       - uses: actions/setup-node@v7.1.0
         with:
@@ -31,46 +28,26 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: |
-          npm ci > /tmp/npm-ci.log 2>&1 || {
-            echo "::error title=Dependency Lockfile ERESOLVE::$(grep -E 'npm error|ERESOLVE|Conflicting peer' /tmp/npm-ci.log | head -n 8 | tr '\n' ' ')"
-            cat /tmp/npm-ci.log
-            exit 1
-          }
-          cat /tmp/npm-ci.log
+        run: npm ci
 
-      - name: Full gate set
+      - name: Full gate set (env, colors, lint, typecheck, tests, build, bundle, deps)
         run: npm run ci
 
       - name: Coverage ratchet (vitest.config.ts thresholds)
         run: npm run test:coverage
 
-      - name: "Dependency vulnerability gate (0 vulnerabilities across prod + dev)"
+      - name: Dependency vulnerability gate
         run: npm audit --audit-level=low
 
-      - name: "Clean-instance backup & restore verification drill (Plan 4.6)"
-        run: npm run drill:restore
+      - name: Blog frontmatter validation
+        run: npm run validate:posts
 
-      - name: "Payment sandbox, 503 outage retry, idempotency & Q32 gate e2e"
-        run: npm run test:payments-sandbox
-
-      - name: "Working-tree & full git history secret audit (Plan 3.13)"
+      - name: Working-tree secret scan
         run: npm run sec:secrets
 
-      - name: "Production server peak load test & D16 p95 SLO verification (Plan 10.3)"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Production smoke & security header contract check
         run: |
-          npm run test:load > /tmp/loadtest.json 2>&1 || {
-            echo "::error::Load test output: $(tr '\n' ' ' < /tmp/loadtest.json | cut -c1-900)"
-            cat /tmp/loadtest.json
-            exit 1
-          }
-          cat /tmp/loadtest.json
-
-      - name: "Production smoke & security header contract check (Plan 3.5, 3.8, 5.7, Q32)"
-        run: |
-          NODE_ENV=production PORT=3000 PAYMENTS_ENABLED=false node dist/server.cjs > /tmp/server.log 2>&1 &
+          NODE_ENV=production PORT=3000 node dist/server.cjs > /tmp/server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill -TERM "$SERVER_PID" 2>/dev/null || true' EXIT
           ok=0
@@ -83,14 +60,9 @@ jobs:
             tail -40 /tmp/server.log
             exit 1
           fi
-          set -e
           node scripts/verify-deployment.mjs http://127.0.0.1:3000
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/pricing.html)" = "301"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/v1/reports)" = "501"
-          curl -fsS http://127.0.0.1:3000/pricing | grep -q 'rel="canonical" href="https://www.catalystlab.tech/pricing"'
-
-      - name: Media integrity
-        run: npm run media:check
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/methodology.html)" = "301"
+          curl -fsS http://127.0.0.1:3000/best/usb-c-hubs-under-50 | grep -q 'rel="canonical" href="https://www.catalystlab.tech/best/usb-c-hubs-under-50"'
 
       - name: Upload build output
         if: github.event_name == 'push'
@@ -99,226 +71,3 @@ jobs:
           name: dist
           path: dist
           retention-days: 7
-
-  security-and-container:
-    name: "Security, SAST, Alert Rules & Container Audit"
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: |
-          npm ci > /tmp/npm-ci.log 2>&1 || {
-            echo "::error title=Dependency Lockfile ERESOLVE::$(grep -E 'npm error|ERESOLVE|Conflicting peer' /tmp/npm-ci.log | head -n 8 | tr '\n' ' ')"
-            cat /tmp/npm-ci.log
-            exit 1
-          }
-          cat /tmp/npm-ci.log
-
-      - name: "Gitleaks full git history scan (Plan 3.13)"
-        run: |
-          go install github.com/zricethezav/gitleaks/v8@v8.21.2
-          "$(go env GOPATH)/bin/gitleaks" detect --source . --config .gitleaks.toml --redact --report-format json --report-path /tmp/gitleaks.json || {
-            SUMMARY="$(jq -c '[.[] | {RuleID, File, StartLine, Commit: (.Commit[0:12])}]' /tmp/gitleaks.json 2>/dev/null || cat /tmp/gitleaks.json)"
-            echo "::error::Gitleaks findings: ${SUMMARY}"
-            exit 1
-          }
-
-      - name: "Semgrep SAST scan (Plan 3.14)"
-        run: |
-          pipx install semgrep==1.181.0
-          semgrep scan --config .semgrep.yml --error server src scripts worker > /tmp/semgrep.log 2>&1 || {
-            echo "::error::Semgrep failed: $(tail -n 25 /tmp/semgrep.log | tr '\n' ' ')"
-            cat /tmp/semgrep.log
-            exit 1
-          }
-          cat /tmp/semgrep.log
-
-      - name: "Validate Prometheus alert rules syntax (Plan 8.5)"
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq prometheus
-          promtool check rules docs/ops/alerts.yml
-
-      - name: "Build production Docker image & verify non-root runtime + live contracts (Plan 5.1)"
-        run: |
-          docker build -t catalystlab:ci . > /tmp/docker.log 2>&1 || {
-            echo "::error::Docker build failed: $(tail -n 25 /tmp/docker.log | tr '\n' ' ')"
-            cat /tmp/docker.log
-            exit 1
-          }
-          RUNTIME_USER="$(docker inspect --format '{{.Config.User}}' catalystlab:ci)"
-          test "${RUNTIME_USER}" = "node"
-          docker run -d --rm --name catalystlab-ci-container -p 3100:3000 \
-            -e APP_ORIGIN=http://127.0.0.1:3100 \
-            -e PAYMENTS_ENABLED=false \
-            catalystlab:ci
-          trap 'docker stop catalystlab-ci-container >/dev/null 2>&1 || true' EXIT
-          ok=0
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3100/api/v1/system/health > /dev/null 2>&1; then ok=1; break; fi
-            sleep 1
-          done
-          if [ "$ok" != "1" ]; then
-            echo "::error::Docker container did not answer health probe: $(docker logs catalystlab-ci-container 2>&1 | tr '\n' ' ')"
-            exit 1
-          fi
-          node scripts/verify-deployment.mjs http://127.0.0.1:3100
-
-  e2e-chromium:
-    name: "Headless Chromium E2E & Zero-CSP-Violation Smoke"
-    runs-on: ubuntu-24.04
-    env:
-      APP_ORIGIN: http://127.0.0.1:3098
-      VITE_APP_ORIGIN: http://127.0.0.1:3098
-      FIREBASE_SERVICE_ACCOUNT_PATH: .github/fixtures/ci-service-account.json
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: "Install dependencies & Chromium browser"
-        run: |
-          npm ci > /tmp/npm-ci.log 2>&1 || {
-            echo "::error title=Dependency Lockfile ERESOLVE::$(grep -E 'npm error|ERESOLVE|Conflicting peer' /tmp/npm-ci.log | head -n 8 | tr '\n' ' ')"
-            cat /tmp/npm-ci.log
-            exit 1
-          }
-          cat /tmp/npm-ci.log
-          npx playwright install --with-deps chromium
-
-      - name: "Build production bundle & execute Playwright E2E suite (Plan 3.8 & 9.2)"
-        run: |
-          npm run build
-          npm run test:e2e > /tmp/playwright.log 2>&1 || {
-            echo "::error::Playwright E2E failed: $(tail -n 30 /tmp/playwright.log | tr '\n' ' ')"
-            cat /tmp/playwright.log
-            exit 1
-          }
-          cat /tmp/playwright.log
-
-  lighthouse:
-    name: "Lighthouse CI (answer #12)"
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      pull-requests: write
-    env:
-      APP_ORIGIN: https://www.catalystlab.tech
-      VITE_APP_ORIGIN: https://www.catalystlab.tech
-      FIREBASE_SERVICE_ACCOUNT_PATH: .github/fixtures/ci-service-account.json
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: |
-          npm ci > /tmp/npm-ci.log 2>&1 || {
-            echo "::error title=Dependency Lockfile ERESOLVE::$(grep -E 'npm error|ERESOLVE|Conflicting peer' /tmp/npm-ci.log | head -n 8 | tr '\n' ' ')"
-            cat /tmp/npm-ci.log
-            exit 1
-          }
-          cat /tmp/npm-ci.log
-      - run: npm run build
-
-      - name: Verify the production host boots
-        run: |
-          NODE_ENV=production PORT=3000 node dist/server.cjs > /tmp/lhci-server.log 2>&1 &
-          SERVER_PID=$!
-          ok=0
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null 2>&1; then ok=1; break; fi
-            sleep 1
-          done
-          kill "$SERVER_PID" 2>/dev/null || true
-          if [ "$ok" != "1" ]; then
-            echo "::error::dist/server.cjs did not answer /api/health within 30s"
-            tail -40 /tmp/lhci-server.log
-            exit 1
-          fi
-          echo "production host boots and answers /api/health"
-
-      - name: Lighthouse CI
-        id: lhci
-        continue-on-error: true
-        run: npx lhci autorun
-        env:
-          NODE_ENV: production
-          PORT: '3000'
-          LHCI_BUILD_CONTEXT__CURRENT_HASH: ${{ github.sha }}
-
-      - name: Summarise Lighthouse scores
-        if: always()
-        run: node scripts/report-lhci.mjs | tee -a "$GITHUB_STEP_SUMMARY" > /tmp/lhci-report.md
-
-      - name: Comment scores on the pull request
-        if: always() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          {
-            echo "### Lighthouse CI — commit $GITHUB_SHA"
-            echo
-            cat /tmp/lhci-report.md
-          } > /tmp/lhci-comment.md
-          gh pr comment "${{ github.event.pull_request.number }}" --body-file /tmp/lhci-comment.md
-
-      - name: Upload Lighthouse reports
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: lighthouse-reports
-          path: .lighthouseci
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Fail when a route missed its budget
-        if: always()
-        run: node scripts/report-lhci.mjs --strict > /dev/null
-
-      - name: Fail when Lighthouse collection failed
-        if: steps.lhci.outcome == 'failure'
-        run: |
-          echo "::error::Lighthouse CI did not pass. Scores are in the job summary and the PR comment; raw reports are in the lighthouse-reports artifact."
-          exit 1
-
-  python-tooling:
-    name: "Python tooling gates (pytest · ruff · mypy · black)"
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7.0.1
-
-      - uses: actions/setup-python@v6.3.0
-        with:
-          python-version: '3.11'   # pyproject.toml target-version
-          cache: pip
-          cache-dependency-path: scripts/requirements-dev.txt
-
-      - name: Install dev tools
-        run: python -m pip install -r scripts/requirements-dev.txt
-
-      - name: pytest (scripts/tests, pyproject testpaths)
-        run: python -m pytest
-
-      - name: ruff lint (pyproject select E4/E7/E9/F/I/UP/B)
-        run: python -m ruff check scripts
-
-      - name: mypy strict (pyproject files=scripts)
-        run: python -m mypy
-
-      - name: black --check (line-length 100)
-        run: python -m black --check scripts

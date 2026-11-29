@@ -9,12 +9,11 @@
  *   production builds their chunks are empty stubs (see the plugin).
  */
 import type { MDXContent } from 'mdx/types';
-import { drafts as indexedDrafts, posts as indexedPosts } from 'virtual:blog-index';
+import { posts as indexedPosts } from 'virtual:blog-index';
 import { resolveBlogAsset } from '@blogs/src/lib/assets';
 import type { BlogPost, BlogPostMeta } from '@/types/blog';
 
 const bodyModules = import.meta.glob<{ default: MDXContent }>('/blogs/posts/*.mdx');
-const sourceModules = import.meta.glob<string>('/blogs/posts/*.mdx', { query: '?raw', import: 'default' });
 
 const postFile = (slug: string) => `/blogs/posts/${slug}.mdx`;
 
@@ -28,45 +27,23 @@ const withAssets = (post: BlogPostMeta): BlogPostMeta => ({
 });
 
 const POSTS: BlogPostMeta[] = indexedPosts.map(withAssets);
-const DRAFTS: BlogPostMeta[] = indexedDrafts.map(withAssets);
-const POSTS_BY_SLUG = new Map(POSTS.map((post) => [post.slug, post]));
+const BY_SLUG = new Map(POSTS.map((post) => [post.slug, post]));
 
-/** Published posts, newest first. */
 export function getAllPosts(): BlogPostMeta[] {
   return POSTS;
 }
 
-/**
- * Published posts plus drafts, for the management views. Drafts are only
- * known to the dev server; production builds return published posts only.
- */
-export function getManagedPosts(): BlogPostMeta[] {
-  return [...DRAFTS, ...POSTS];
+export function getPostMeta(slug: string): BlogPostMeta | undefined {
+  return BY_SLUG.get(slug);
 }
 
-export function getPostMeta(slug: string): BlogPostMeta | null {
-  return POSTS_BY_SLUG.get(slug) ?? null;
-}
-
-export function getPostsByCategory(category: string): BlogPostMeta[] {
-  return POSTS.filter((post) => post.category === category);
-}
-
-export function getFeaturedPosts(): BlogPostMeta[] {
-  return POSTS.filter((post) => post.featured);
-}
-
-/** Loads the compiled body. `null` for unknown slugs and drafts. */
-export async function getPostBySlug(slug: string): Promise<BlogPost | null> {
-  const meta = getPostMeta(slug);
-  const load = bodyModules[postFile(slug)];
-  if (!meta || !load) return null;
-  const { default: Content } = await load();
-  return { ...meta, Content };
-}
-
-/** Raw `.mdx` source (frontmatter included), drafts too. Used by the editor. */
-export async function getPostSource(slug: string): Promise<string | null> {
-  const load = sourceModules[postFile(slug)];
-  return load ? load() : null;
+export async function getPostBySlug(
+  slug: string,
+): Promise<{ meta: BlogPostMeta; Content: MDXContent } | null> {
+  const meta = BY_SLUG.get(slug);
+  if (!meta) return null;
+  const loader = bodyModules[postFile(slug)];
+  if (!loader) return null;
+  const mod = await loader();
+  return { meta, Content: mod.default };
 }

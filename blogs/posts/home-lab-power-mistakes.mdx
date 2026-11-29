@@ -1,0 +1,41 @@
+---
+title: "Five Home-Lab Power Mistakes That Quietly Damage Your Gear"
+seoTitle: "Home Lab Power Mistakes to Avoid | CatalystLab"
+date: "2026-11-14"
+excerpt: "UPS misconceptions, surge strips masquerading as protection, and the two-second sag that eats a NAS — five power mistakes and exactly how to avoid them."
+author: "The CatalystLab Bench"
+category: "Home Lab"
+tags: ["ups", "power", "home lab", "reliability"]
+featured: true
+status: "published"
+---
+
+> Editor's note: this post documents the method. Where figures appear they are illustrative values from the protocol template until the dated instrumented run is published — see /methodology.
+
+## Power is the boring foundation
+
+Nobody posts proudly about their UPS — until a 1.5-second sag corrupts a RAID volume at 2 a.m. These are the five mistakes we see in every second home-lab thread.
+
+## 1. Confusing surge strips with power protection
+
+A $15 power strip absorbs spikes after they happen. It does nothing for sags, brownouts, transfer gaps or sustained undervoltage — the failures that actually kill small electronics. If the box runs 24/7, it belongs on a real uninterruptible power supply, not a strip.
+
+## 2. Buying a stepped-wave UPS for active-PFC gear
+
+Every modern desktop and most decent mini PCs use active power factor correction. Feed an APFC supply a stepped-approximate waveform and it may overheat or refuse to run — or worse, run and age fast. Check the UPS outputs **pure sine wave on battery**, like the [CP900EPFCLCD](/reviews/cyberpower-cp900epfclcd-review). The [full guide](/best/ups-for-home-lab) sized three tiers.
+
+## 3. Overloading the battery outlets
+
+A laser printer, heater or space-heater-grade PSU on battery outlets will trip the inverter mid-write. Laser printers belong on surge-only outlets — literally printed on the back of every UPS ever made, and ignored by everyone at 11 p.m.
+
+## 4. Ignoring runtime math
+
+UPS runtime is physics, not marketing. A 900 VA unit at 120 W real draw gives ~13 minutes — enough for a graceful shutdown, not a storm ride-out. Size with measured watts (an LCD UPS or a kill-a-watt meter), never with the box's wattage sticker alone.
+
+## 5. Skipping the battery replacement clock
+
+Sealed lead-acid batteries fade silently. After year three, self-tests start to lie. Calendar a replacement every 3–4 years — it is ~$30 and ten minutes — or keep a spare cartridge on the shelf next to the "disaster" label.
+
+## The correct boring setup
+
+Router + modem on a $48 standby UPS; mini PC and NAS on a sine-wave 600 W-class unit; laser printer on surge-only; everything on one monitored strip for the kill switch. Total damage potential: a weekend, not a NAS. See the [Home Lab Starter Kit](/kits/home-lab-starter) for the complete shelf.

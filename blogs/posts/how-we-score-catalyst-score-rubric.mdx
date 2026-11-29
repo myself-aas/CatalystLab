@@ -1,0 +1,48 @@
+---
+title: "How We Score: Inside the Catalyst Score v1.2 Rubric"
+seoTitle: "How We Score Products — Catalyst Score v1.2 | CatalystLab"
+date: "2026-11-24"
+excerpt: "Seven axes, fixed weights — the exact procedure behind every Catalyst Score on this site, published in full."
+author: "The CatalystLab Bench"
+category: "Methodology"
+tags: ["methodology", "catalyst score", "testing", "editorial"]
+featured: true
+status: "published"
+---
+
+> Editor's note: this post documents the method. Where figures appear they are illustrative values from the protocol template until the dated instrumented run is published — see /methodology.
+
+## Why a published rubric matters
+
+Every review on this site ends with a single number out of ten. If that number is not reproducible — if two people scoring the same product get wildly different results — then it is not a score, it is a mood. The Catalyst Score exists so you can audit us, not just trust us.
+
+## The seven axes and their weights
+
+- **Performance — 20%.** Sustained throughput, accuracy and capability under the category's standard workload. For an NVMe enclosure that is a 10 GB continuous copy; for an iron it is temperature stability at the joint; for a mini PC it is an all-core compile.
+- **Value for money — 20%.** Street price against measured capability, scored *after* the benchmark is locked. We never let the shop price leak into the quality measurement.
+- **Build quality — 15%.** Materials, fit, fasteners, serviceability. If a $30 iron survives the drop we did not intend, that counts.
+- **Ease of use — 15%.** Setup friction, app quality, manual truthfulness, daily ergonomics.
+- **Noise / heat / power — 10%.** dBA at desk distance, surface temps under load, watts at idle and under stress.
+- **Upgrade potential — 10%.** User-replaceable parts, standard connectors, firmware that is actually maintained.
+- **Beginner friendliness — 10%.** Forgiveness: clear docs, safe defaults, a community that answers.
+
+The displayed score is the weighted sum, computed in code — `src/data/catalog.ts` in our repository — never typed by a hand.
+
+## The bench protocol, step by step
+
+A note on where this edition stands: the scores published today are editorial estimates compiled from published specs and third-party testing — not instrumented readings from our bench. The protocol below is the standard a dated instrumented run will follow, and the frame our editors apply when scoring by hand. When a page carries a dated instrumented run, it will say so and name its instruments; see /methodology.
+
+1. **Unbox and inspect.** Contents, condition, manual quality, first-power sanity.
+2. **Calibrate.** Firmware/BIOS noted; instruments checked against known references (the multimeter reads a known rail, the IR thermometer gets a sanity check on a known-temperature surface).
+3. **Run the standard loop.** Every category has one, documented on the guide page (see e.g. [the NVMe enclosure guide](/best/nvme-enclosures)).
+4. **Log instruments, three runs, medians.** Throughput per minute; temperature every 5 minutes; wall power; dBA at 50 cm where fans exist. We report medians and note variance. A hub that passes once and throttles twice is a throttling hub.
+5. **Score, then shop.** Only after the rubric locks do we look at current Amazon street prices to sanity-check Value. Links are assembled after scoring, never before.
+6. **Re-check quarterly.** Prices and firmware drift. Each page carries an "Updated" date; a discontinued pick is replaced and the change is noted.
+
+## What we refuse to do
+
+We do not sell placement, we do not soften wording for brands, we do not run countdown timers, and we do not invent measurements. Where a figure comes from the vendor rather than a dated instrumented run, the copy says so.
+
+## Disagree with our score?
+
+Good. Email tips@catalystlab.tech with your data. If you are right, we re-run the bench and publish a dated errata. That is the whole deal: numbers you can argue with, on a site that will argue back.

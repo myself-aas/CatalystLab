@@ -1,35 +1,22 @@
 /**
- * Allow only http(s), mailto, in-app paths, and fragment links.
- * Rejects javascript:, data:, vbscript:, protocol-relative, and
- * `http:javascript:`-style scheme smuggling.
+ * Sanitize a URL from untrusted content (blog frontmatter, MDX bodies).
+ *
+ * Allowed: absolute http(s), mailto, and site-relative paths. Everything else —
+ * `javascript:`, `data:`, `vbscript:`, protocol-relative `//host` — is refused,
+ * and callers render plain text instead of the link.
  */
-export function sanitizeHref(raw: string): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const href = raw.trim();
-  if (!href) return null;
-  const lower = href.toLowerCase();
-  if (lower.startsWith('javascript:') || lower.startsWith('data:') || lower.startsWith('vbscript:')) {
-    return null;
-  }
-  if (href.startsWith('//') || href.startsWith('\\\\')) return null;
-  if (href.startsWith('/') || href.startsWith('#')) return href;
+export function sanitizeHref(href: string | undefined): string | undefined {
+  if (!href) return undefined;
+  const trimmed = href.trim();
+  if (!trimmed) return undefined;
 
-  const schemeMatch = href.match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
-  if (!schemeMatch) return null;
-  const scheme = schemeMatch[1].toLowerCase();
-  if (scheme === 'mailto') {
-    return href;
+  if (trimmed.startsWith('/')) {
+    if (trimmed.startsWith('//')) return undefined;
+    return trimmed;
   }
-  if (scheme !== 'http' && scheme !== 'https') return null;
-  try {
-    const parsed = new URL(href);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-    if (!parsed.hostname) return null;
-    // Reject markup/quote characters, backslash and whitespace in the host.
-    // (Previously `\\s` here matched a literal "s", dropping most real hostnames.)
-    if (/[<>"'`\\\s]/.test(parsed.hostname)) return null;
-    return href;
-  } catch {
-    return null;
-  }
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:/i, 'https:');
+  if (/^mailto:/i.test(trimmed)) return trimmed;
+
+  return undefined;
 }

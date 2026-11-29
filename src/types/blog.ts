@@ -1,9 +1,9 @@
-import type { MDXContent } from 'mdx/types';
 import type { BlogPostMeta } from '@blogs/src/lib/postSchema';
 
-export type { BlogFrontmatter, BlogPostMeta } from '@blogs/src/lib/postSchema';
+export type { BlogPostMeta };
 
-/** A post with its compiled MDX body, as returned by `getPostBySlug`. */
+/** A post with its asset URLs resolved for the client. */
 export interface BlogPost extends BlogPostMeta {
-  Content: MDXContent;
+  coverImage?: string;
+  authorAvatar?: string;
 }
