@@ -39,6 +39,7 @@ const ALLOWED_NPM = new Set([
 // Imports that only exist in other people's apps — items using them are skipped.
 const LOCAL_OK = /^@\/(components\/ui\/chatcn|hooks\/use-chatcn|lib\/chatcn|lib\/utils)/;
 const BARE_OK = new Set(["react", "react-dom", ...ALLOWED_NPM]);
+function depName(d) { const i = d.indexOf("@", d.startsWith("@") ? 1 : 0); return i === -1 ? d : d.slice(0, i); }
 function foreignImports(src) {
   const bad = [];
   for (const m of src.matchAll(/from\s+["']([^"']+)["']/g)) {
@@ -122,7 +123,7 @@ function closure(roots) {
 const main = closure(["chatbot"]);
 console.log(`chatbot closure: ${main.items.size} items, npm: ${[...main.npm].join(", ") || "(none)"}`);
 if (main.unresolved.length) console.log("UNRESOLVED in main closure:", main.unresolved.join(", "));
-const fatalDeps = [...main.npm].filter((d) => !ALLOWED_NPM.has(d));
+const fatalDeps = [...main.npm].filter((d) => !ALLOWED_NPM.has(depName(d)));
 if (fatalDeps.length) {
   console.error(`FATAL: main closure needs disallowed npm deps: ${fatalDeps.join(", ")}`);
   writeFileSync(join(ROOT, "chatcn-sync-report.json"), JSON.stringify({ stage: "fatal-npm", closure: main.items.size, fatalDeps, npm: [...main.npm] }, null, 2));
@@ -141,7 +142,7 @@ const extraResults = await mapBatched(candidates, async (n) => {
   if (item.type === "registry:theme") return [n, "theme", null]; // themes staged separately
   const c = closure([n]);
   if (c.unresolved.length) return [n, "unresolved", c.unresolved.join(",")];
-  for (const d of c.npm) if (!ALLOWED_NPM.has(d)) return [n, `npm:${d}`, null];
+  for (const d of c.npm) if (!ALLOWED_NPM.has(depName(d))) return [n, `npm:${d}`, null];
   // foreign import scan (only when content exists)
   for (const f of item.files ?? []) {
     if (!f.content) continue;
