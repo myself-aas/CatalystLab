@@ -15,8 +15,6 @@ import {
 } from "@/components/ui/chatcn/dialog"
 import { Image } from "@/components/ui/chatcn/image"
 import { InlineCode } from "@/components/ui/chatcn/inline-code"
-import { MathFormula } from "@/components/ui/chatcn/math"
-import { Mermaid } from "@/components/ui/chatcn/mermaid"
 import { Table } from "@/components/ui/chatcn/table"
 import { useChatcnAnnounce } from "@/hooks/use-chatcn-announce"
 import { useChatcnCadence } from "@/hooks/use-chatcn-cadence"
@@ -187,17 +185,17 @@ function MarkdownCode({ node, className, children, ...props }: NodeProps<"code">
 
   if (!block) {
     const text = textOf(children)
-    if (text?.startsWith(MATH)) return <MathFormula tex={text.slice(1)} />
-    if (text?.startsWith(MATH_PARTIAL)) return <MathFormula tex={text.slice(1)} streaming />
+    // KaTeX is not shipped (bundle budget): inline math renders as inline code
+    // with the private-use marker stripped.
+    if (text?.startsWith(MATH)) return <InlineCode>{text.slice(1)}</InlineCode>
+    if (text?.startsWith(MATH_PARTIAL)) return <InlineCode>{text.slice(1)}</InlineCode>
     return <InlineCode>{children}</InlineCode>
   }
 
   const language = /language-([^\s]+)/.exec(className ?? "")?.[1] ?? ""
   const code = textOf(children) ?? ""
-  if (language === "math")
-    return <MathFormula tex={code} display streaming={incomplete} className="my-4" />
-  if (language === "mermaid")
-    return <Mermaid chart={code} streaming={incomplete} className="my-5" />
+  // ```math and ```mermaid fall through to the code block: KaTeX and Mermaid
+  // are not shipped (bundle budget), so their source renders as plain code.
   const meta = parseMeta(node?.properties?.metastring)
   return (
     <CodeBlock

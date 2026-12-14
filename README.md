@@ -53,9 +53,13 @@ Better Auth sessions and verified Firebase ID tokens protect the workspace API. 
 | `npm run verify:deploy` | Smoke-check the running platform and security headers |
 | `npm run sec:secrets` | Scan the working tree for secrets |
 
-## Conversation UI (chatcn)
+## Chat UI (chatcn)
 
-`/chat` renders the [chatcn](https://chatcn.dev/docs/components/conversation) Conversation thread scroller — stick-to-bottom while at the bottom, instant release on scroll up, new user turns anchored near the top. The `npx shadcn@latest add https://chatcn.dev/r/conversation.json` install was materialized manually (the registry host is not reachable from every environment): `src/components/ui/chatcn/`, `src/hooks/use-chatcn-stick-to-bottom.ts`, `src/lib/chatcn-icons.tsx` and the `--chatcn-*` theme tokens in `src/index.css`. These files are under the chatcn License, not this repository's license.
+`/chat` renders the [chatcn](https://chatcn.dev/docs/components/chatbot) chatbot block — conversation thread, composer with attachments, model picker, suggestions, streaming and stop affordances, stick-to-bottom scroll — driven by local structural state in `src/pages/ConversationPage.tsx`. No model runtime is wired: replies are streamed echoes generated in that file, so the whole surface runs offline.
+
+chatcn.dev is not reachable from every environment, so `npx shadcn@latest add https://chatcn.dev/r/chatbot.json` was materialized by syncing the live registry: **293 files** across `src/components/ui/chatcn/` (button, conversation, message and parts, prompt-input, markdown, model-picker, reasoning, sources, suggestions, tool cards, …), `src/components/chatcn/` (the chatbot block), `src/hooks/use-chatcn-*.ts`, `src/lib/chatcn-*.ts(x)` and the `--chatcn-*` theme tokens in `src/index.css`. The lab surfaces share chatcn's motion language (`--chatcn-ease-*`, press scale, focus rings) via the microinteraction section in `src/pages/lab.css`. These chatcn files are under the chatcn License, not this repository's license.
+
+Bundle budgets stay enforced, which cost two integrations: Mermaid and KaTeX are installed but not shipped (` ```math ` and ` ```mermaid ` fences render their source as code), and Shiki loads three grammars only — TypeScript (which also tokenizes JavaScript and TSX), JSON and Bash; every other language falls back to plain text. Add a grammar by extending `GRAMMAR_LOADERS` in `src/lib/chatcn-highlighter.ts` and rebalancing the budget.
 
 ## Layout
 

@@ -242,6 +242,46 @@
   .lab-auth-privacy { margin-top: 0.8rem; padding-top: 0.65rem; font-size: 0.59rem; }
   .lab-auth-legal { margin-top: 0.45rem; }
 }
+/* ---------------------------------------------------------------------------
+   Microinteractions — the chatcn motion language (--chatcn-ease-*,
+   --chatcn-duration-fast, --chatcn-press-scale) applied to the lab's own
+   controls, so every surface in the app shares one rhythm while the lab keeps
+   its amber palette. Mirrors the chatcn-press utility for plain DOM buttons.
+---------------------------------------------------------------------------- */
+.lab-back-button, .lab-tool-button, .lab-view-button,
+.lab-file-rail li button, .lab-button-link, .lab-inspector-enable,
+.lab-auth-switch button, .lab-auth-legal a, .lab-home-legal a,
+.lab-home-note a, .lab-brand {
+  transition:
+    transform var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.lab-back-button:active, .lab-tool-button:active, .lab-view-button:active,
+.lab-file-rail li button:active, .lab-button-link:active,
+.lab-inspector-enable:active, .lab-auth-switch button:active,
+.lab-brand:active {
+  transform: scale(var(--chatcn-press-scale, 0.97));
+}
+.lab-back-button:focus-visible, .lab-tool-button:focus-visible,
+.lab-view-button:focus-visible, .lab-file-rail li button:focus-visible,
+.lab-button-link:focus-visible, .lab-inspector-enable:focus-visible,
+.lab-auth-switch button:focus-visible, .lab-brand:focus-visible,
+.lab-home-note a:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
+}
+.lab-project-card:active { transform: translateY(-1px) scale(0.985); }
 @media (prefers-reduced-motion: reduce) {
   .lab-project-card, .lab-project-skeleton { animation: none; transition: none; }
+  .lab-back-button, .lab-tool-button, .lab-view-button,
+  .lab-file-rail li button, .lab-button-link, .lab-inspector-enable,
+  .lab-auth-switch button, .lab-auth-legal a, .lab-home-legal a,
+  .lab-home-note a, .lab-brand { transition: none; }
+  .lab-back-button:active, .lab-tool-button:active, .lab-view-button:active,
+  .lab-file-rail li button:active, .lab-button-link:active,
+  .lab-inspector-enable:active, .lab-auth-switch button:active,
+  .lab-brand:active, .lab-project-card:active { transform: none; }
 }

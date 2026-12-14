@@ -1,127 +1,190 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Conversation, ConversationContent } from '../components/ui/chatcn/conversation';
-import { ScrollToBottom } from '../components/ui/chatcn/scroll-to-bottom';
+import {
+  Chatbot,
+  type ChatbotChat,
+  type ChatbotStatus,
+} from '@/components/chatcn/chatbot/chatbot';
+import type { ChatcnMessage, ChatcnTextPart } from '@/lib/chatcn-types';
 
-interface ChatTurn {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-}
+// Local structural demo thread: the chatcn chatbot block is typed structurally,
+// so it runs on plain React state here — no model runtime is wired, replies are
+// streamed echoes generated in this file.
 
-// The data-slot/data-role attributes are part of the chatcn contract: the
-// Conversation anchor scrolls new user turns near the top by matching
-// [data-slot="message"][data-role="user"].
-const seedTurns: ChatTurn[] = [
+const seedMessages: ChatcnMessage[] = [
   {
-    id: 'seed-1',
-    role: 'user',
-    text: 'Open the starter and check why autosave reports a revision conflict.',
-  },
-  {
-    id: 'seed-2',
+    id: 'seed-a1',
     role: 'assistant',
-    text: 'The save endpoint compares the revision you sent against the row in lab_projects. When they differ it answers 409 instead of overwriting — reload the latest revision, then save again.',
-  },
-  {
-    id: 'seed-3',
-    role: 'user',
-    text: 'And the preview stays sandboxed while I edit?',
-  },
-  {
-    id: 'seed-4',
-    role: 'assistant',
-    text: 'Yes — project source is only ever sent to CodeSandbox Sandpack. It is never evaluated in the CatalystLab origin or the Express process.',
+    parts: [
+      { type: 'step-start' },
+      {
+        type: 'text',
+        text: '**Welcome to CatalystLab chat.** This thread is the chatcn `chatbot` block driven by local structural state — suggestions, attachments, the model picker and the stick-to-bottom conversation are all live; replies are streamed echoes, because no model is wired.',
+      },
+    ],
   },
 ];
 
-const cannedReplies = [
-  'Scroll up anywhere in the thread and stick-to-bottom releases in the same event; returning to the bottom 64 px re-engages it.',
-  'New user turns anchor near the top so the reply has room to stream underneath them.',
-  'The pill re-engages the follow and reports unread messages while you are reading older turns.',
-  'History prepended above the reader keeps their place through overflow-anchor and a manual fallback.',
+const suggestions = [
+  'Open the starter and check why autosave reports a revision conflict.',
+  'Summarize what changed in this branch so far.',
+  'Draft a release note for the Firebase sign-in work.',
+  'Plan the next sprint for the coding workspace.',
 ];
+
+const models = [
+  {
+    id: 'demo-echo',
+    name: 'Demo Echo',
+    provider: 'local',
+    description: 'Streams a local echo — no network',
+    capabilities: ['tools' as const],
+  },
+  {
+    id: 'demo-thinker',
+    name: 'Demo Thinker',
+    provider: 'local',
+    description: 'Same echo with reasoning controls',
+    capabilities: ['reasoning' as const, 'vision' as const],
+  },
+];
+
+const echoReply = (prompt: string) =>
+  `**Echo — local demo.** You asked: “${prompt}”\n\n` +
+  'This block renders assistant turns through `MessageParts`, so reasoning, sources, ' +
+  'tool cards and markdown all have a home here. Wire `actions.send` to a real ' +
+  'runtime (for example `useChatcnChat`) and the same UI streams a model instead.';
 
 export function ConversationPage() {
-  const [turns, setTurns] = useState<ChatTurn[]>(seedTurns);
-  const [draft, setDraft] = useState('');
-  const replyIndex = useRef(0);
+  const [messages, setMessages] = useState<ChatcnMessage[]>(seedMessages);
+  const [status, setStatus] = useState<ChatbotStatus>('ready');
+  const [model, setModel] = useState('demo-echo');
   const timers = useRef<number[]>([]);
+  const streamTimer = useRef<number | null>(null);
+  const replyCounter = useRef(0);
 
-  useEffect(
-    () => () => {
-      for (const timer of timers.current) window.clearTimeout(timer);
+  const clearAllTimers = useCallback(() => {
+    for (const timer of timers.current) window.clearTimeout(timer);
+    timers.current = [];
+    if (streamTimer.current !== null) {
+      window.clearInterval(streamTimer.current);
+      streamTimer.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearAllTimers, [clearAllTimers]);
+
+  // Stream a reply word by word so the block's streaming affordances
+  // (thinking indicator, streaming caret, stop control) are exercised.
+  const streamReply = useCallback((messageId: string, full: string) => {
+    const chunks = full.split(/(\s+)/);
+    let at = 0;
+    setStatus('streaming');
+    streamTimer.current = window.setInterval(() => {
+      at += 2;
+      const text = chunks.slice(0, at).join('');
+      const done = at >= chunks.length;
+      setMessages((current) =>
+        current.map((entry) =>
+          entry.id === messageId
+            ? {
+                ...entry,
+                parts: [
+                  { type: 'step-start' },
+                  { type: 'text', text } satisfies ChatcnTextPart,
+                ],
+              }
+            : entry,
+        ),
+      );
+      if (done && streamTimer.current !== null) {
+        window.clearInterval(streamTimer.current);
+        streamTimer.current = null;
+        setStatus('ready');
+      }
+    }, 45);
+  }, []);
+
+  const send = useCallback(
+    (text: string) => {
+      const stamp = Date.now();
+      const userId = `u-${stamp}`;
+      const replyId = `a-${stamp}`;
+      const reply = echoReply(text);
+      setMessages((current) => [
+        ...current,
+        { id: userId, role: 'user', parts: [{ type: 'text', text }] },
+        { id: replyId, role: 'assistant', parts: [{ type: 'step-start' }] },
+      ]);
+      setStatus('submitted');
+      timers.current.push(
+        window.setTimeout(() => streamReply(replyId, reply), 450),
+      );
     },
-    [],
+    [streamReply],
   );
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = draft.trim();
-    if (!text) return;
-    setDraft('');
-    setTurns((current) => [...current, { id: `u-${Date.now()}`, role: 'user', text }]);
-    const reply = cannedReplies[replyIndex.current % cannedReplies.length];
-    replyIndex.current += 1;
+  const stop = useCallback(() => {
+    clearAllTimers();
+    setStatus('ready');
+  }, [clearAllTimers]);
+
+  const regenerate = useCallback(() => {
+    clearAllTimers();
+    const lastAssistant = [...messages]
+      .reverse()
+      .find((entry) => entry.role === 'assistant');
+    const kept = lastAssistant
+      ? messages.slice(0, messages.indexOf(lastAssistant))
+      : messages;
+    const lastUser = [...kept].reverse().find((entry) => entry.role === 'user');
+    const firstPart = lastUser?.parts[0];
+    const prompt =
+      firstPart && firstPart.type === 'text'
+        ? (firstPart as ChatcnTextPart).text
+        : 'your last message';
+    const replyId = `a-${Date.now()}-${(replyCounter.current += 1)}`;
+    setMessages([
+      ...kept,
+      { id: replyId, role: 'assistant', parts: [{ type: 'step-start' }] },
+    ]);
+    setStatus('submitted');
     timers.current.push(
-      window.setTimeout(() => {
-        setTurns((current) => [...current, { id: `a-${Date.now()}`, role: 'assistant', text: reply }]);
-      }, 700),
+      window.setTimeout(() => streamReply(replyId, echoReply(prompt)), 350),
     );
-  }
+  }, [messages, clearAllTimers, streamReply]);
+
+  const chat: ChatbotChat = {
+    chatcnMessages: messages,
+    status,
+    actions: { send, stop, regenerate },
+    setMessages: (next) => setMessages(next as ChatcnMessage[]),
+  };
 
   return (
-    <div className="dark flex h-dvh flex-col bg-chatcn-bg text-chatcn-fg chatcn-text-14">
-      <header className="flex items-center justify-between gap-4 border-b border-chatcn-border px-4 py-3 sm:px-6">
-        <Link to="/lab" className="chatcn-focus rounded-lg text-chatcn-fg-muted hover:text-chatcn-fg">
-          ← Workspace
-        </Link>
-        <span className="chatcn-text-13 font-medium">Conversation</span>
-        <span className="chatcn-text-13 text-chatcn-fg-subtle">chatcn thread scroller</span>
-      </header>
-
-      <Conversation className="min-h-0 flex-1">
-        <ConversationContent>
-          {turns.map((turn) => (
-            <div
-              key={turn.id}
-              data-slot="message"
-              data-role={turn.role}
-              className={turn.role === 'user' ? 'flex justify-end' : 'flex justify-start'}
-            >
-              <p
-                className={
-                  turn.role === 'user'
-                    ? 'max-w-[80%] rounded-2xl rounded-br-md bg-chatcn-primary px-4 py-2.5 text-chatcn-primary-fg shadow-chatcn-sm'
-                    : 'max-w-[85%] rounded-2xl rounded-bl-md border border-chatcn-border bg-chatcn-card px-4 py-2.5 text-chatcn-fg shadow-chatcn-xs'
-                }
-              >
-                {turn.text}
-              </p>
-            </div>
-          ))}
-        </ConversationContent>
-        <ScrollToBottom />
-      </Conversation>
-
-      <form onSubmit={submit} className="flex items-center gap-2 border-t border-chatcn-border px-4 py-3 sm:px-6">
-        <label htmlFor="chatcn-composer" className="sr-only">
-          Message
-        </label>
-        <input
-          id="chatcn-composer"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder="Ask the workspace…"
-          className="chatcn-focus min-w-0 flex-1 rounded-xl border border-chatcn-border bg-chatcn-inset px-4 py-2.5 text-chatcn-fg outline-none placeholder:text-chatcn-fg-faint"
-        />
-        <button
-          type="submit"
-          className="chatcn-focus chatcn-press rounded-xl bg-chatcn-primary px-4 py-2.5 chatcn-text-13 font-medium text-chatcn-primary-fg"
-        >
-          Send
-        </button>
-      </form>
+    <div className="dark h-dvh bg-chatcn-bg text-chatcn-fg">
+      <Chatbot
+        chat={chat}
+        fullHeight
+        suggestions={suggestions}
+        models={models}
+        model={model}
+        onModelChange={setModel}
+        footer={
+          <span className="chatcn-text-13 text-chatcn-fg-subtle">
+            Local demo thread — replies are streamed echoes, no model is wired.
+          </span>
+        }
+        headerActions={
+          <Link
+            to="/lab"
+            className="chatcn-focus chatcn-text-13 rounded-lg text-chatcn-fg-muted hover:text-chatcn-fg"
+          >
+            ← Workspace
+          </Link>
+        }
+        className="border-chatcn-border"
+      />
     </div>
   );
 }

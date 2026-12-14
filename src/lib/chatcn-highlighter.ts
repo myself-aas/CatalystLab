@@ -183,9 +183,13 @@ const ALIASES: Record<string, string> = {
   ts: "typescript",
   mts: "typescript",
   cts: "typescript",
-  js: "javascript",
-  mjs: "javascript",
-  cjs: "javascript",
+  // The TypeScript grammar tokenizes JavaScript and TSX too, so one grammar
+  // covers the whole family (bundle budget: one chunk instead of three).
+  js: "typescript",
+  mjs: "typescript",
+  cjs: "typescript",
+  jsx: "typescript",
+  tsx: "typescript",
   sh: "bash",
   shell: "bash",
   zsh: "bash",
@@ -274,6 +278,22 @@ const loaded = new Set<string>()
 const pending = new Map<string, Promise<boolean>>()
 const missing = new Set<string>()
 
+/**
+ * Grammars load through an explicit list instead of `shiki/langs`: that index
+ * registers every language as an emitted chunk, and this repo's bundle budget
+ * counts every chunk. Languages outside the list resolve to `false` here, and
+ * the code block falls back to plain text — the same path unknown languages
+ * already take.
+ */
+const GRAMMAR_LOADERS: Record<
+  string,
+  () => Promise<Parameters<HighlighterCore["loadLanguage"]>[0]>
+> = {
+  typescript: () => import("shiki/langs/typescript.mjs").then((m) => m.default),
+  json: () => import("shiki/langs/json.mjs").then((m) => m.default),
+  bash: () => import("shiki/langs/bash.mjs").then((m) => m.default),
+}
+
 function getCore() {
   core ??= (async () => {
     const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([
@@ -315,18 +335,13 @@ export function loadLanguage(lang?: string | null): Promise<boolean> {
   if (existing) return existing
   const task = (async () => {
     try {
-      const [highlighter, { bundledLanguages, bundledLanguagesAlias }] = await Promise.all([
-        getCore(),
-        import("shiki/langs"),
-      ])
-      const input =
-        (bundledLanguages as Record<string, unknown>)[id] ??
-        (bundledLanguagesAlias as Record<string, unknown>)[id]
-      if (!input) {
+      const loader = GRAMMAR_LOADERS[id]
+      if (!loader) {
         missing.add(id)
         return false
       }
-      await highlighter.loadLanguage(input as Parameters<HighlighterCore["loadLanguage"]>[0])
+      const highlighter = await getCore()
+      await highlighter.loadLanguage(await loader())
       loaded.add(id)
       return true
     } catch {
