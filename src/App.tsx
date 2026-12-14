@@ -1,7 +1,6 @@
 import React, { Suspense, useEffect } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LabIcon } from './components/LabIcon';
 import { MaterialWebLoader } from './components/MaterialWebLoader';
 import { LabPage } from './pages/LabPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -45,7 +44,7 @@ export const App: React.FC = () => {
       {!isWorkspace && (
         <header className="lab-legal-header">
           <Link to="/" className="lab-brand" aria-label="clab Build Space home">
-            <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
+            <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
             <span><strong>clab</strong><small>BUILD SPACE</small></span>
           </Link>
           <Link to="/" className="lab-legal-back">Back to workspace</Link>

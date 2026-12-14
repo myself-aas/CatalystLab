@@ -20,11 +20,13 @@ stay in one visual system.
 
 1. **Vessel** — a bold lowercase `c` drawn as an open vessel with an amber
    reagent drop inside. Continues the lab heritage of the previous flask
-   mark; friendly, round, reads at 16 px. *Recommended.*
+   mark; friendly, round, reads at 16 px.
 2. **Tag** — `<c>` angle brackets around an amber `c`: a component tag,
    straight from the JSX vocabulary of the workspace it builds.
 3. **Prompt** — a bold `c` followed by an amber terminal cursor (`c_`):
    the workbench mid-thought, boldest of the three.
+   **Adopted 2026-12-14** — live as `/favicon.svg`, the PWA icon PNGs and
+   the header brand mark.
 
 ## Files
 

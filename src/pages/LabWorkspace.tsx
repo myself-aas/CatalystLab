@@ -148,7 +148,7 @@ function WorkspaceCanvas({ project, saveStatus, saveError, onProjectChange, onCl
             <LabIcon name="arrow_back" />
           </button>
           <a className="lab-brand" href="/lab" aria-label="clab Lab home">
-            <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
+            <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
             <span><strong>clab</strong><small>BUILD SPACE</small></span>
           </a>
           <span className="lab-header-divider" aria-hidden="true" />
