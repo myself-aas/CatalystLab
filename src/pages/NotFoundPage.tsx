@@ -7,7 +7,7 @@ export const NotFoundPage: React.FC = () => (
   <div className="mx-auto max-w-xl px-4 py-24 text-center sm:px-6">
     <SEOHead
       title="Not Found"
-      description="This CatalystLab workspace page does not exist."
+      description="This clab workspace page does not exist."
       canonicalPath="/404"
       robots="noindex, nofollow"
     />

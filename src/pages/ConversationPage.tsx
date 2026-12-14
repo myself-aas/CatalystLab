@@ -19,7 +19,7 @@ const seedMessages: ChatcnMessage[] = [
       { type: 'step-start' },
       {
         type: 'text',
-        text: '**Welcome to CatalystLab chat.** This thread is the chatcn `chatbot` block driven by local structural state — suggestions, attachments, the model picker and the stick-to-bottom conversation are all live; replies are streamed echoes, because no model is wired.',
+        text: '**Welcome to clab chat.** This thread is the chatcn `chatbot` block driven by local structural state — suggestions, attachments, the model picker and the stick-to-bottom conversation are all live; replies are streamed echoes, because no model is wired.',
       },
     ],
   },

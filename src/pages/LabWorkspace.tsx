@@ -147,9 +147,9 @@ function WorkspaceCanvas({ project, saveStatus, saveError, onProjectChange, onCl
           <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">
             <LabIcon name="arrow_back" />
           </button>
-          <a className="lab-brand" href="/lab" aria-label="CatalystLab Lab home">
+          <a className="lab-brand" href="/lab" aria-label="clab Lab home">
             <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
-            <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
+            <span><strong>clab</strong><small>BUILD SPACE</small></span>
           </a>
           <span className="lab-header-divider" aria-hidden="true" />
           <md-outlined-text-field

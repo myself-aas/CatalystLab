@@ -57,7 +57,7 @@ export function LabAuthPanel() {
     <main className="lab-auth-shell">
       <section className="lab-auth-card" aria-labelledby="lab-auth-heading">
         <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
-        <p className="kicker kicker--amber">CatalystLab / Workspace</p>
+        <p className="kicker kicker--amber">clab / Workspace</p>
         <h1 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Your ideas, in progress.' : 'Start building in the Lab.'}</h1>
         <p className="lab-auth-copy">Sign in to create, edit, and keep your projects across sessions.</p>
 

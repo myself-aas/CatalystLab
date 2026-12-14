@@ -44,9 +44,9 @@ export const App: React.FC = () => {
       <MaterialWebLoader />
       {!isWorkspace && (
         <header className="lab-legal-header">
-          <Link to="/" className="lab-brand" aria-label="CatalystLab Build Space home">
+          <Link to="/" className="lab-brand" aria-label="clab Build Space home">
             <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
-            <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
+            <span><strong>clab</strong><small>BUILD SPACE</small></span>
           </Link>
           <Link to="/" className="lab-legal-back">Back to workspace</Link>
         </header>

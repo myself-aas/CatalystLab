@@ -18,7 +18,7 @@ describe('chatcn chatbot page', () => {
   it('renders the seeded thread, composer and model picker', async () => {
     renderPage();
     expect(
-      await screen.findByText(/Welcome to CatalystLab chat/),
+      await screen.findByText(/Welcome to clab chat/),
     ).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Ask anything/)).toBeInTheDocument();
     expect(screen.getByText('Demo Echo')).toBeInTheDocument();
@@ -40,7 +40,7 @@ describe('chatcn chatbot page', () => {
 
   it('clears the thread through New chat and shows the empty state', async () => {
     renderPage();
-    await screen.findByText(/Welcome to CatalystLab chat/);
+    await screen.findByText(/Welcome to clab chat/);
     fireEvent.click(screen.getByRole('button', { name: /new chat/i }));
     expect(
       await screen.findByText(/What should we work on\?/),

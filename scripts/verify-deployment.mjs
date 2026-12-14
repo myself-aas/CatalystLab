@@ -16,12 +16,12 @@ function check(condition, message) {
 }
 
 async function run() {
-  console.log(`[verify-deploy] Checking CatalystLab Build Space at ${baseUrl}...`);
+  console.log(`[verify-deploy] Checking clab Build Space at ${baseUrl}...`);
 
   const home = await fetch(`${baseUrl}/`, { headers: { 'Accept-Encoding': 'gzip' } });
   const homeHtml = await home.text();
   check(home.status === 200, 'GET / serves the application shell');
-  check(homeHtml.includes('CatalystLab — Build Space'), 'Application shell identifies the coding workspace');
+  check(homeHtml.includes('clab — Build Space'), 'Application shell identifies the coding workspace');
   check((home.headers.get('content-encoding') || '').includes('gzip'), 'GET / is gzip-compressed');
   check((home.headers.get('x-robots-tag') || '').includes('noindex'), 'Workspace responses are marked noindex');
 

@@ -60,7 +60,7 @@ export function LabPage() {
     const previousTitle = document.title;
     const robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
     const previousRobots = robotsMeta?.content;
-    document.title = 'CatalystLab Lab — Build Space';
+    document.title = 'clab Lab — Build Space';
     if (robotsMeta) robotsMeta.content = 'noindex, nofollow';
     return () => {
       document.title = previousTitle;
@@ -187,9 +187,9 @@ export function LabPage() {
   return (
     <main className="lab-home">
       <header className="lab-home-header">
-        <a className="lab-brand" href="/lab" aria-label="CatalystLab Lab home">
+        <a className="lab-brand" href="/lab" aria-label="clab Lab home">
           <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
-          <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
+          <span><strong>clab</strong><small>BUILD SPACE</small></span>
         </a>
         <div className="lab-home-user">
           <span>{session?.user?.name || session?.user?.email || firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
