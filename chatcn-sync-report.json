@@ -1,0 +1,18 @@
+{
+  "stage": "fatal-npm",
+  "closure": 60,
+  "fatalDeps": [
+    "streamdown@^2.7.1",
+    "@base-ui/react@^1.9.0",
+    "katex@^0.19.0",
+    "mermaid@^12.2.0",
+    "shiki@^4.5.0"
+  ],
+  "npm": [
+    "streamdown@^2.7.1",
+    "@base-ui/react@^1.9.0",
+    "katex@^0.19.0",
+    "mermaid@^12.2.0",
+    "shiki@^4.5.0"
+  ]
+}
