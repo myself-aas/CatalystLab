@@ -9,7 +9,9 @@ export function LabAuthPanel() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
+  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,6 +30,26 @@ export function LabAuthPanel() {
       setError('The sign-in service is unavailable right now. Please try again shortly.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitWithGoogle() {
+    setGoogleBusy(true);
+    setError('');
+    let firebaseModule: typeof import('../lib/firebase');
+    try {
+      firebaseModule = await import('../lib/firebase');
+    } catch {
+      setError('Google sign-in is unavailable right now. Please try again shortly.');
+      setGoogleBusy(false);
+      return;
+    }
+    try {
+      await firebaseModule.signInWithGoogle();
+    } catch (googleError) {
+      setError(firebaseModule.describeFirebaseAuthError(googleError));
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -70,11 +92,25 @@ export function LabAuthPanel() {
             oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
           />
           {error && <p className="lab-auth-error" role="alert">{error}</p>}
-          <md-filled-button type="submit" disabled={busy}>
+          <md-filled-button type="submit" disabled={busy || googleBusy}>
             {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
             <LabIcon name="arrow_forward" slot="icon" />
           </md-filled-button>
         </form>
+
+        {firebaseEnabled && (
+          <div className="lab-auth-alt">
+            <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
+            <md-outlined-button
+              type="button"
+              className="lab-auth-google"
+              disabled={busy || googleBusy}
+              onclick={() => void submitWithGoogle()}
+            >
+              {googleBusy ? 'Opening Google…' : 'Continue with Google'}
+            </md-outlined-button>
+          </div>
+        )}
 
         <p className="lab-auth-switch">
           {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}

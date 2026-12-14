@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
 import { labProjects } from '../db/schema';
+import { firebaseOwnerId, verifyFirebaseIdToken } from '../../src/lib/serverAuth';
 
 const MAX_PROJECTS_PER_USER = 25;
 const MAX_FILES = 40;
@@ -66,19 +67,38 @@ async function requireUser(req: Request, res: Response): Promise<string | null> 
     return null;
   }
 
+  let sessionLookupFailed = false;
   try {
     const { auth } = await import('./auth');
     const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session?.user) {
-      res.status(401).json({ ok: false, error: 'Sign in to access your workspace.' });
-      return null;
-    }
-    return session.user.id;
+    if (session?.user) return session.user.id;
   } catch (error) {
+    sessionLookupFailed = true;
     logger.error({ error }, '[lab] session lookup failed');
+  }
+
+  // Firebase sessions arrive as a Bearer ID token. Verification fails closed:
+  // an unverifiable token answers 401 instead of falling back to any identity.
+  const authorization = req.get('authorization');
+  if (authorization?.startsWith('Bearer ')) {
+    const identity = await verifyFirebaseIdToken(authorization.slice('Bearer '.length).trim());
+    if (identity) {
+      (req as Request & { verifiedIdentity?: { plan: string; uid: string } }).verifiedIdentity = {
+        plan: 'firebase',
+        uid: identity.uid,
+      };
+      return firebaseOwnerId(identity.uid);
+    }
+    res.status(401).json({ ok: false, error: 'Your session could not be verified. Sign in again.' });
+    return null;
+  }
+
+  if (sessionLookupFailed) {
     res.status(500).json({ ok: false, error: 'Workspace request could not be completed.' });
     return null;
   }
+  res.status(401).json({ ok: false, error: 'Sign in to access your workspace.' });
+  return null;
 }
 
 function projectSummary(project: typeof labProjects.$inferSelect) {

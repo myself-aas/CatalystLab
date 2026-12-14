@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
 import { LabAuthPanel } from './LabAuthPanel';
@@ -21,13 +22,38 @@ export function LabPage() {
   const navigate = useNavigate();
   const { projectId } = useParams();
   const { data: session, isPending: sessionPending } = authClient.useSession();
-  const userId = session?.user?.id;
+  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
+  useEffect(() => {
+    if (!firebaseEnabled) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void import('../lib/firebase')
+      .then(({ subscribeFirebaseAuth }) => {
+        const stop = subscribeFirebaseAuth(setFirebaseUser);
+        if (active) {
+          unsubscribe = stop;
+          setFirebaseReady(true);
+        } else {
+          stop();
+        }
+      })
+      .catch(() => {
+        if (active) setFirebaseReady(true);
+      });
+    return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [firebaseEnabled]);
+  const signedIn = Boolean(session?.user) || firebaseUser !== null;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
-    userId ? '/api/lab/projects' : null,
+    signedIn ? '/api/lab/projects' : null,
     labFetcher,
   );
   const { data: selectedResponse, error: projectError, isLoading: projectLoading } = useSWR<ProjectResponse>(
-    userId && projectId ? `/api/lab/projects/${encodeURIComponent(projectId)}` : null,
+    signedIn && projectId ? `/api/lab/projects/${encodeURIComponent(projectId)}` : null,
     labFetcher,
   );
   useEffect(() => {
@@ -117,11 +143,22 @@ export function LabPage() {
     }
   }
 
-  if (sessionPending) {
+  function handleSignOut() {
+    if (session?.user) void authClient.signOut();
+    // The literal env guard lets builds without Firebase configuration drop
+    // this import (and the Firebase chunk) entirely.
+    if (import.meta.env.VITE_FIREBASE_API_KEY && firebaseUser) {
+      void import('../lib/firebase')
+        .then(({ signOutFirebase }) => signOutFirebase())
+        .catch(() => undefined);
+    }
+  }
+
+  if (sessionPending || !firebaseReady) {
     return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Opening your workspace…</p></main>;
   }
 
-  if (!session?.user) return <LabAuthPanel />;
+  if (!session?.user && !firebaseUser) return <LabAuthPanel />;
 
   if (projectId) {
     if (projectLoading) return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Loading project…</p></main>;
@@ -154,7 +191,10 @@ export function LabPage() {
           <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
           <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
         </a>
-        <div className="lab-home-user"><span>{session.user.name || session.user.email}</span><md-outlined-button onclick={() => void authClient.signOut()}>Sign out</md-outlined-button></div>
+        <div className="lab-home-user">
+          <span>{session?.user?.name || session?.user?.email || firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
+          <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
+        </div>
       </header>
       <section className="lab-home-content">
         <div className="lab-home-intro">

@@ -1,11 +1,11 @@
 # AGENTS.md — CatalystLab Build Space
 
-CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Express 5, Better Auth and Neon Postgres. React + Vite is the only runnable framework adapter. Next.js and Angular are planned and must not be represented as supported until their isolated runtimes are implemented.
+CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Express 5, Better Auth, Firebase Auth (optional Google sign-in) and Neon Postgres. React + Vite is the only runnable framework adapter. Next.js and Angular are planned and must not be represented as supported until their isolated runtimes are implemented.
 
 ## Product and security rules
 
 1. Keep this repository focused on the coding workspace. Do not add unrelated commerce or editorial-publishing modules.
-2. Authorize every project read and mutation on the server. Derive ownership from `auth.api.getSession()` and filter every project query by the verified user ID. Never trust client-supplied ownership.
+2. Authorize every project read and mutation on the server. Derive ownership from `auth.api.getSession()` or a verified Firebase ID token (`src/lib/serverAuth.ts`, owner key `firebase:<uid>`) and filter every project query by the verified user ID. Never trust client-supplied ownership; an unverifiable token must fail closed with 401.
 3. Treat project files as untrusted. Execute them only through the isolated Sandpack preview; never evaluate them in the CatalystLab origin or Express process. Validate file paths, file counts, project size and revisions. Do not put secrets in project source.
 4. Autosaves must compare revisions and surface conflicts rather than silently overwrite concurrent changes.
 5. Add new framework support only through a dedicated adapter with its own starter, isolated runtime and tests.
@@ -18,6 +18,7 @@ CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Expr
 - `src/pages/labFrameworks.ts` — adapter registry and support status
 - `server/core/auth.ts` — Better Auth server configuration
 - `server/core/labRoutes.ts` — validated, owner-scoped project API
+- `src/lib/serverAuth.ts` — Firebase ID token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle project model and SQL schema
 - `server.ts` — Express/Vite development host and production SPA server
 

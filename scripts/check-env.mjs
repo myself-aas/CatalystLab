@@ -50,6 +50,16 @@ for (const fileName of ['.env.development.local', '.env.production.local', '.env
   }
 }
 
+// Firebase ID token verification fails closed without a service account, so CI
+// requires the contract to be present. The only acceptable CI value is the
+// deliberate non-credential stand-in .github/fixtures/ci-service-account.json
+// (real deployments inject FIREBASE_SERVICE_ACCOUNT_JSON or a real path).
+if (isCi && !process.env.FIREBASE_SERVICE_ACCOUNT_JSON && !process.env.FIREBASE_SERVICE_ACCOUNT_PATH) {
+  failures.push(
+    'CI requires FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_SERVICE_ACCOUNT_PATH (use ./.github/fixtures/ci-service-account.json as the non-credential stand-in).',
+  );
+}
+
 if (!process.env.APP_ORIGIN && !process.env.VITE_APP_ORIGIN) {
   const message = 'Missing APP_ORIGIN or VITE_APP_ORIGIN.';
   if (isProd || isCi) failures.push(message);

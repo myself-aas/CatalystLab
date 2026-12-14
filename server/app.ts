@@ -105,12 +105,14 @@ export function createApp(): Promise<express.Express> {
         'style-src': ["'self'"],
         'img-src': ["'self'", 'data:'],
         'font-src': ["'self'"],
-        'connect-src': ["'self'"],
+        // Firebase Auth (optional Google sign-in) calls these Google endpoints
+        // directly from the browser; everything else stays same-origin.
+        'connect-src': ["'self'", 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://accounts.google.com'],
         'object-src': ["'none'"],
         'frame-ancestors': ["'none'"],
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
-        'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app'],
+        'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app', 'https://accounts.google.com', 'https://*.firebaseapp.com', 'https://*.web.app'],
         'upgrade-insecure-requests': [],
       },
     },

@@ -22,13 +22,22 @@ npm run dev           # http://localhost:3000
 
 The Express launcher loads injected `DATABASE_URL` and `BETTER_AUTH_SECRET` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
 
+## Firebase Auth (optional Google sign-in)
+
+The workspace accepts either a Better Auth session cookie (email/password, the default) or a Firebase ID token for Google sign-in. Configuration splits into public browser values and a server credential:
+
+- `VITE_FIREBASE_*` (see `.env.example`) — the Firebase web app config. When present at build time, the sign-in panel shows "Continue with Google" and API requests carry the Firebase ID token as a Bearer header; when empty, the UI and code paths compile out and the Firebase chunk is never fetched.
+- `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_SERVICE_ACCOUNT_PATH` — the service account the server uses to verify ID tokens (Firebase console → Project settings → Service accounts). Verification fails closed with 401 when it is missing. CI sets the path to `.github/fixtures/ci-service-account.json`, a deliberate non-credential stand-in.
+
+In the Firebase console, enable **Google** under Authentication → Sign-in method and add every deployment origin (localhost, staging, www) under Authentication → Settings → Authorized domains. Verified Firebase users own projects under the `firebase:<uid>` owner key, which cannot collide with Better Auth user IDs.
+
 ## 21st.dev CLI
 
 For local workstations, install `@21st-dev/cli` globally and run `21st login` once; the CLI saves its session under `~/.config/21st`. In CI, do not run interactive login. Set the `API_KEY_21ST` secret and run `npm run check:21st`; the script uses that environment variable and skips cleanly when it is absent. Never commit the API key or local CLI session.
 
 ## Security boundary
 
-Better Auth protects the workspace API. Every project query derives ownership from the verified session and scopes reads and writes by the server-provided user ID. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
+Better Auth sessions and verified Firebase ID tokens protect the workspace API. Every project query derives ownership from the verified session (or a verified Firebase token, namespaced as `firebase:<uid>`) and scopes reads and writes by the server-provided user ID. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
 
 ## Scripts
 
@@ -51,5 +60,6 @@ Better Auth protects the workspace API. Every project query derives ownership fr
 - `src/pages/labFrameworks.ts` — framework adapter registry and support status
 - `server/core/auth.ts` — Better Auth configuration
 - `server/core/labRoutes.ts` — validated, owner-scoped project API
+- `src/lib/serverAuth.ts` — Firebase ID token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle model and SQL schema
 - `src/tests/` — workspace, API validation and server tests
