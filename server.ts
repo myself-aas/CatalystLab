@@ -1,141 +1,56 @@
-import express from 'express';
-import { createServer as createHttpServer } from 'http';
+import express, { type Request, type Response, type NextFunction } from 'express';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer as createViteServer } from 'vite';
-import path from 'path';
-import { existsSync, readFileSync } from 'fs';
-import type { Request, Response, NextFunction } from 'express';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createApp } from './server/app';
-import { isKnownBlogPath, loadRoutesManifest, matchesSpaRoute } from './server/core/spaRoutes';
 import { logger } from './server/core/logger';
-import { aliasTargetFor, splatAliasFor } from './src/config/routeAliases';
 import dotenv from 'dotenv';
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env.development.local'), quiet: true });
 dotenv.config({ quiet: true });
 
 function resolveDistDir(): string {
-  // Resolve dist relative to the compiled bundle first (dist/server.cjs),
-  // with a fallback to <cwd>/dist when executed via `tsx server.ts`.
-  if (typeof __dirname !== 'undefined') {
-    const bundledSibling = path.resolve(__dirname);
-    if (existsSync(path.join(bundledSibling, 'routes.json')) || existsSync(path.join(bundledSibling, 'assets'))) {
-      return bundledSibling;
-    }
-  }
-  return path.join(process.cwd(), 'dist');
+  return typeof __dirname !== 'undefined' ? path.resolve(__dirname) : path.join(process.cwd(), 'dist');
 }
 
 async function startServer(): Promise<void> {
   const app = await createApp();
-
-  const envPort = Number.parseInt(process.env.PORT || '', 10);
-  const PORT = Number.isInteger(envPort) && envPort > 0 && envPort <= 65535 ? envPort : 3000;
-  const HOST = process.env.HOST || '0.0.0.0';
-
+  const configuredPort = Number.parseInt(process.env.PORT || '', 10);
+  const port = Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 3000;
+  const host = process.env.HOST || '0.0.0.0';
   const httpServer = createHttpServer(app);
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = resolveDistDir();
-
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.url.endsWith('.map')) {
-        return res.status(404).send('Not Found');
-      }
-      // One URL per document: legacy engine aliases 301 to their survivors.
-      const aliasTarget = aliasTargetFor(req.path) ?? splatAliasFor(req.path);
-      if (aliasTarget && (req.method === 'GET' || req.method === 'HEAD')) {
-        const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-        res.redirect(301, `${aliasTarget}${query}`);
-        return;
-      }
-      next();
-    });
-
-    const htmlShellCache = new Map<string, string>();
-    const missingShellCache = new Set<string>();
-    const hasShellFile = (filePath: string): boolean => {
-      if (htmlShellCache.has(filePath)) return true;
-      if (missingShellCache.has(filePath)) return false;
-      if (existsSync(filePath)) return true;
-      if (missingShellCache.size < 1024) missingShellCache.add(filePath);
-      return false;
-    };
-    const sendHtmlShell = (res: Response, filePath: string, statusCode = 200) => {
-      let cached = htmlShellCache.get(filePath);
-      if (cached === undefined) {
-        cached = readFileSync(filePath, 'utf8');
-        if (htmlShellCache.size < 256) htmlShellCache.set(filePath, cached);
-      }
-      res.status(statusCode);
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-      res.send(cached);
-    };
-
-    const compiledRoutes = loadRoutesManifest(distPath);
     const indexHtml = path.join(distPath, 'index.html');
-    const notFoundHtml = path.join(distPath, '404.html');
 
-    // Fast path: prerendered route shells.
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-      const legacyTarget = compiledRoutes?.legacyRedirects.get(req.path);
-      if (legacyTarget) {
-        res.redirect(301, legacyTarget);
-        return;
-      }
-      if (req.path.includes('.')) return next();
-      const shell = req.path === '/'
-        ? indexHtml
-        : path.join(distPath, req.path.replace(/^\/+/, '').replace(/\/+$/, ''), 'index.html');
-      if (hasShellFile(shell)) {
-        sendHtmlShell(res, shell, 200);
-        return;
-      }
-      next();
-    });
-
-    app.use(
-      express.static(distPath, {
-        index: false,
-        redirect: false,
-        setHeaders(res, filePath) {
-          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          }
-        },
-      })
-    );
+    app.use(express.static(distPath, {
+      index: false,
+      redirect: false,
+      setHeaders(res, filePath) {
+        if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      },
+    }));
 
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
+      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.includes('.')) {
         next();
         return;
       }
-      const pathname = req.path;
-
-      // A blog slug only resolves when the build wrote that page.
-      const isBlogPath = /^\/blogs?\/[^/]+\/?$/.test(pathname);
-      if (isBlogPath && (!compiledRoutes || !isKnownBlogPath(compiledRoutes, pathname))) {
-        if (hasShellFile(notFoundHtml)) {
-          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-          sendHtmlShell(res, notFoundHtml, 404);
-          return;
-        }
-        res.status(404).json({ ok: false, error: `Page '${pathname}' not found.` });
+      if (!existsSync(indexHtml)) {
+        res.status(500).json({ ok: false, error: 'Application shell is unavailable.' });
         return;
       }
-
-      if (compiledRoutes && matchesSpaRoute(compiledRoutes, pathname)) {
-        sendHtmlShell(res, indexHtml, 200);
-        return;
-      }
-
-      if (hasShellFile(notFoundHtml)) {
-        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        sendHtmlShell(res, notFoundHtml, 404);
-        return;
-      }
-      res.status(404).json({ ok: false, error: `Page '${pathname}' not found.` });
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+      res.sendFile(indexHtml);
     });
+
+    app.use((_req, res) => res.status(404).json({ ok: false, error: 'Not found.' }));
   } else {
     const vite = await createViteServer({
       server: {
@@ -145,27 +60,27 @@ async function startServer(): Promise<void> {
       },
       appType: 'custom',
     });
+
     app.use(vite.middlewares);
     app.use(async (req: Request, res: Response, next: NextFunction) => {
       try {
-        const rawTemplate = readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+        const rawTemplate = await readFile(path.resolve(process.cwd(), 'index.html'), 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const withoutHmrClient = transformed.replace(
           /<script\b[^>]*\bsrc=["'][^"']*\/@vite\/client(?:\?[^"']*)?["'][^>]*><\/script>/gi,
           '',
         );
         res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(withoutHmrClient);
-      } catch (err) {
-        next(err);
+      } catch (error) {
+        next(error);
       }
     });
   }
 
-  httpServer.listen(PORT, HOST, () => {
-    logger.info({ host: HOST, port: PORT, env: process.env.NODE_ENV || 'development' }, `[CatalystLab] Server listening on http://${HOST}:${PORT}`);
+  httpServer.listen(port, host, () => {
+    logger.info({ host, port, env: process.env.NODE_ENV || 'development' }, `[CatalystLab] Server listening on http://${host}:${port}`);
   });
 
-  // Graceful shutdown — drain in-flight requests, then exit.
   let shuttingDown = false;
   const gracefulShutdown = (signal: string) => {
     if (shuttingDown) return;
@@ -189,7 +104,7 @@ async function startServer(): Promise<void> {
   process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
-startServer().catch((err: unknown) => {
-  logger.error({ err }, 'Fatal server startup failure');
+startServer().catch((error: unknown) => {
+  logger.error({ error }, 'Fatal server startup failure');
   process.exit(1);
 });

@@ -30,22 +30,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Full gate set (env, colors, lint, typecheck, tests, build, bundle, deps)
+      - name: Full gate set
         run: npm run ci
 
-      - name: Coverage ratchet (vitest.config.ts thresholds)
+      - name: Optional 21st.dev UI check
+        env:
+          API_KEY_21ST: ${{ secrets.API_KEY_21ST }}
+        run: npm run check:21st
+
+      - name: Coverage ratchet
         run: npm run test:coverage
 
       - name: Dependency vulnerability gate
         run: npm audit --audit-level=low
 
-      - name: Blog frontmatter validation
-        run: npm run validate:posts
-
       - name: Working-tree secret scan
         run: npm run sec:secrets
 
-      - name: Production smoke & security header contract check
+      - name: Production smoke and security header contract
         run: |
           NODE_ENV=production PORT=3000 node dist/server.cjs > /tmp/server.log 2>&1 &
           SERVER_PID=$!
@@ -61,8 +63,6 @@ jobs:
             exit 1
           fi
           node scripts/verify-deployment.mjs http://127.0.0.1:3000
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/methodology.html)" = "301"
-          curl -fsS http://127.0.0.1:3000/best/usb-c-hubs-under-50 | grep -q 'rel="canonical" href="https://www.catalystlab.tech/best/usb-c-hubs-under-50"'
 
       - name: Upload build output
         if: github.event_name == 'push'

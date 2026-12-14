@@ -2,13 +2,25 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
-import { createApp, isCompressibleContentType } from '../../../server/app';
+import { createApp, isCompressibleContentType, toResponseBuffer } from '../../../server/app';
 
 let server: Server;
 let baseUrl: string;
 
 beforeAll(async () => {
   const app = await createApp();
+  app.get('/__test/events', (_req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.write('data: ready\n\n');
+    res.end();
+  });
+  app.get('/__test/bytes', (_req, res) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.end(new Uint8Array(Buffer.from('null')));
+  });
+  app.get('/__test/large-json', (_req, res) => {
+    res.json({ payload: 'x'.repeat(2048) });
+  });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => resolve());
   });
@@ -19,117 +31,101 @@ beforeAll(async () => {
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => {
     server.closeAllConnections?.();
-    server.close((err) => (err ? reject(err) : resolve()));
+    server.close((error) => (error ? reject(error) : resolve()));
   });
 });
+
+async function withoutAuthConfiguration<T>(operation: () => Promise<T>): Promise<T> {
+  const databaseUrl = process.env.DATABASE_URL;
+  const authSecret = process.env.BETTER_AUTH_SECRET;
+  delete process.env.DATABASE_URL;
+  delete process.env.BETTER_AUTH_SECRET;
+  try {
+    return await operation();
+  } finally {
+    if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
+    if (authSecret !== undefined) process.env.BETTER_AUTH_SECRET = authSecret;
+  }
+}
 
 describe('GET /api/health', () => {
-  it('returns minimal liveness with no host internals', async () => {
-    const res = await fetch(`${baseUrl}/api/health`);
-    expect(res.status).toBe(200);
-    const body = await res.json();
+  it('returns minimal liveness for the coding platform', async () => {
+    const response = await fetch(`${baseUrl}/api/health`);
+    expect(response.status).toBe(200);
+    const body = await response.json();
     expect(body.ok).toBe(true);
+    expect(body.mode).toBe('coding-platform');
     expect(body.memoryUsageMb).toBeUndefined();
     expect(body.platform).toBeUndefined();
-    expect(body.database).toBeUndefined();
   });
 });
 
-describe('POST /api/newsletter', () => {
-  it('rejects an invalid email with 400', async () => {
-    const res = await fetch(`${baseUrl}/api/newsletter`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'not-an-email' }),
+describe('workspace authorization', () => {
+  it('fails closed when auth persistence is not configured', async () => {
+    await withoutAuthConfiguration(async () => {
+      const [session, projects] = await Promise.all([
+        fetch(`${baseUrl}/api/auth/get-session`),
+        fetch(`${baseUrl}/api/lab/projects`),
+      ]);
+      expect(session.status).toBe(503);
+      expect(projects.status).toBe(503);
     });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.ok).toBe(false);
   });
 
-  it('accepts a valid email', async () => {
-    const res = await fetch(`${baseUrl}/api/newsletter`, {
+  it('rejects cross-origin project mutations before auth or database access', async () => {
+    const response = await fetch(`${baseUrl}/api/lab/projects`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'maker@example.com', source: 'test' }),
+      headers: { Origin: 'https://untrusted.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'not created', framework: 'react-vite', files: { '/App.js': 'x' } }),
     });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
+    expect(response.status).toBe(403);
   });
 
-  it('honeypot: a filled hidden field is accepted but stores nothing', async () => {
-    const res = await fetch(`${baseUrl}/api/newsletter`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'bot@example.com', website: 'http://spam.example' }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
+  it('rejects non-JSON project mutations', async () => {
+    const response = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', body: 'not-json' });
+    expect(response.status).toBe(415);
   });
 });
 
-describe('POST /api/contact', () => {
-  it('rejects a too-short message', async () => {
-    const res = await fetch(`${baseUrl}/api/contact`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: 'correction', email: 'reader@example.com', message: 'short' }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it('rejects an invalid email', async () => {
-    const res = await fetch(`${baseUrl}/api/contact`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: 'correction', email: 'nope', message: 'This is a perfectly reasonable correction to your article.' }),
-    });
-    expect(res.status).toBe(400);
-  });
-
-  it('accepts a complete correction', async () => {
-    const res = await fetch(`${baseUrl}/api/contact`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        topic: 'correction',
-        email: 'reader@example.com',
-        message: 'The Anker 555 pass-through is 85 W, not 100 W — please fix the guide.',
-      }),
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.ok).toBe(true);
-  });
-
-  it('honeypot short-circuits to 200', async () => {
-    const res = await fetch(`${baseUrl}/api/contact`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topic: 'other', email: 'reader@example.com', message: 'This is long enough to pass the length gate but is a bot.', website: 'x' }),
-    });
-    expect(res.status).toBe(200);
+describe('unknown API routes', () => {
+  it('return 404 JSON rather than the application shell', async () => {
+    const response = await fetch(`${baseUrl}/api/unknown`);
+    expect(response.status).toBe(404);
+    expect((await response.json()).ok).toBe(false);
   });
 });
 
-describe('unknown /api routes', () => {
-  it('return 404 JSON, never the SPA shell', async () => {
-    const res = await fetch(`${baseUrl}/api/definitely-not-a-route`);
-    expect(res.status).toBe(404);
-    const body = await res.json();
-    expect(body.ok).toBe(false);
+describe('response compression and byte handling', () => {
+  it('compresses text responses larger than the threshold', async () => {
+    const response = await fetch(`${baseUrl}/__test/large-json`, { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect((await response.json()).payload).toHaveLength(2048);
   });
-});
 
-describe('isCompressibleContentType', () => {
-  it('matches text-like types and rejects images/binaries/streams', () => {
+  it('preserves bytes from Uint8Array chunks', async () => {
+    const response = await fetch(`${baseUrl}/__test/bytes`);
+    expect(await response.text()).toBe('null');
+  });
+
+  it('passes streaming responses through safely', async () => {
+    const response = await fetch(`${baseUrl}/__test/events`, { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-encoding')).toBeNull();
+    expect(await response.text()).toContain('data: ready');
+  });
+
+  it('classifies compressible content types', () => {
     expect(isCompressibleContentType('text/html; charset=utf-8')).toBe(true);
     expect(isCompressibleContentType('application/json')).toBe(true);
     expect(isCompressibleContentType('image/svg+xml')).toBe(true);
     expect(isCompressibleContentType('image/png')).toBe(false);
     expect(isCompressibleContentType('application/octet-stream')).toBe(false);
     expect(isCompressibleContentType('text/event-stream')).toBe(false);
+  });
+
+  it('respects typed-array view offsets', () => {
+    const view = new Uint8Array([0, 110, 117, 108, 108, 0]).subarray(1, 5);
+    expect(toResponseBuffer(view).toString('utf8')).toBe('null');
   });
 });

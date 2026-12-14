@@ -1,70 +1,51 @@
-# CatalystLab
+# CatalystLab Build Space
 
-**CatalystLab.tech** — lab-scored buying guides, reviews, kits and weekend builds for makers, students, remote workers and home-lab builders. Amazon Associates links fund the site; scores are never for sale.
+CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route and `/lab` open the same workspace.
 
-A Vite 8 + React 19 static-first SPA with a small Express 5 server, prerendered at build time for crawlers, and no runtime dependencies beyond the framework.
+## Framework support
 
-## Quickstart
+- **React + Vite:** live via CodeSandbox Sandpack.
+- **Next.js and Angular:** adapter slots are visible in the UI but are not runnable yet.
+
+The visual inspector targets marked starter elements. Supported style edits patch CSS source and save as a new project revision. Projects are private to the signed-in owner.
+
+## Development
 
 ```bash
 npm ci
-npm run dev           # http://localhost:3000 (Express + Vite middleware)
+npm run dev           # http://localhost:3000
 ```
 
-Production:
+The Express launcher loads injected `DATABASE_URL` and `BETTER_AUTH_SECRET` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
 
-```bash
-npm ci && npm run build
-NODE_ENV=production node dist/server.cjs
-```
+## 21st.dev CLI
 
-## What the site is
+For local workstations, install `@21st-dev/cli` globally and run `21st login` once; the CLI saves its session under `~/.config/21st`. In CI, do not run interactive login. Set the `API_KEY_21ST` secret and run `npm run check:21st`; the script uses that environment variable and skips cleanly when it is absent. Never commit the API key or local CLI session.
 
-Three content engines around one published scoring system (**Catalyst Score v1.2**, see `/methodology`):
+## Security boundary
 
-1. **Best Picks** (`/best`) — “best X under $Y” guides with best overall / budget / upgrade boxes.
-2. **Reviews** (`/reviews`) — the full seven-axis score breakdown per product.
-3. **Catalyst Kits** (`/kits`) — complete, coherent benches with full parts lists.
-
-Plus weekend builds (`/projects`), bench experiments (`/experiments`), a seasonal deal desk (`/deals`), an MDX blog (`/blogs`) and a plain-English affiliate disclosure (`/disclosure`).
-
-Everything outbound is a tagged `amazon.com/s?k=...&tag=catalystlab-20` search URL built by `src/lib/affiliate.ts` — never a hard-coded `/dp/` ASIN — and every retail link carries `rel="sponsored nofollow noopener"`. Disclosure banners render near the top of every affiliate page.
+Better Auth protects the workspace API. Every project query derives ownership from the verified session and scopes reads and writes by the server-provided user ID. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Express 5 + Vite middleware dev server |
-| `npm run build` | Vite build → `scripts/prerender.ts` (44 route shells, `404.html`, `routes.json`, 7 sitemaps + index, `llms.txt`, `rss.xml`) → esbuild `dist/server.cjs` |
-| `npm start` | Serve `dist/` in production mode |
-| `npm test` | Vitest suite (unit + server, 83 tests) |
-| `npm run test:coverage` | Same with v8 coverage; thresholds are the measured baseline |
-| `npm run typecheck` / `npm run lint` | `tsc --noEmit` / ESLint (0 warnings) |
-| `npm run check:env` | Env template parity gate (`.env{.staging,.production}.example`) |
-| `npm run check:colors` | Raw-hex-literal ratchet in `src/**/*.ts(x)` |
-| `npm run check:bundle` | JS bundle-size budgets |
-| `npm run check:deps` | `dist/server.cjs` runtime-dependency contract |
-| `npm run sec:secrets` | Working-tree secret scan |
-| `npm run verify:deploy` | Live contract checks (headers, 404, gzip, canonical, API) |
-| `npm run validate:posts` | Validate MDX blog frontmatter |
-| `npm run ci` | Full gate: check:env → check:colors → lint → typecheck → test → build → bundle → deps |
+| `npm run dev` | Express 5 + Vite development server |
+| `npm run build` | Vite production assets and Express server bundle |
+| `npm start` | Start the production server from `dist/server.cjs` |
+| `npm test` | Vitest unit and server suites |
+| `npm run typecheck` | TypeScript strict check |
+| `npm run lint` | ESLint |
+| `npm run ci` | Environment, lint, typecheck, tests, build, bundle and runtime dependency gates |
+| `npm run verify:deploy` | Smoke-check the running platform and security headers |
+| `npm run sec:secrets` | Scan the working tree for secrets |
 
 ## Layout
 
-- `src/pages/` — every route (React 19, `React.lazy` per page)
-- `src/data/` — the catalog (`catalog.ts`, Catalyst Score weights + products), editorial content (`content.ts`), deals (`deals.ts`) — one source of truth for pages, prerenderer and sitemap
-- `src/components/` — layout, affiliate (`ProductBox`, `ComparisonTable`, `ScoreRing`, `DisclosureBanner`, `NewsletterForm`) and common components
-- `blogs/` — MDX posts (`blogs/posts/*.mdx`, filename = slug) compiled at build time
-- `server/` — Express app (helmet CSP, gzip middleware, `/api/health`, `/api/newsletter`, `/api/contact`)
-- `scripts/` — prerender, deploy verifier, gate scripts
-- `src/tests/` — Vitest unit + server suites
-
-## Editorial honesty policy
-
-The rubric is final; the product scores on this edition are **editorial estimates** compiled from published specifications and category research, not instrumented readings. Any page making a claim from a real bench run will say so with a date and instruments. No invented products, ASINs, prices, testimonials or measurements — see `/methodology` and `/disclosure`.
-
-Amazon Associates tag: `catalystlab-20` (override at build time with `VITE_AMAZON_ASSOCIATE_TAG`). Never put affiliate links in transactional email without re-checking the current Amazon Associates Operating Agreement.
-
-## Environment
-
-All variables are optional; sane defaults exist for local development. See `.env.example` for the full list (`APP_ORIGIN`, `VITE_APP_ORIGIN`, `VITE_AMAZON_ASSOCIATE_TAG`, `TRUST_PROXY`, `LOG_LEVEL`). `scripts/check-env.mjs` enforces key-parity across the three example files and the canonical `https://www.catalystlab.tech` origin in production.
+- `src/pages/LabPage.tsx` — authentication gate, project list and create/open flow
+- `src/pages/LabWorkspace.tsx` — source editor, preview, visual inspector and autosave state
+- `src/pages/labFrameworks.ts` — framework adapter registry and support status
+- `server/core/auth.ts` — Better Auth configuration
+- `server/core/labRoutes.ts` — validated, owner-scoped project API
+- `server/db/` — Neon pool, Drizzle model and SQL schema
+- `src/tests/` — workspace, API validation and server tests

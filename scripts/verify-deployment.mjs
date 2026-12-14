@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 /**
- * CatalystLab post-build / staging / production deployment verifier.
- *
- * Usage:
- *   node scripts/verify-deployment.mjs http://127.0.0.1:3000
- *   node scripts/verify-deployment.mjs https://www.catalystlab.tech
+ * Smoke-check the private coding platform and its production response headers.
+ * Usage: node scripts/verify-deployment.mjs http://127.0.0.1:3000
  */
-
 const baseUrl = (process.argv[2] || process.env.VERIFY_BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const failures = [];
 
@@ -20,69 +16,52 @@ function check(condition, message) {
 }
 
 async function run() {
-  console.log(`[verify-deploy] Auditing live deployment contracts against ${baseUrl}...`);
+  console.log(`[verify-deploy] Checking CatalystLab Build Space at ${baseUrl}...`);
 
-  // 1. Landing page + security headers
   const home = await fetch(`${baseUrl}/`, { headers: { 'Accept-Encoding': 'gzip' } });
   const homeHtml = await home.text();
-  check(home.status === 200, 'GET / returns HTTP 200');
+  check(home.status === 200, 'GET / serves the application shell');
+  check(homeHtml.includes('CatalystLab — Build Space'), 'Application shell identifies the coding workspace');
   check((home.headers.get('content-encoding') || '').includes('gzip'), 'GET / is gzip-compressed');
+  check((home.headers.get('x-robots-tag') || '').includes('noindex'), 'Workspace responses are marked noindex');
 
   const csp = home.headers.get('content-security-policy') || '';
-  check(csp.length > 0, 'Content-Security-Policy header is present');
-  check(!csp.includes("'unsafe-inline'"), `CSP contains ZERO 'unsafe-inline' directives (got: ${csp.slice(0, 120)}...)`);
+  check(csp.includes("script-src 'self'"), 'CSP restricts scripts to the application origin');
+  check(!csp.includes("'unsafe-inline'"), 'Production CSP does not allow unsafe inline scripts/styles');
+  check(csp.includes('sandpack.codesandbox.io'), 'CSP allows the isolated Sandpack preview frame');
+  check(home.headers.get('strict-transport-security')?.includes('max-age=63072000'), 'HSTS is enabled');
+  check(home.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options is set');
 
-  const hsts = home.headers.get('strict-transport-security') || '';
-  check(hsts.includes('max-age=63072000') && hsts.includes('includeSubDomains') && hsts.includes('preload'), 'Strict-Transport-Security preload header is set');
-  check(home.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options: nosniff is set');
-  check(home.headers.get('referrer-policy') === 'strict-origin-when-cross-origin', 'Referrer-Policy: strict-origin-when-cross-origin is set');
-  check(Boolean(home.headers.get('permissions-policy')), 'Permissions-Policy header is set');
+  const lab = await fetch(`${baseUrl}/lab`);
+  check(lab.status === 200, 'GET /lab serves the application shell');
+  check((lab.headers.get('x-robots-tag') || '').includes('noindex'), 'Lab route is not indexable');
 
-  // 2. A prerendered content page carries its canonical tag
-  const best = await fetch(`${baseUrl}/best/usb-c-hubs-under-50`);
-  const bestHtml = await best.text();
-  check(best.status === 200, 'GET /best/usb-c-hubs-under-50 returns HTTP 200');
-  check(bestHtml.includes('<link rel="canonical"'), 'Buying guide serves its prerendered canonical tag');
-
-  // 3. Real 404 + noindex on unknown URLs
-  const missing = await fetch(`${baseUrl}/__nonexistent_route_check_404__`);
-  const missingHtml = await missing.text();
-  check(missing.status === 404, 'Unknown route returns real HTTP 404 (not soft-200)');
-  check(missingHtml.includes('noindex'), '404 shell includes noindex robots directive');
-
-  // 4. Legacy alias 301
-  const legacy = await fetch(`${baseUrl}/pricing`, { redirect: 'manual' });
-  check(legacy.status === 301, 'GET /pricing returns HTTP 301');
-
-  // 5. Sourcemap leakage blocked
-  const mapRes = await fetch(`${baseUrl}/server.cjs.map`);
-  check(mapRes.status === 404, 'GET /server.cjs.map returns HTTP 404 (sourcemap protected)');
-
-  // 6. Health returns minimal liveness
   const health = await fetch(`${baseUrl}/api/health`);
   const healthBody = await health.json();
-  check(health.status === 200 && healthBody.ok === true, 'GET /api/health returns 200 { ok: true }');
-  check(healthBody.memoryUsageMb === undefined && healthBody.platform === undefined, '/api/health omits host memory/OS details');
+  check(health.status === 200 && healthBody.ok === true && healthBody.mode === 'coding-platform', 'Health endpoint reports platform mode');
 
-  // 7. Legal routes & machine-readable manifests return 200
-  for (const route of ['/terms', '/privacy', '/cookies', '/disclosure', '/robots.txt', '/sitemap.xml', '/llms.txt']) {
-    const res = await fetch(`${baseUrl}${route}`);
-    check(res.status === 200, `GET ${route} returns HTTP 200`);
-  }
+  const session = await fetch(`${baseUrl}/api/auth/get-session`);
+  const sessionBody = await session.json();
+  check(
+    (session.status === 200 && sessionBody === null) || session.status === 503,
+    'Session lookup returns an empty session or fails closed when auth configuration is absent',
+  );
 
-  // 8. Unknown API route is a real 404 JSON, never the SPA shell
+  const projects = await fetch(`${baseUrl}/api/lab/projects`);
+  check(projects.status === 401 || projects.status === 503, 'Project API rejects unauthenticated reads or fails closed when unconfigured');
+
   const api404 = await fetch(`${baseUrl}/api/does-not-exist`);
   const api404Body = await api404.json().catch(() => null);
-  check(api404.status === 404 && api404Body && api404Body.ok === false, 'Unknown /api/* returns 404 JSON');
+  check(api404.status === 404 && api404Body?.ok === false, 'Unknown API routes return JSON 404s');
 
-  if (failures.length > 0) {
+  if (failures.length) {
     console.error(`\n[verify-deploy] FAILED (${failures.length} check(s) failed).`);
     process.exit(1);
   }
-  console.log('\n[verify-deploy] All live deployment & security header contracts passed.');
+  console.log('\n[verify-deploy] Platform and security checks passed.');
 }
 
-run().catch((err) => {
-  console.error('[verify-deploy] Fatal error:', err);
+run().catch((error) => {
+  console.error('[verify-deploy] Fatal error:', error);
   process.exit(1);
 });

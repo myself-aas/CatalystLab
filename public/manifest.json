@@ -1,7 +1,7 @@
 {
-  "name": "CatalystLab",
+  "name": "CatalystLab Build Space",
   "short_name": "CatalystLab",
-  "description": "Lab-tested tools for makers, students, remote workers and home labs. Bench-measured reviews with the Catalyst Score rubric.",
+  "description": "A private visual coding workspace for React projects with live preview and autosave.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0C1222",

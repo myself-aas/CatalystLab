@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 
-// The affiliate site renders fine with these; jsdom does not ship everything.
+// jsdom does not ship every browser API used by the workspace.
 if (typeof window !== 'undefined' && !window.matchMedia) {
   window.matchMedia = ((query: string) => ({
     matches: false,

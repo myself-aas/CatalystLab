@@ -1,22 +1,21 @@
-# PRODUCT — CatalystLab (affiliate platform edition)
+# PRODUCT — CatalystLab Build Space
 
-**What:** CatalystLab.tech, an independent buying-guides publication for tools for makers, students, remote workers and home labs.
+**What:** A private browser-based vibe-coding platform for creating and refining web projects through source editing, live preview, in-viewport selection and autosave.
 
-**Audience:** hobbyist electronics students, parents shopping STEM gifts, remote workers buying desk gear, home-lab builders, and repair-cafe volunteers.
+**Core loop:** sign in → create/open a project → edit source or select a supported element → see the isolated preview update → autosave a revision → return to the project later.
 
-**Job to be done:** "Tell me which specific product to buy at my price ceiling, from evidence, without making me read 4,000 words of filler."
+**Live framework:** React + Vite through CodeSandbox Sandpack. Next.js and Angular are planned adapters only; they are not runnable yet.
 
-**Business model:** Amazon Associates commission (`catalystlab-20`). No paid placement, no sponsored reviews, no display ads. Email capture is via a free checklist ("10 Tools for a Beginner Home Lab"); affiliate links are never embedded in transactional email without re-checking the current Amazon Associates Operating Agreement.
+**Persistence:** Better Auth email/password sessions and Neon Postgres. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
 
-**The Catalyst Score v1.2** (published at `/methodology`): Performance 20 · Value 20 · Build 15 · Ease 15 · Noise/heat/power 10 · Upgrade potential 10 · Beginner friendliness 10, weighted, computed in code (`src/data/catalog.ts`), one decimal, never hand-typed.
+**Execution boundary:** Project source is sent to Sandpack when a live preview is opened. It never runs in the CatalystLab origin or Express process. Users must not add secrets to project files.
 
-**Content inventory (this edition):**
+**Acceptance criteria:**
 
-- 8 buying guides (`/best/...`), 6 reviews (`/reviews/...`), 3 Catalyst Kits, 4 weekend builds, 5 bench experiments
-- 7 deals events / watch-list (`/deals`)
-- 3 MDX posts (`/blogs/...`)
-- Disclosure, methodology, about, contact, privacy, terms, cookies
-
-**Editorial honesty (non-negotiable):** no invented products/ASINs/prices/ratings/benchmarks/testimonials. Scores on this edition are editorial estimates compiled from published specs and category research; instrumented bench runs will be published with dates and instruments and will say so explicitly. An unmeasured field is reported as unmeasured. Disclosure banners render near the top of every affiliate page.
-
-**Roadmap anchors from the strategy brief:** 30 guides, 5 kits, compatibility quizzes, gift guides under `/gifts`, and a standing quarterly refresh cadence. These are not yet built — do not describe them as live features.
+- `/` and `/lab` open the workspace; unknown routes show a platform 404.
+- Guests can sign in or create an account but cannot access projects before authentication.
+- Users can create, list, open, update and delete their own projects only.
+- React source edits and supported inspector controls update the project source and preview.
+- Autosave is server-confirmed, revisioned and reports conflicts rather than overwriting concurrent edits.
+- File paths and payload sizes are validated; source storage and preview execution remain separate.
+- Only coding-workspace workflows are in scope; no publication or commerce surfaces remain in the app.
