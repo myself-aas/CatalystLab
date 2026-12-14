@@ -1,6 +1,5 @@
 import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { fromNodeHeaders } from 'better-auth/node';
 import { and, count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
@@ -62,19 +61,9 @@ const saveSchema = z
   .strict();
 
 async function requireUser(req: Request, res: Response): Promise<string | null> {
-  if (!process.env.BETTER_AUTH_SECRET || !process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL) {
     res.status(503).json({ ok: false, error: 'Workspace storage is not configured.' });
     return null;
-  }
-
-  let sessionLookupFailed = false;
-  try {
-    const { auth } = await import('./auth');
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (session?.user) return session.user.id;
-  } catch (error) {
-    sessionLookupFailed = true;
-    logger.error({ error }, '[lab] session lookup failed');
   }
 
   // Firebase sessions arrive as a Bearer ID token. Verification fails closed:
@@ -93,10 +82,6 @@ async function requireUser(req: Request, res: Response): Promise<string | null> 
     return null;
   }
 
-  if (sessionLookupFailed) {
-    res.status(500).json({ ok: false, error: 'Workspace request could not be completed.' });
-    return null;
-  }
   res.status(401).json({ ok: false, error: 'Sign in to access your workspace.' });
   return null;
 }

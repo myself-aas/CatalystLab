@@ -11,10 +11,13 @@
 import { getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -49,6 +52,28 @@ function requireAuth(): Auth {
 /** Opens the Google sign-in popup. Rejects with the original Firebase error. */
 export async function signInWithGoogle(): Promise<void> {
   await signInWithPopup(requireAuth(), new GoogleAuthProvider());
+}
+
+/** Signs in with an email/password credential. Rejects with the original Firebase error. */
+export async function signInWithEmail(email: string, password: string): Promise<void> {
+  await signInWithEmailAndPassword(requireAuth(), email.trim(), password);
+}
+
+/**
+ * Creates an email/password account (Firebase signs the user in
+ * automatically) and records the display name on the profile. A profile
+ * write failure never rolls back the signed-in account.
+ */
+export async function signUpWithEmail(email: string, password: string, name: string): Promise<void> {
+  const credential = await createUserWithEmailAndPassword(requireAuth(), email.trim(), password);
+  const displayName = name.trim();
+  if (displayName) {
+    try {
+      await updateProfile(credential.user, { displayName });
+    } catch {
+      // The session is already established; the label can be fixed later.
+    }
+  }
 }
 
 /** Returns the current user's ID token, or null when signed out/unconfigured. */
@@ -91,7 +116,10 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 /** Maps Firebase Auth SDK errors to copy safe to show on the sign-in panel. */
-export function describeFirebaseAuthError(error: unknown): string {
+export function describeFirebaseAuthError(
+  error: unknown,
+  provider: 'Google' | 'Email/Password' = 'Google',
+): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code ?? '')
@@ -103,14 +131,29 @@ export function describeFirebaseAuthError(error: unknown): string {
     case 'auth/popup-blocked':
       return 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and retry.';
     case 'auth/operation-not-allowed':
-      return 'Google sign-in is not enabled for this Firebase project yet. Turn it on under Authentication → Sign-in method in the Firebase console.';
+      return `${provider} sign-in is not enabled for this Firebase project yet. Turn it on under Authentication → Sign-in method in the Firebase console.`;
     case 'auth/unauthorized-domain':
       return 'This domain is not authorized for Firebase sign-in. Add it under Authentication → Settings → Authorized domains in the Firebase console.';
     case 'auth/network-request-failed':
-      return 'The network could not reach Google. Check your connection and try again.';
+      return 'The network could not be reached. Check your connection and try again.';
     case 'auth/invalid-api-key':
       return 'Firebase is not configured correctly for this deployment.';
+    case 'auth/invalid-credential':
+    case 'auth/invalid-login-credentials':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      return 'That email and password combination is not recognized. Check them and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account already exists for that email. Sign in instead, or use a different address.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/weak-password':
+      return 'Choose a password with at least 6 characters.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait a moment and try again.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Contact support if you need access.';
     default:
-      return 'Google sign-in failed. Please try again.';
+      return `${provider} sign-in failed. Please try again.`;
   }
 }

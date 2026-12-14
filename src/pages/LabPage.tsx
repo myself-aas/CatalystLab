@@ -2,7 +2,6 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import type { User as FirebaseUser } from 'firebase/auth';
-import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
@@ -22,7 +21,6 @@ const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ def
 export function LabPage() {
   const navigate = useNavigate();
   const { projectId } = useParams();
-  const { data: session, isPending: sessionPending } = authClient.useSession();
   const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
@@ -32,10 +30,18 @@ export function LabPage() {
     let unsubscribe: (() => void) | undefined;
     void import('../lib/firebase')
       .then(({ subscribeFirebaseAuth }) => {
-        const stop = subscribeFirebaseAuth(setFirebaseUser);
+        let settled = false;
+        const stop = subscribeFirebaseAuth((user) => {
+          setFirebaseUser(user);
+          // Mark ready only after the first auth state arrives, so a
+          // restored session never flashes the sign-in panel.
+          if (!settled && active) {
+            settled = true;
+            setFirebaseReady(true);
+          }
+        });
         if (active) {
           unsubscribe = stop;
-          setFirebaseReady(true);
         } else {
           stop();
         }
@@ -48,7 +54,7 @@ export function LabPage() {
       if (unsubscribe) unsubscribe();
     };
   }, [firebaseEnabled]);
-  const signedIn = Boolean(session?.user) || firebaseUser !== null;
+  const signedIn = firebaseUser !== null;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
     signedIn ? '/api/lab/projects' : null,
     labFetcher,
@@ -145,7 +151,6 @@ export function LabPage() {
   }
 
   function handleSignOut() {
-    if (session?.user) void authClient.signOut();
     // The literal env guard lets builds without Firebase configuration drop
     // this import (and the Firebase chunk) entirely.
     if (import.meta.env.VITE_FIREBASE_API_KEY && firebaseUser) {
@@ -155,11 +160,11 @@ export function LabPage() {
     }
   }
 
-  if (sessionPending || !firebaseReady) {
+  if (!firebaseReady) {
     return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
   }
 
-  if (!session?.user && !firebaseUser) return <LabAuthPanel />;
+  if (!firebaseUser) return <LabAuthPanel />;
 
   if (projectId) {
     if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
@@ -193,7 +198,7 @@ export function LabPage() {
           <span><strong>clab</strong><small>BUILD SPACE</small></span>
         </a>
         <div className="lab-home-user">
-          <span>{session?.user?.name || session?.user?.email || firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
+          <span>{firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
         </div>
       </header>

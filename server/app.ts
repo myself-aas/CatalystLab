@@ -1,7 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import zlib from 'node:zlib';
-import { toNodeHandler } from 'better-auth/node';
 import { createLabRouter } from './core/labRoutes';
 import { requestLoggingMiddleware, logger } from './core/logger';
 
@@ -136,20 +135,9 @@ export function createApp(): Promise<express.Express> {
   app.use(requestLoggingMiddleware);
   app.use(gzipCompressionMiddleware);
 
-  const authHandler: express.RequestHandler = async (req, res, next) => {
-    if (!process.env.BETTER_AUTH_SECRET || !process.env.DATABASE_URL) {
-      res.status(503).json({ ok: false, error: 'Authentication is not configured.' });
-      return;
-    }
-    try {
-      const { auth } = await import('./core/auth');
-      await toNodeHandler(auth)(req, res);
-    } catch (error) {
-      next(error);
-    }
-  };
-
-  app.all(['/api/auth', '/api/auth/{*any}'], authHandler);
+  // Authentication is entirely Firebase: the browser holds the session and
+  // sends its ID token as a Bearer header (see labApi.ts). The retired
+  // better-auth /api/auth endpoints now answer 404 like any unknown route.
   app.use('/api/lab', createLabRouter());
   app.use(express.json({ limit: '24kb' }));
 

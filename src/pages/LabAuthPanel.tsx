@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
 
 export function LabAuthPanel() {
@@ -18,16 +17,29 @@ export function LabAuthPanel() {
     setBusy(true);
     setError('');
 
+    // Literal env guard: builds without Firebase configuration must not
+    // reference the auth chunk at all.
+    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+      setError('Sign-in is not configured for this deployment.');
+      setBusy(false);
+      return;
+    }
+    let firebaseModule: typeof import('../lib/firebase');
     try {
-      const result = mode === 'sign-up'
-        ? await authClient.signUp.email({ email, password, name: name.trim() })
-        : await authClient.signIn.email({ email, password });
-
-      if (result.error) {
-        setError('We could not verify those details. Check them and try again.');
-      }
+      firebaseModule = await import('../lib/firebase');
     } catch {
       setError('The sign-in service is unavailable right now. Please try again shortly.');
+      setBusy(false);
+      return;
+    }
+    try {
+      if (mode === 'sign-up') {
+        await firebaseModule.signUpWithEmail(email, password, name);
+      } else {
+        await firebaseModule.signInWithEmail(email, password);
+      }
+    } catch (error) {
+      setError(firebaseModule.describeFirebaseAuthError(error, 'Email/Password'));
     } finally {
       setBusy(false);
     }

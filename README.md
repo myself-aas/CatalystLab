@@ -20,7 +20,7 @@ npm ci
 npm run dev           # http://localhost:3000
 ```
 
-The Express launcher loads injected `DATABASE_URL` and `BETTER_AUTH_SECRET` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
+The Express launcher loads injected `DATABASE_URL` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
 
 ## Firebase Auth (optional Google sign-in)
 
