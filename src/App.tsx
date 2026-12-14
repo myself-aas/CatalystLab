@@ -1,17 +1,20 @@
 import React, { Suspense, useEffect } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LabIcon } from './components/LabIcon';
 import { MaterialWebLoader } from './components/MaterialWebLoader';
+import { BrandSplashMark } from './components/BrandSplashMark';
 import { LabPage } from './pages/LabPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = React.lazy(() => import('./pages/TermsPage').then((module) => ({ default: module.TermsPage })));
+const ConversationPage = React.lazy(() =>
+  import('./pages/ConversationPage').then((module) => ({ default: module.ConversationPage })),
+);
 
 const PageFallback: React.FC = () => (
   <div className="lab-loading" role="status" aria-label="Loading page">
-    <span className="lab-loading-mark"><span className="font-mono-data">&gt;_</span></span>
+    <BrandSplashMark />
     <p>Loading your workspace…</p>
   </div>
 );
@@ -26,7 +29,11 @@ const ScrollToTop: React.FC = () => {
 
 export const App: React.FC = () => {
   const location = useLocation();
-  const isWorkspace = location.pathname === '/' || location.pathname === '/lab' || location.pathname.startsWith('/lab/');
+  const isWorkspace =
+    location.pathname === '/' ||
+    location.pathname === '/lab' ||
+    location.pathname.startsWith('/lab/') ||
+    location.pathname === '/chat';
 
   return (
     <div className={`app-shell flex min-h-screen flex-col ${isWorkspace ? 'lab-app-shell' : 'bg-[var(--color-paper)]'}`}>
@@ -37,9 +44,9 @@ export const App: React.FC = () => {
       <MaterialWebLoader />
       {!isWorkspace && (
         <header className="lab-legal-header">
-          <Link to="/" className="lab-brand" aria-label="CatalystLab Build Space home">
-            <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
-            <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
+          <Link to="/" className="lab-brand" aria-label="clab Build Space home">
+            <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+            <span><strong>clab</strong><small>BUILD SPACE</small></span>
           </Link>
           <Link to="/" className="lab-legal-back">Back to workspace</Link>
         </header>
@@ -52,6 +59,7 @@ export const App: React.FC = () => {
               <Route path="/" element={<LabPage />} />
               <Route path="/lab" element={<LabPage />} />
               <Route path="/lab/:projectId" element={<LabPage />} />
+              <Route path="/chat" element={<ConversationPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="*" element={<NotFoundPage />} />

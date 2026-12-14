@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
 
 export function LabAuthPanel() {
@@ -9,25 +8,60 @@ export function LabAuthPanel() {
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
+  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
 
+    // Literal env guard: builds without Firebase configuration must not
+    // reference the auth chunk at all.
+    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+      setError('Sign-in is not configured for this deployment.');
+      setBusy(false);
+      return;
+    }
+    let firebaseModule: typeof import('../lib/firebase');
     try {
-      const result = mode === 'sign-up'
-        ? await authClient.signUp.email({ email, password, name: name.trim() })
-        : await authClient.signIn.email({ email, password });
-
-      if (result.error) {
-        setError('We could not verify those details. Check them and try again.');
-      }
+      firebaseModule = await import('../lib/firebase');
     } catch {
       setError('The sign-in service is unavailable right now. Please try again shortly.');
+      setBusy(false);
+      return;
+    }
+    try {
+      if (mode === 'sign-up') {
+        await firebaseModule.signUpWithEmail(email, password, name);
+      } else {
+        await firebaseModule.signInWithEmail(email, password);
+      }
+    } catch (error) {
+      setError(firebaseModule.describeFirebaseAuthError(error, 'Email/Password'));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function submitWithGoogle() {
+    setGoogleBusy(true);
+    setError('');
+    let firebaseModule: typeof import('../lib/firebase');
+    try {
+      firebaseModule = await import('../lib/firebase');
+    } catch {
+      setError('Google sign-in is unavailable right now. Please try again shortly.');
+      setGoogleBusy(false);
+      return;
+    }
+    try {
+      await firebaseModule.signInWithGoogle();
+    } catch (googleError) {
+      setError(firebaseModule.describeFirebaseAuthError(googleError));
+    } finally {
+      setGoogleBusy(false);
     }
   }
 
@@ -35,7 +69,7 @@ export function LabAuthPanel() {
     <main className="lab-auth-shell">
       <section className="lab-auth-card" aria-labelledby="lab-auth-heading">
         <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
-        <p className="kicker kicker--amber">CatalystLab / Workspace</p>
+        <p className="kicker kicker--amber">clab / Workspace</p>
         <h1 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Your ideas, in progress.' : 'Start building in the Lab.'}</h1>
         <p className="lab-auth-copy">Sign in to create, edit, and keep your projects across sessions.</p>
 
@@ -70,11 +104,25 @@ export function LabAuthPanel() {
             oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
           />
           {error && <p className="lab-auth-error" role="alert">{error}</p>}
-          <md-filled-button type="submit" disabled={busy}>
+          <md-filled-button type="submit" disabled={busy || googleBusy}>
             {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
             <LabIcon name="arrow_forward" slot="icon" />
           </md-filled-button>
         </form>
+
+        {firebaseEnabled && (
+          <div className="lab-auth-alt">
+            <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
+            <md-outlined-button
+              type="button"
+              className="lab-auth-google"
+              disabled={busy || googleBusy}
+              onclick={() => void submitWithGoogle()}
+            >
+              {googleBusy ? 'Opening Google…' : 'Continue with Google'}
+            </md-outlined-button>
+          </div>
+        )}
 
         <p className="lab-auth-switch">
           {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}

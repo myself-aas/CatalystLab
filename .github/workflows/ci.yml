@@ -19,6 +19,7 @@ jobs:
     env:
       APP_ORIGIN: https://www.catalystlab.tech
       VITE_APP_ORIGIN: https://www.catalystlab.tech
+      FIREBASE_SERVICE_ACCOUNT_PATH: ./.github/fixtures/ci-service-account.json
     steps:
       - uses: actions/checkout@v7.0.1
 

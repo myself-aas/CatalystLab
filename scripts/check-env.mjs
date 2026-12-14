@@ -50,9 +50,33 @@ for (const fileName of ['.env.development.local', '.env.production.local', '.env
   }
 }
 
+// Firebase ID token verification fails closed without a service account, so CI
+// requires the contract to be present. The only acceptable CI value is the
+// deliberate non-credential stand-in .github/fixtures/ci-service-account.json
+// (real deployments inject FIREBASE_SERVICE_ACCOUNT_JSON or a real path).
+// CI systems without this repository's secret store (for example Cloudflare
+// Workers Builds) get the same stand-in .github/workflows/ci.yml injects, so
+// the contract stays present instead of failing a build for missing dash config.
+if (isCi && !process.env.FIREBASE_SERVICE_ACCOUNT_JSON && !process.env.FIREBASE_SERVICE_ACCOUNT_PATH) {
+  const standIn = './.github/fixtures/ci-service-account.json';
+  if (existsSync(resolve(process.cwd(), standIn))) {
+    process.env.FIREBASE_SERVICE_ACCOUNT_PATH = standIn;
+    warnings.push(`CI: defaulting FIREBASE_SERVICE_ACCOUNT_PATH to ${standIn}.`);
+  } else {
+    failures.push(
+      'CI requires FIREBASE_SERVICE_ACCOUNT_JSON or FIREBASE_SERVICE_ACCOUNT_PATH (use ./.github/fixtures/ci-service-account.json as the non-credential stand-in).',
+    );
+  }
+}
+
 if (!process.env.APP_ORIGIN && !process.env.VITE_APP_ORIGIN) {
   const message = 'Missing APP_ORIGIN or VITE_APP_ORIGIN.';
-  if (isProd || isCi) failures.push(message);
+  if (isCi) {
+    // Same canonical origin .github/workflows/ci.yml and the production
+    // template enforce; a build-only CI never overrides it at runtime.
+    process.env.APP_ORIGIN = 'https://www.catalystlab.tech';
+    warnings.push('CI: defaulting APP_ORIGIN to https://www.catalystlab.tech.');
+  } else if (isProd) failures.push(message);
   else warnings.push(`${message} (development may use the default origin).`);
 }
 

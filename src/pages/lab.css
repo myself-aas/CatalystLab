@@ -20,7 +20,7 @@
 .lab-header-left, .lab-header-right { min-width: 0; gap: 0.8rem; }
 .lab-header-right { flex-shrink: 0; }
 .lab-brand { gap: 0.6rem; color: var(--color-mist); text-decoration: none; line-height: 1; white-space: nowrap; }
-.lab-brand-mark, .lab-auth-mark, .lab-loading-mark { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; background: var(--color-amber); color: var(--color-on-amber); }
+.lab-brand-mark, .lab-auth-mark { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; background: var(--color-amber); color: var(--color-on-amber); }
 .lab-brand-mark svg { font-size: 1.25rem; }
 .lab-brand strong { display: block; font-size: 0.9rem; font-weight: 800; letter-spacing: -0.025em; }
 .lab-brand small { display: block; margin-top: 0.27rem; color: var(--lab-muted); font: 0.55rem var(--font-mono); letter-spacing: 0.16em; }
@@ -156,11 +156,54 @@
 .lab-roadmap p { margin: 0.25rem 0 0; color: var(--color-ink-mute); font-size: 0.7rem; }
 .lab-roadmap-status { color: var(--color-signal-deep); font: 0.58rem var(--font-mono); letter-spacing: 0.12em; white-space: nowrap; }
 .lab-home-note { margin: 1rem 0 0; color: var(--color-ink-mute); text-align: center; font: 0.61rem var(--font-mono); letter-spacing: 0.08em; }
+.lab-home-note a { color: var(--color-amber); text-decoration: underline; text-underline-offset: 0.18rem; }
 .lab-home-error { padding: 0.8rem 1rem; border-radius: 0.6rem; color: var(--color-fail); background: #fff1f0; font-size: 0.75rem; }
 .lab-empty-state > svg { color: var(--color-ink-mute); }
 .lab-loading { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; color: var(--color-mist); background: var(--color-bench-deep); }
 .lab-loading p { color: var(--lab-muted); font-size: 0.8rem; }
 .lab-loading-error { text-align: center; }
+
+/* Brand splash: adopted Prompt mark + its 1.4s reveal (mirror of
+   public/brand/clab-logo-animation.html — keep keyframes in sync). */
+.lab-splash-mark-tile { fill: var(--color-bench); }
+.lab-splash-mark-c {
+  fill: none;
+  stroke: var(--color-mist);
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 1;
+  animation: lab-splash-draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.05s backwards;
+}
+@keyframes lab-splash-draw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  1% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+.lab-splash-mark-cursor {
+  fill: var(--color-amber);
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1);
+  animation: lab-splash-type 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) 0.95s backwards;
+}
+@keyframes lab-splash-type {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 1; transform: scale(1); }
+}
+.lab-splash-mark-settle {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1);
+  animation: lab-splash-settle 1.4s linear backwards;
+}
+@keyframes lab-splash-settle {
+  0%, 89% { transform: scale(1); }
+  93% { transform: scale(1.04); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-splash-mark-c, .lab-splash-mark-cursor, .lab-splash-mark-settle { animation: none !important; }
+}
 .lab-loading-error .lab-button-link { color: var(--color-amber); }
 
 .lab-auth-shell { display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; background: radial-gradient(ellipse at 50% -10%, rgba(245, 179, 1, 0.13), transparent 55%), var(--color-bench-deep); }
@@ -174,6 +217,10 @@
 .lab-auth-form md-filled-button { width: 100%; margin-top: 0.2rem; }
 .lab-auth-error { margin: 0; color: #ffc5c0; font-size: 0.72rem; }
 .lab-auth-switch { margin: 1.25rem 0 0; color: #aeb9cf; font-size: 0.72rem; text-align: center; }
+.lab-auth-alt { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 1rem; }
+.lab-auth-divider { display: flex; align-items: center; gap: 0.7rem; color: var(--color-ink-mute); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.lab-auth-divider span { flex: 1; height: 1px; background: var(--color-bench-line); }
+.lab-auth-google { width: 100%; --md-sys-color-primary: var(--color-amber); --md-sys-color-on-surface: var(--color-mist); --md-sys-color-outline: var(--color-bench-line); }
 .lab-auth-switch button { padding: 0; border: 0; color: var(--color-amber); background: transparent; cursor: pointer; font: inherit; font-weight: 700; }
 .lab-auth-privacy { margin: 1.35rem 0 0; padding-top: 1rem; border-top: 1px solid var(--color-bench-line); color: #8490a9; font-size: 0.63rem; line-height: 1.5; text-align: center; }
 .lab-auth-legal, .lab-home-legal { display: flex; justify-content: center; gap: 0.55rem; margin: 0.8rem 0 0; color: var(--color-ink-mute); font-size: 0.64rem; }
@@ -237,6 +284,46 @@
   .lab-auth-privacy { margin-top: 0.8rem; padding-top: 0.65rem; font-size: 0.59rem; }
   .lab-auth-legal { margin-top: 0.45rem; }
 }
+/* ---------------------------------------------------------------------------
+   Microinteractions — the chatcn motion language (--chatcn-ease-*,
+   --chatcn-duration-fast, --chatcn-press-scale) applied to the lab's own
+   controls, so every surface in the app shares one rhythm while the lab keeps
+   its amber palette. Mirrors the chatcn-press utility for plain DOM buttons.
+---------------------------------------------------------------------------- */
+.lab-back-button, .lab-tool-button, .lab-view-button,
+.lab-file-rail li button, .lab-button-link, .lab-inspector-enable,
+.lab-auth-switch button, .lab-auth-legal a, .lab-home-legal a,
+.lab-home-note a, .lab-brand {
+  transition:
+    transform var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    background-color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1)),
+    box-shadow var(--chatcn-duration-fast, 150ms) var(--chatcn-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+.lab-back-button:active, .lab-tool-button:active, .lab-view-button:active,
+.lab-file-rail li button:active, .lab-button-link:active,
+.lab-inspector-enable:active, .lab-auth-switch button:active,
+.lab-brand:active {
+  transform: scale(var(--chatcn-press-scale, 0.97));
+}
+.lab-back-button:focus-visible, .lab-tool-button:focus-visible,
+.lab-view-button:focus-visible, .lab-file-rail li button:focus-visible,
+.lab-button-link:focus-visible, .lab-inspector-enable:focus-visible,
+.lab-auth-switch button:focus-visible, .lab-brand:focus-visible,
+.lab-home-note a:focus-visible {
+  outline: 2px solid var(--color-amber);
+  outline-offset: 2px;
+}
+.lab-project-card:active { transform: translateY(-1px) scale(0.985); }
 @media (prefers-reduced-motion: reduce) {
   .lab-project-card, .lab-project-skeleton { animation: none; transition: none; }
+  .lab-back-button, .lab-tool-button, .lab-view-button,
+  .lab-file-rail li button, .lab-button-link, .lab-inspector-enable,
+  .lab-auth-switch button, .lab-auth-legal a, .lab-home-legal a,
+  .lab-home-note a, .lab-brand { transition: none; }
+  .lab-back-button:active, .lab-tool-button:active, .lab-view-button:active,
+  .lab-file-rail li button:active, .lab-button-link:active,
+  .lab-inspector-enable:active, .lab-auth-switch button:active,
+  .lab-brand:active, .lab-project-card:active { transform: none; }
 }

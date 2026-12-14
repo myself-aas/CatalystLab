@@ -1,6 +1,6 @@
 {
-  "name": "CatalystLab Build Space",
-  "short_name": "CatalystLab",
+  "name": "clab Build Space",
+  "short_name": "clab",
   "description": "A private visual coding workspace for React projects with live preview and autosave.",
   "start_url": "/",
   "display": "standalone",

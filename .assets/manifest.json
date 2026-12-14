@@ -99,6 +99,118 @@
         "width": 100,
         "height": 100
       }
+    },
+    {
+      "id": "b9a22864-d3f0-400e-8048-3514743a53e9",
+      "name": "clab-logo-concept-3-horizontal.svg",
+      "type": "logo",
+      "path": "public/brand/clab-logo-concept-3-horizontal.svg",
+      "fileSize": 935,
+      "mimeType": "image/svg+xml",
+      "tags": [
+        "logo",
+        "mark",
+        "clab",
+        "prompt",
+        "concept-3"
+      ],
+      "status": "approved",
+      "source": {
+        "origin": "repo",
+        "createdAt": "2026-12-14T18:51:50Z"
+      },
+      "version": 1,
+      "createdBy": "repo:history",
+      "approvedBy": "user:owner",
+      "approvedAt": "2026-12-14T18:51:50Z",
+      "dimensions": {
+        "width": 150,
+        "height": 64
+      }
+    },
+    {
+      "id": "4c9ae585-91d4-49f3-a87c-17ded2aacf42",
+      "name": "clab-logo-concept-3-icon.svg",
+      "type": "logo",
+      "path": "public/brand/clab-logo-concept-3-icon.svg",
+      "fileSize": 477,
+      "mimeType": "image/svg+xml",
+      "tags": [
+        "logo",
+        "mark",
+        "clab",
+        "prompt",
+        "concept-3"
+      ],
+      "status": "approved",
+      "source": {
+        "origin": "repo",
+        "createdAt": "2026-12-14T18:51:50Z"
+      },
+      "version": 1,
+      "createdBy": "repo:history",
+      "approvedBy": "user:owner",
+      "approvedAt": "2026-12-14T18:51:50Z",
+      "dimensions": {
+        "width": 64,
+        "height": 64
+      }
+    },
+    {
+      "id": "3ca09e1c-0f4e-4f7f-a1a6-dad80c51eaf0",
+      "name": "clab-logo-concept-3-icon-tile.svg",
+      "type": "logo",
+      "path": "public/brand/clab-logo-concept-3-icon-tile.svg",
+      "fileSize": 531,
+      "mimeType": "image/svg+xml",
+      "tags": [
+        "logo",
+        "mark",
+        "clab",
+        "prompt",
+        "concept-3"
+      ],
+      "status": "approved",
+      "source": {
+        "origin": "repo",
+        "createdAt": "2026-12-14T18:51:50Z"
+      },
+      "version": 1,
+      "createdBy": "repo:history",
+      "approvedBy": "user:owner",
+      "approvedAt": "2026-12-14T18:51:50Z",
+      "dimensions": {
+        "width": 64,
+        "height": 64
+      }
+    },
+    {
+      "id": "a7d59a1a-b7c6-4064-b2a7-730a406a3d9a",
+      "name": "clab-logo-concept-3-icon-mono.svg",
+      "type": "logo",
+      "path": "public/brand/clab-logo-concept-3-icon-mono.svg",
+      "fileSize": 466,
+      "mimeType": "image/svg+xml",
+      "tags": [
+        "logo",
+        "mark",
+        "clab",
+        "prompt",
+        "concept-3"
+      ],
+      "status": "approved",
+      "source": {
+        "origin": "repo",
+        "createdAt": "2026-12-14T18:51:50Z"
+      },
+      "version": 1,
+      "createdBy": "repo:history",
+      "approvedBy": "user:owner",
+      "approvedAt": "2026-12-14T18:51:50Z",
+      "dimensions": {
+        "width": 64,
+        "height": 64
+      }
     }
   ]
 }

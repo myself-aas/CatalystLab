@@ -1,11 +1,11 @@
 import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { fromNodeHeaders } from 'better-auth/node';
 import { and, count, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
 import { labProjects } from '../db/schema';
+import { firebaseOwnerId, verifyFirebaseIdToken } from '../../src/lib/serverAuth';
 
 const MAX_PROJECTS_PER_USER = 25;
 const MAX_FILES = 40;
@@ -61,24 +61,29 @@ const saveSchema = z
   .strict();
 
 async function requireUser(req: Request, res: Response): Promise<string | null> {
-  if (!process.env.BETTER_AUTH_SECRET || !process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL) {
     res.status(503).json({ ok: false, error: 'Workspace storage is not configured.' });
     return null;
   }
 
-  try {
-    const { auth } = await import('./auth');
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session?.user) {
-      res.status(401).json({ ok: false, error: 'Sign in to access your workspace.' });
-      return null;
+  // Firebase sessions arrive as a Bearer ID token. Verification fails closed:
+  // an unverifiable token answers 401 instead of falling back to any identity.
+  const authorization = req.get('authorization');
+  if (authorization?.startsWith('Bearer ')) {
+    const identity = await verifyFirebaseIdToken(authorization.slice('Bearer '.length).trim());
+    if (identity) {
+      (req as Request & { verifiedIdentity?: { plan: string; uid: string } }).verifiedIdentity = {
+        plan: 'firebase',
+        uid: identity.uid,
+      };
+      return firebaseOwnerId(identity.uid);
     }
-    return session.user.id;
-  } catch (error) {
-    logger.error({ error }, '[lab] session lookup failed');
-    res.status(500).json({ ok: false, error: 'Workspace request could not be completed.' });
+    res.status(401).json({ ok: false, error: 'Your session could not be verified. Sign in again.' });
     return null;
   }
+
+  res.status(401).json({ ok: false, error: 'Sign in to access your workspace.' });
+  return null;
 }
 
 function projectSummary(project: typeof labProjects.$inferSelect) {

@@ -1,8 +1,9 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
-import { authClient } from '../lib/authClient';
+import type { User as FirebaseUser } from 'firebase/auth';
 import { LabIcon } from '../components/LabIcon';
+import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labFetcher, labMutation } from './labApi';
 import { starterFilesFor } from './labFrameworks';
@@ -20,21 +21,53 @@ const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ def
 export function LabPage() {
   const navigate = useNavigate();
   const { projectId } = useParams();
-  const { data: session, isPending: sessionPending } = authClient.useSession();
-  const userId = session?.user?.id;
+  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
+  useEffect(() => {
+    if (!firebaseEnabled) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    void import('../lib/firebase')
+      .then(({ subscribeFirebaseAuth }) => {
+        let settled = false;
+        const stop = subscribeFirebaseAuth((user) => {
+          setFirebaseUser(user);
+          // Mark ready only after the first auth state arrives, so a
+          // restored session never flashes the sign-in panel.
+          if (!settled && active) {
+            settled = true;
+            setFirebaseReady(true);
+          }
+        });
+        if (active) {
+          unsubscribe = stop;
+        } else {
+          stop();
+        }
+      })
+      .catch(() => {
+        if (active) setFirebaseReady(true);
+      });
+    return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [firebaseEnabled]);
+  const signedIn = firebaseUser !== null;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
-    userId ? '/api/lab/projects' : null,
+    signedIn ? '/api/lab/projects' : null,
     labFetcher,
   );
   const { data: selectedResponse, error: projectError, isLoading: projectLoading } = useSWR<ProjectResponse>(
-    userId && projectId ? `/api/lab/projects/${encodeURIComponent(projectId)}` : null,
+    signedIn && projectId ? `/api/lab/projects/${encodeURIComponent(projectId)}` : null,
     labFetcher,
   );
   useEffect(() => {
     const previousTitle = document.title;
     const robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
     const previousRobots = robotsMeta?.content;
-    document.title = 'CatalystLab Lab — Build Space';
+    document.title = 'clab Lab — Build Space';
     if (robotsMeta) robotsMeta.content = 'noindex, nofollow';
     return () => {
       document.title = previousTitle;
@@ -117,14 +150,24 @@ export function LabPage() {
     }
   }
 
-  if (sessionPending) {
-    return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Opening your workspace…</p></main>;
+  function handleSignOut() {
+    // The literal env guard lets builds without Firebase configuration drop
+    // this import (and the Firebase chunk) entirely.
+    if (import.meta.env.VITE_FIREBASE_API_KEY && firebaseUser) {
+      void import('../lib/firebase')
+        .then(({ signOutFirebase }) => signOutFirebase())
+        .catch(() => undefined);
+    }
   }
 
-  if (!session?.user) return <LabAuthPanel />;
+  if (!firebaseReady) {
+    return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
+  }
+
+  if (!firebaseUser) return <LabAuthPanel />;
 
   if (projectId) {
-    if (projectLoading) return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Loading project…</p></main>;
+    if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
     if (!project) {
       return (
         <main className="lab-loading lab-loading-error">
@@ -150,11 +193,14 @@ export function LabPage() {
   return (
     <main className="lab-home">
       <header className="lab-home-header">
-        <a className="lab-brand" href="/lab" aria-label="CatalystLab Lab home">
-          <span className="lab-brand-mark"><LabIcon name="terminal" /></span>
-          <span><strong>CatalystLab</strong><small>BUILD SPACE</small></span>
+        <a className="lab-brand" href="/lab" aria-label="clab Lab home">
+          <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+          <span><strong>clab</strong><small>BUILD SPACE</small></span>
         </a>
-        <div className="lab-home-user"><span>{session.user.name || session.user.email}</span><md-outlined-button onclick={() => void authClient.signOut()}>Sign out</md-outlined-button></div>
+        <div className="lab-home-user">
+          <span>{firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
+          <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
+        </div>
       </header>
       <section className="lab-home-content">
         <div className="lab-home-intro">
@@ -200,7 +246,9 @@ export function LabPage() {
           <div><span className="lab-roadmap-icon"><LabIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React + Vite is live first; Next.js and Angular adapters are planned next.</p></div></div>
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
-        <p className="lab-home-note">Private projects · Revisioned autosave · Sandboxed live preview</p>
+        <p className="lab-home-note">
+          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation view</Link>
+        </p>
         <p className="lab-home-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </main>

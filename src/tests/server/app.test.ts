@@ -35,16 +35,13 @@ afterAll(async () => {
   });
 });
 
-async function withoutAuthConfiguration<T>(operation: () => Promise<T>): Promise<T> {
+async function withoutStorageConfiguration<T>(operation: () => Promise<T>): Promise<T> {
   const databaseUrl = process.env.DATABASE_URL;
-  const authSecret = process.env.BETTER_AUTH_SECRET;
   delete process.env.DATABASE_URL;
-  delete process.env.BETTER_AUTH_SECRET;
   try {
     return await operation();
   } finally {
     if (databaseUrl !== undefined) process.env.DATABASE_URL = databaseUrl;
-    if (authSecret !== undefined) process.env.BETTER_AUTH_SECRET = authSecret;
   }
 }
 
@@ -61,13 +58,14 @@ describe('GET /api/health', () => {
 });
 
 describe('workspace authorization', () => {
-  it('fails closed when auth persistence is not configured', async () => {
-    await withoutAuthConfiguration(async () => {
-      const [session, projects] = await Promise.all([
+  it('fails closed when workspace storage is not configured', async () => {
+    await withoutStorageConfiguration(async () => {
+      const [retiredAuth, projects] = await Promise.all([
         fetch(`${baseUrl}/api/auth/get-session`),
         fetch(`${baseUrl}/api/lab/projects`),
       ]);
-      expect(session.status).toBe(503);
+      // The better-auth endpoints are retired: unknown /api routes answer 404.
+      expect(retiredAuth.status).toBe(404);
       expect(projects.status).toBe(503);
     });
   });
