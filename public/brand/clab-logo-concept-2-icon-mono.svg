@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="c2m c2md">
+  <title id="c2m">clab tag mark, monochrome</title>
+  <desc id="c2md">Single-color ink brackets around c</desc>
+  <defs><style>
+    .b{fill:none;stroke:#101828;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+    .c{fill:none;stroke:#101828;stroke-width:8;stroke-linecap:round}
+  </style></defs>
+  <path class="b" d="M16 19 L7 32 L16 45"/>
+  <path class="b" d="M48 19 L57 32 L48 45"/>
+  <path class="c" d="M37.16 24.63 A9 9 0 1 0 37.16 39.37"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="c2tt c2td">
+  <title id="c2tt">clab tag app icon</title>
+  <desc id="c2td">Mist brackets around an amber c on a deep bench tile</desc>
+  <defs><style>
+    .b{fill:none;stroke:#E8ECF5;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+    .c{fill:none;stroke:#F5B301;stroke-width:8;stroke-linecap:round}
+  </style></defs>
+  <rect width="64" height="64" rx="16" fill="#0C1222"/>
+  <path class="b" d="M16 19 L7 32 L16 45"/>
+  <path class="b" d="M48 19 L57 32 L48 45"/>
+  <path class="c" d="M37.16 24.63 A9 9 0 1 0 37.16 39.37"/>
+</svg>

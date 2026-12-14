@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="c3m c3md">
+  <title id="c3m">clab prompt mark, monochrome</title>
+  <desc id="c3md">Single-color ink c with cursor</desc>
+  <defs><style>
+    .c{fill:none;stroke:#101828;stroke-width:10;stroke-linecap:round}
+    .u{fill:#101828}
+  </style></defs>
+  <path class="c" d="M36 18.28 A14 14 0 1 0 36 39.72"/>
+  <rect class="u" x="42" y="43" width="16" height="7.5" rx="3.75"/>
+</svg>

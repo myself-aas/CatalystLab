@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="c1m c1md">
+  <title id="c1m">clab vessel mark, monochrome</title>
+  <desc id="c1md">Single-color ink vessel c with drop</desc>
+  <defs><style>.c{fill:none;stroke:#101828;stroke-width:11;stroke-linecap:round}.d{fill:#101828}</style></defs>
+  <path class="c" d="M40.32 17.25 A18 18 0 1 0 40.32 46.75"/>
+  <circle class="d" cx="33.5" cy="34.5" r="5"/>
+</svg>
