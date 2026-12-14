@@ -2,7 +2,7 @@
   "fetched": 326,
   "closure": 60,
   "installSet": 300,
-  "written": 293,
+  "written": 299,
   "themes": 0,
   "npmUnion": [
     "@base-ui/react@^1.9.0",
@@ -11,6 +11,7 @@
     "shiki@^4.5.0",
     "streamdown@^2.7.1"
   ],
+  "skippedFiles": [],
   "skipped": {
     "pro": [],
     "npm": [
