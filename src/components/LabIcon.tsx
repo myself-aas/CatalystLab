@@ -1,0 +1,51 @@
+import type { SVGProps } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  CloudOff,
+  Code2,
+  Eye,
+  FolderOpen,
+  Monitor,
+  MousePointer2,
+  Network,
+  PackageOpen,
+  Palette,
+  Plus,
+  ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Terminal,
+  type LucideIcon,
+} from 'lucide-react';
+
+const icons = {
+  terminal: Terminal,
+  arrow_forward: ArrowRight,
+  arrow_back: ArrowLeft,
+  add: Plus,
+  cloud_off: CloudOff,
+  deployed_code: PackageOpen,
+  hub: Network,
+  folder_open: FolderOpen,
+  ads_click: MousePointer2,
+  desktop_windows: Monitor,
+  smartphone: Smartphone,
+  palette: Palette,
+  code: Code2,
+  shield_lock: ShieldCheck,
+  visibility: Eye,
+  tune: SlidersHorizontal,
+} satisfies Record<string, LucideIcon>;
+
+export type LabIconName = keyof typeof icons;
+
+interface LabIconProps extends SVGProps<SVGSVGElement> {
+  name: LabIconName;
+  size?: number;
+}
+
+export function LabIcon({ name, size = 18, strokeWidth = 1.8, ...props }: LabIconProps) {
+  const Icon = icons[name];
+  return <Icon aria-hidden="true" size={size} strokeWidth={strokeWidth} {...props} />;
+}

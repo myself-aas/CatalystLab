@@ -1,4 +1,14 @@
-# PRODUCT — CatalystLab (affiliate platform edition)
+# PRODUCT — CatalystLab
+
+## Build Space (`/lab`)
+
+**What:** A private, in-browser visual coding workspace for creating and editing framework projects. The first live adapter is React + Vite; Next.js and Angular are planned, not yet runnable.
+
+**Core loop:** create a project → edit source → select supported starter elements in the isolated preview → adjust CSS-backed properties → autosave revisions to Neon → reopen the project later.
+
+**Trust boundary:** Better Auth sessions protect all project reads/writes; project ownership is enforced server-side. User code runs in a separate Sandpack preview context, never on the CatalystLab origin or Express server. File paths and payload sizes are validated.
+
+## Editorial publication
 
 **What:** CatalystLab.tech, an independent buying-guides publication for tools for makers, students, remote workers and home labs.
 

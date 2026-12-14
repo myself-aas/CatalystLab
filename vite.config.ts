@@ -5,6 +5,9 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
 export default defineConfig({
+  define: {
+    'process.env.SANDPACK_CLIENT_VERSION': JSON.stringify('2.19.8'),
+  },
   plugins: [
     // Blog posts: .mdx bodies compile to lazy chunks; frontmatter is served
     // validated via virtual:blog-index (blogs/src/lib/vitePlugin.ts).

@@ -9,6 +9,7 @@ const NAV_LINKS = [
   { to: '/projects', label: 'Projects' },
   { to: '/experiments', label: 'Experiments' },
   { to: '/deals', label: 'Deals' },
+  { to: '/lab', label: 'Build in the Lab' },
 ];
 
 export const Logo: React.FC<{ onDark?: boolean }> = ({ onDark = false }) => (

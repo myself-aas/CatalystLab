@@ -23,6 +23,8 @@ interface ErrorBoundaryState {
  * unless the deployment wires its own sink in `lib/logger.ts`.
  */
 export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
   }

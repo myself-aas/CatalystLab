@@ -1,8 +1,8 @@
 # CatalystLab
 
-**CatalystLab.tech** — lab-scored buying guides, reviews, kits and weekend builds for makers, students, remote workers and home-lab builders. Amazon Associates links fund the site; scores are never for sale.
+**CatalystLab.tech** combines its lab-scored buying guides, reviews, kits and weekend builds with a private visual coding workspace at [`/lab`](#build-space). Amazon Associates links fund the editorial publication; scores are never for sale.
 
-A Vite 8 + React 19 static-first SPA with a small Express 5 server, prerendered at build time for crawlers, and no runtime dependencies beyond the framework.
+The publication remains a Vite 8 + React 19 static-first SPA with an Express 5 host and prerendered shells. The Build Space adds Better Auth, Neon project storage, a React + Vite code editor, isolated live preview, in-preview selection tools and revisioned autosave. Next.js and Angular runtimes are planned adapters; they are not live yet.
 
 ## Quickstart
 
@@ -30,6 +30,14 @@ Plus weekend builds (`/projects`), bench experiments (`/experiments`), a seasona
 
 Everything outbound is a tagged `amazon.com/s?k=...&tag=catalystlab-20` search URL built by `src/lib/affiliate.ts` — never a hard-coded `/dp/` ASIN — and every retail link carries `rel="sponsored nofollow noopener"`. Disclosure banners render near the top of every affiliate page.
 
+## Build Space
+
+`/lab` is a private, sign-in-required workspace. It currently supports React + Vite projects with a Sandpack-isolated preview, source editor, in-preview selection for the starter canvas, and styling controls that patch the project CSS. Edits autosave to Neon with revision checks; projects are scoped to the verified Better Auth user. Project files are bounded and secret-like files are rejected.
+
+The Next.js and Angular choices are shown as planned adapters and are not runnable yet. React preview source is sent to CodeSandbox Sandpack for isolated execution; the host never executes saved project code inside the CatalystLab origin or Express process. Never put credentials in project source.
+
+The runtime needs the connected Neon integration (`DATABASE_URL`) and a `BETTER_AUTH_SECRET` of at least 32 characters. The custom development launcher loads those injected values from `.env.development.local`; deployments must provide them through the project environment.
+
 ## Scripts
 
 | Command | What it does |
@@ -55,7 +63,7 @@ Everything outbound is a tagged `amazon.com/s?k=...&tag=catalystlab-20` search U
 - `src/data/` — the catalog (`catalog.ts`, Catalyst Score weights + products), editorial content (`content.ts`), deals (`deals.ts`) — one source of truth for pages, prerenderer and sitemap
 - `src/components/` — layout, affiliate (`ProductBox`, `ComparisonTable`, `ScoreRing`, `DisclosureBanner`, `NewsletterForm`) and common components
 - `blogs/` — MDX posts (`blogs/posts/*.mdx`, filename = slug) compiled at build time
-- `server/` — Express app (helmet CSP, gzip middleware, `/api/health`, `/api/newsletter`, `/api/contact`)
+- `server/` — Express app (helmet CSP, gzip middleware, Better Auth routes, per-user `/api/lab/projects`, `/api/health`, `/api/newsletter`, `/api/contact`)
 - `scripts/` — prerender, deploy verifier, gate scripts
 - `src/tests/` — Vitest unit + server suites
 
@@ -67,4 +75,4 @@ Amazon Associates tag: `catalystlab-20` (override at build time with `VITE_AMAZO
 
 ## Environment
 
-All variables are optional; sane defaults exist for local development. See `.env.example` for the full list (`APP_ORIGIN`, `VITE_APP_ORIGIN`, `VITE_AMAZON_ASSOCIATE_TAG`, `TRUST_PROXY`, `LOG_LEVEL`). `scripts/check-env.mjs` enforces key-parity across the three example files and the canonical `https://www.catalystlab.tech` origin in production.
+Publication variables are optional for local development. See `.env.example` for `APP_ORIGIN`, `VITE_APP_ORIGIN`, `VITE_AMAZON_ASSOCIATE_TAG`, `TRUST_PROXY`, and `LOG_LEVEL`; `scripts/check-env.mjs` enforces parity across the example files. The `/lab` workspace additionally requires the connected Neon integration (`DATABASE_URL`) and `BETTER_AUTH_SECRET`; these are supplied through the project environment and are not committed.

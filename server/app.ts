@@ -2,6 +2,8 @@ import express, { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import zlib from 'zlib';
 import { requestLoggingMiddleware, logger } from './core/logger';
+import { toNodeHandler } from 'better-auth/node';
+import { createLabRouter } from './core/labRoutes';
 
 /**
  * CatalystLab affiliate platform — minimal Express app.
@@ -31,6 +33,14 @@ const COMPRESSIBLE_CONTENT_TYPE_RE =
 /** Exported for the unit test: a response type must be gzip-eligible. */
 export function isCompressibleContentType(contentType: string): boolean {
   return COMPRESSIBLE_CONTENT_TYPE_RE.test(contentType);
+}
+
+export function toResponseBuffer(chunk: unknown, encoding?: unknown): Buffer {
+  if (Buffer.isBuffer(chunk)) return chunk;
+  if (ArrayBuffer.isView(chunk)) {
+    return Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  }
+  return Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
 }
 
 /**
@@ -73,7 +83,7 @@ function gzipCompressionMiddleware(req: Request, res: Response, next: NextFuncti
       return origWrite(chunk, encoding, cb);
     }
     if (chunk !== undefined && chunk !== null) {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
+      const buf = toResponseBuffer(chunk, encoding);
       chunks.push(buf);
       totalBytes += buf.length;
       if (totalBytes > 8 * 1024 * 1024) {
@@ -93,13 +103,13 @@ function gzipCompressionMiddleware(req: Request, res: Response, next: NextFuncti
       : (cb as (() => void) | undefined);
 
     if (chunk !== undefined && chunk !== null && typeof chunk !== 'function') {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), typeof encoding === 'string' ? (encoding as BufferEncoding) : 'utf8');
+      const buf = toResponseBuffer(chunk, encoding);
       chunks.push(buf);
       totalBytes += buf.length;
     }
 
     if (passthrough || isStreamOrPreEncoded() || res.statusCode === 204 || res.statusCode === 304 || totalBytes < 1024) {
-      res.removeHeader('Content-Encoding');
+      if (!res.headersSent) res.removeHeader('Content-Encoding');
       for (const buffered of chunks.splice(0)) origWrite(buffered);
       return done ? origEnd(done) : origEnd();
     }
@@ -143,7 +153,7 @@ export function createApp(): Promise<express.Express> {
           'frame-ancestors': ["'none'"],
           'base-uri': ["'self'"],
           'form-action': ["'self'"],
-          'frame-src': ["'none'"],
+          'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app'],
           'upgrade-insecure-requests': [],
         },
       },
@@ -153,6 +163,15 @@ export function createApp(): Promise<express.Express> {
     })
   );
 
+  app.use((_req, res, next) => {
+    if (process.env.NODE_ENV === 'development') {
+      const policy = String(res.getHeader('Content-Security-Policy') ?? '');
+      res.setHeader('Content-Security-Policy', policy.replace(/style-src\s+'self'/, "style-src 'self' 'unsafe-inline'"));
+    }
+    next();
+  });
+
+  // Vite injects its development styles as style elements; production keeps the strict self-only policy.
   // Helmet no longer ships a Permissions-Policy middleware; set our own.
   app.use((_req, res, next) => {
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
@@ -161,6 +180,22 @@ export function createApp(): Promise<express.Express> {
 
   app.use(requestLoggingMiddleware);
   app.use(gzipCompressionMiddleware);
+
+  const authHandler: express.RequestHandler = async (req, res, next) => {
+    if (!process.env.BETTER_AUTH_SECRET || !process.env.DATABASE_URL) {
+      res.status(503).json({ ok: false, error: 'Authentication is not configured.' });
+      return;
+    }
+    try {
+      const { auth } = await import('./core/auth');
+      await toNodeHandler(auth)(req, res);
+    } catch (error) {
+      next(error);
+    }
+  };
+  app.all(['/api/auth', '/api/auth/{*any}'], authHandler);
+  app.use('/api/lab', createLabRouter());
+
   app.use(express.json({ limit: '24kb' }));
 
   // --- API -----------------------------------------------------------------

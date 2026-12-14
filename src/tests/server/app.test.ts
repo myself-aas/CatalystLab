@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Server } from 'http';
 import type { AddressInfo } from 'net';
-import { createApp, isCompressibleContentType } from '../../../server/app';
+import { createApp, isCompressibleContentType, toResponseBuffer } from '../../../server/app';
 
 let server: Server;
 let baseUrl: string;
@@ -120,6 +120,18 @@ describe('unknown /api routes', () => {
     expect(res.status).toBe(404);
     const body = await res.json();
     expect(body.ok).toBe(false);
+  });
+});
+
+describe('toResponseBuffer', () => {
+  it('preserves bytes from Uint8Array response chunks', () => {
+    const responseBytes = new Uint8Array([110, 117, 108, 108]);
+    expect(toResponseBuffer(responseBytes).toString('utf8')).toBe('null');
+  });
+
+  it('respects typed-array offsets when buffering chunks', () => {
+    const responseBytes = new Uint8Array([0, 123, 125, 0]).subarray(1, 3);
+    expect(toResponseBuffer(responseBytes).toString('utf8')).toBe('{}');
   });
 });
 

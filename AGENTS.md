@@ -1,6 +1,6 @@
 # AGENTS.md — repo guide for coding agents
 
-CatalystLab is an Amazon-Associates affiliate publication (React 19 + Vite 8 SPA, Express 5 behind it, prerendered shells for crawlers). Keep it static-first: no runtime database, no accounts, no tracking SDKs.
+CatalystLab combines its Amazon-Associates editorial publication with a private visual coding workspace at `/lab` (React 19 + Vite 8 SPA, Express 5 host, prerendered publication shells). The publication stays static-first; `/lab` uses Better Auth and Neon for private, revisioned project storage. Keep all project mutations server-authorized and preview code isolated.
 
 ## Hard rules
 

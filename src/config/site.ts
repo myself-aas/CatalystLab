@@ -44,10 +44,9 @@ export const AMAZON_ASSOCIATE_TAG =
     : undefined) ?? 'catalystlab-20';
 
 /**
- * Editor and utility surfaces that must never be indexed. The affiliate site
- * has no authenticated UI; only preview/404 shells live here.
+ * Editor and utility surfaces that must never be indexed.
  */
-export const APP_ROUTE_PREFIXES = ['/preview'] as const;
+export const APP_ROUTE_PREFIXES = ['/preview', '/lab'] as const;
 
 function normalizePath(raw: string): string {
   const withoutQuery = raw.split('?')[0].split('#')[0];

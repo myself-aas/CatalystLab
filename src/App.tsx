@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Navbar } from './components/layout/Navbar';
 import { Footer } from './components/layout/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MaterialWebLoader } from './components/MaterialWebLoader';
 
 import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -28,6 +29,7 @@ const TermsPage = React.lazy(() => import('./pages/TermsPage').then((m) => ({ de
 const CookiesPage = React.lazy(() => import('./pages/CookiesPage').then((m) => ({ default: m.CookiesPage })));
 const BlogsPage = React.lazy(() => import('./pages/BlogsPage').then((m) => ({ default: m.BlogsPage })));
 const BlogPostPage = React.lazy(() => import('./pages/BlogPostPage').then((m) => ({ default: m.BlogPostPage })));
+const LabPage = React.lazy(() => import('./pages/LabPage').then((m) => ({ default: m.LabPage })));
 
 const PageFallback: React.FC = () => (
   <div className="mx-auto max-w-6xl px-4 sm:px-6 py-24" role="status" aria-label="Loading page">
@@ -49,9 +51,10 @@ const ScrollToTop: React.FC = () => {
 
 export const App: React.FC = () => {
   const location = useLocation();
+  const isLab = location.pathname === '/lab' || location.pathname.startsWith('/lab/');
 
   return (
-    <div className="app-shell flex flex-col min-h-screen bg-[var(--color-paper)]">
+    <div className={`app-shell flex flex-col min-h-screen bg-[var(--color-paper)] ${isLab ? 'lab-app-shell' : ''}`}>
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-0 focus:left-0 focus:m-2 focus:rounded-lg focus:bg-[var(--color-ink)] focus:px-4 focus:py-3 focus:text-white font-semibold"
@@ -59,9 +62,10 @@ export const App: React.FC = () => {
         Skip to main content
       </a>
       <ScrollToTop />
-      <Navbar />
+      {isLab && <MaterialWebLoader />}
+      {!isLab && <Navbar />}
 
-      <main id="main-content" className="flex-1 w-full">
+      <main id="main-content" className={`flex-1 w-full ${isLab ? 'lab-route-main' : ''}`}>
         <ErrorBoundary variant="route">
           <Suspense fallback={<PageFallback />}>
             <Routes location={location} key={location.pathname}>
@@ -100,6 +104,10 @@ export const App: React.FC = () => {
               <Route path="/cookies" element={<CookiesPage />} />
               {/* /security is a permanent 301 to /methodology (see src/config/routeAliases.ts) */}
 
+              {/* Private coding workspace */}
+              <Route path="/lab" element={<LabPage />} />
+              <Route path="/lab/:projectId" element={<LabPage />} />
+
               {/* Lab Notebook (MDX blog) */}
               <Route path="/blogs" element={<BlogsPage />} />
               <Route path="/blogs/:slug" element={<BlogPostPage />} />
@@ -115,7 +123,7 @@ export const App: React.FC = () => {
         </ErrorBoundary>
       </main>
 
-      <Footer />
+      {!isLab && <Footer />}
     </div>
   );
 };

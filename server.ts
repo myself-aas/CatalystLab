@@ -9,6 +9,7 @@ import { isKnownBlogPath, loadRoutesManifest, matchesSpaRoute } from './server/c
 import { logger } from './server/core/logger';
 import { aliasTargetFor, splatAliasFor } from './src/config/routeAliases';
 import dotenv from 'dotenv';
+dotenv.config({ path: path.resolve(process.cwd(), '.env.development.local'), quiet: true });
 dotenv.config({ quiet: true });
 
 function resolveDistDir(): string {
@@ -34,6 +35,13 @@ async function startServer(): Promise<void> {
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = resolveDistDir();
+
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.path === '/lab' || req.path.startsWith('/lab/')) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+      next();
+    });
 
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.url.endsWith('.map')) {
