@@ -33,6 +33,11 @@ jobs:
       - name: Full gate set
         run: npm run ci
 
+      - name: Optional 21st.dev UI check
+        env:
+          API_KEY_21ST: ${{ secrets.API_KEY_21ST }}
+        run: npm run check:21st
+
       - name: Coverage ratchet
         run: npm run test:coverage
 

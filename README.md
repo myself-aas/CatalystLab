@@ -18,6 +18,10 @@ npm run dev           # http://localhost:3000
 
 The Express launcher loads injected `DATABASE_URL` and `BETTER_AUTH_SECRET` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
 
+## 21st.dev CLI
+
+For local workstations, install `@21st-dev/cli` globally and run `21st login` once; the CLI saves its session under `~/.config/21st`. In CI, do not run interactive login. Set the `API_KEY_21ST` secret and run `npm run check:21st`; the script uses that environment variable and skips cleanly when it is absent. Never commit the API key or local CLI session.
+
 ## Security boundary
 
 Better Auth protects the workspace API. Every project query derives ownership from the verified session and scopes reads and writes by the server-provided user ID. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
