@@ -2,6 +2,7 @@ import React, { Suspense, useEffect } from 'react';
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MaterialWebLoader } from './components/MaterialWebLoader';
+import { BrandSplashMark } from './components/BrandSplashMark';
 import { LabPage } from './pages/LabPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -13,7 +14,7 @@ const ConversationPage = React.lazy(() =>
 
 const PageFallback: React.FC = () => (
   <div className="lab-loading" role="status" aria-label="Loading page">
-    <span className="lab-loading-mark"><span className="font-mono-data">&gt;_</span></span>
+    <BrandSplashMark />
     <p>Loading your workspace…</p>
   </div>
 );

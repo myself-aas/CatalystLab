@@ -4,6 +4,7 @@ import useSWR from 'swr';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
+import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labFetcher, labMutation } from './labApi';
 import { starterFilesFor } from './labFrameworks';
@@ -155,13 +156,13 @@ export function LabPage() {
   }
 
   if (sessionPending || !firebaseReady) {
-    return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Opening your workspace…</p></main>;
+    return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
   }
 
   if (!session?.user && !firebaseUser) return <LabAuthPanel />;
 
   if (projectId) {
-    if (projectLoading) return <main className="lab-loading"><span className="lab-loading-mark"><LabIcon name="terminal" /></span><p>Loading project…</p></main>;
+    if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
     if (!project) {
       return (
         <main className="lab-loading lab-loading-error">
