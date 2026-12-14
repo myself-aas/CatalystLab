@@ -12,6 +12,16 @@ import { dirname, join } from "node:path";
 const ROOT = process.cwd();
 const BASE = "https://chatcn.dev/r";
 
+function bail(stage, err) {
+  try {
+    writeFileSync(join(ROOT, "chatcn-sync-report.json"), JSON.stringify({ stage, error: String((err && err.stack) || err) }, null, 2));
+  } catch { /* nothing to do */ }
+  console.error(stage, err);
+  process.exit(1);
+}
+process.on("uncaughtException", (e) => bail("uncaught", e));
+process.on("unhandledRejection", (e) => bail("unhandled", e));
+
 // All registry item names (from registry.directory metadata snapshot).
 const NAMES = ["agent-card","agent-lanes","agent-notification","agent-ops","ai-pricing","ai-product-hero","ansi-output","api-key-input","app-builder","app-mode-switcher","approval-inbox","approval-mode","artifact","artifact-panel","artifact-versions","aspect-ratio-picker","attach-bloom","attachment","audio-player","audio-visualizer","auto-title","background-run","branch-navigator","button","calculator-widget","canvas","car-display","card-carousel","changed-files","character-counter","chart","chat-header","chat-layout","chat-search","chat-sidebar","chatbot","chatcn-ag-ui","chatcn-ai-sdk","chatcn-ansi","chatcn-assistant-ui","chatcn-diff","chatcn-event-card","chatcn-export","chatcn-fixtures","chatcn-frames","chatcn-genui","chatcn-highlighter","chatcn-icons","chatcn-keyboard","chatcn-langgraph","chatcn-micro","chatcn-mock-transport","chatcn-partial-json","chatcn-prompt-template","chatcn-rich-input","chatcn-stream","chatcn-theme","chatcn-types","checkpoint","chip-reorder","citation","code-block","coding-agent","command-palette","commit-card","comparison-table","composer-mobile","computer-view","confirmation-card","connectors","contact-card","context-chips","context-meter","control-glow","conversation","conversation-divider","cooldown-ring","copy-button","copy-flight","cost-display","custom-instructions","data-table","deploy-status","dialog","dictation-button","diff-viewer","dither-upload","document-viewer","done-bell","drop-zone","effort-dial","empty-state","environment-variables","erase-wipe","eval-results","event-card","export-menu","faq","file-card","file-tree","flight-card","focus-accordion","follow-ups","form-widget","generation-settings","generation-stats","handoff","home-widgets","image","image-compare","image-edit-region","image-generation","image-grid","image-loader","inbox-frame","inline-chip","inline-code","inline-suggestion","issue-thread","json-viewer","jsx-preview","kbd","kbd-press","keyboard","keyboard-shortcuts","knowledge-base","link-preview","lock-grant","map-placeholder","markdown","math","mcp-app-frame","media-gallery","meeting-grid","memory-chip","memory-manager","mention-menu","menu","mermaid","message","message-actions","message-delete","message-edit","message-error","message-feedback","message-parts","message-skeleton","mic-selector","mode-switcher","model-coin","model-parameters","model-picker","model-status","notebook-cell","number-scrub","odometer-pager","onboarding","open-in-chat","order-summary","package-info","permission-mode","phone-keyboard","pin-drop","plain-screen","plan","popover","preview-toolbar","product-card","project-switcher","prompt-input","prompt-template","pull-refresh","pull-request-card","questionnaire","queued-messages","quick-replies","quote-reply","rate-limit-banner","read-aloud","reasoning","reasoning-effort","receipt-chat","reconnect-strip","research-agent","research-progress","research-report","resizable","response-compare","retrieved-chunks","retry-spin","rich-prompt-input","rubber-tabs","run-check","run-inbox","run-status","safety-notice","sandbox","schema-display","scroll-to-bottom","search-page","search-results","seed-dice","selection-toolbar","send-button","send-morph","settings-panel","share-dialog","share-fold","shimmer-text","site-widget","slash-menu","snippet","source-document","sources","spinner","sql-result","stack-trace","stat-card","step-timer","streaming-caret","streaming-text","stretch-switch","style-picker","subagent","suggestion-fly","suggestions","swipe-reply","system-notice","system-prompt-editor","table","takeover-banner","task","temporary-chat","terminal","test-results","text-thread","theme-clay","theme-cobalt","theme-contrast","theme-forest","theme-lagoon","theme-olive","theme-plum","theme-sand","theme-slate","thinking-indicator","thread-list","thread-summary","thumbs-pour","ticker-card","timeline-widget","todo-list","tool-bash","tool-browser","tool-call","tool-code-exec","tool-fallback","tool-file-edit","tool-file-read","tool-file-write","tool-image-gen","tool-mcp","tool-memory","tool-search-code","tool-toggle","tool-web-fetch","tool-web-search","tooltip","touch-playback","trace","trace-group","transcript","upload-queue","usage-meter","use-chatcn-ag-ui","use-chatcn-announce","use-chatcn-audio-level","use-chatcn-auto-height","use-chatcn-auto-resize","use-chatcn-cadence","use-chatcn-canvas-selection","use-chatcn-canvas-suggestions","use-chatcn-chat","use-chatcn-dictation","use-chatcn-diff-review","use-chatcn-elapsed","use-chatcn-file-drop","use-chatcn-genui-mcp-app","use-chatcn-genui-spec","use-chatcn-highlight","use-chatcn-hotkeys","use-chatcn-ime-submit","use-chatcn-langgraph","use-chatcn-media-eta","use-chatcn-media-mask","use-chatcn-mention-trigger","use-chatcn-middle-truncate","use-chatcn-plan-reorder","use-chatcn-read-aloud","use-chatcn-research-toc","use-chatcn-run-notification","use-chatcn-run-replay","use-chatcn-settings-countdown","use-chatcn-settings-undo","use-chatcn-shell-fuzzy","use-chatcn-shell-keyboard","use-chatcn-shell-layout","use-chatcn-shell-media","use-chatcn-stick-to-bottom","use-chatcn-stream","use-chatcn-terminal-follow","use-chatcn-tree-navigation","use-chatcn-voice-canvas","use-chatcn-voice-devices","use-chatcn-voice-mock","use-chatcn-voice-simulator","video-generation","voice-controls","voice-orb","voice-picker","voice-session","voice-type","waveform","weather-card","web-preview","workflow"];
 
@@ -27,7 +37,19 @@ const ALLOWED_NPM = new Set([
 ]);
 
 // Imports that only exist in other people's apps — items using them are skipped.
-const FOREIGN_IMPORT = /from\s+["'](@\/(?!components\/ui\/chatcn|hooks\/use-chatcn|lib\/chatcn|lib\/utils)[^"']+|(?!\.|\@\/)[a-z@][^"']*)["']/g;
+const LOCAL_OK = /^@\/(components\/ui\/chatcn|hooks\/use-chatcn|lib\/chatcn|lib\/utils)/;
+const BARE_OK = new Set(["react", "react-dom", ...ALLOWED_NPM]);
+function foreignImports(src) {
+  const bad = [];
+  for (const m of src.matchAll(/from\s+["']([^"']+)["']/g)) {
+    const s = m[1];
+    if (s.startsWith(".") || s.startsWith("node:")) continue;
+    if (s.startsWith("@/")) { if (!LOCAL_OK.test(s)) bad.push(s); continue; }
+    const pkg = s.startsWith("@") ? s.split("/").slice(0, 2).join("/") : s.split("/")[0];
+    if (!BARE_OK.has(pkg)) bad.push(s);
+  }
+  return bad;
+}
 
 async function get(url) {
   const res = await fetch(url, { headers: { accept: "application/json" } });
@@ -100,10 +122,12 @@ function closure(roots) {
 const main = closure(["chatbot"]);
 console.log(`chatbot closure: ${main.items.size} items, npm: ${[...main.npm].join(", ") || "(none)"}`);
 if (main.unresolved.length) console.log("UNRESOLVED in main closure:", main.unresolved.join(", "));
-for (const d of main.npm) {
-  if (!ALLOWED_NPM.has(d)) console.error(`FATAL: main closure needs disallowed npm dep ${d}`);
+const fatalDeps = [...main.npm].filter((d) => !ALLOWED_NPM.has(d));
+if (fatalDeps.length) {
+  console.error(`FATAL: main closure needs disallowed npm deps: ${fatalDeps.join(", ")}`);
+  writeFileSync(join(ROOT, "chatcn-sync-report.json"), JSON.stringify({ stage: "fatal-npm", closure: main.items.size, fatalDeps, npm: [...main.npm] }, null, 2));
+  process.exit(1);
 }
-if ([...main.npm].some((d) => !ALLOWED_NPM.has(d))) process.exit(1);
 
 // Install set: the closure + every free item whose own closure stays inside
 // ALLOWED_NPM and whose source only imports local/allowed modules.
@@ -121,9 +145,8 @@ const extraResults = await mapBatched(candidates, async (n) => {
   // foreign import scan (only when content exists)
   for (const f of item.files ?? []) {
     if (!f.content) continue;
-    for (const m of f.content.matchAll(FOREIGN_IMPORT)) {
-      return [n, "imports", m[1]];
-    }
+    const bad = foreignImports(f.content);
+    if (bad.length) return [n, "imports", bad[0]];
   }
   return [n, "ok", c];
 }, 8);
