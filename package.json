@@ -2,7 +2,7 @@
   "name": "catalystlab",
   "version": "3.0.0",
   "private": true,
-  "description": "CatalystLab.tech — lab-tested buying guides, reviews, kits and weekend builds for makers, students, remote workers and home labs. Vite 8 + React 19 SPA with a prerendered Express 5 server.",
+  "description": "CatalystLab Build Space — a private coding workspace with isolated React preview, visual editing and autosave.",
   "homepage": "https://www.catalystlab.tech",
   "bugs": {
     "url": "https://github.com/myself-aas/CatalystLab/issues"
@@ -19,7 +19,7 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build && tsx scripts/prerender.ts && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "test": "vitest run --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
@@ -31,8 +31,7 @@
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:deps": "node scripts/check-runtime-deps.mjs",
     "sec:secrets": "node scripts/scan-secrets.mjs",
-    "verify:deploy": "node scripts/verify-deployment.mjs",
-    "validate:posts": "tsx scripts/validate-mdx-posts.ts"
+    "verify:deploy": "node scripts/verify-deployment.mjs"
   },
   "dependencies": {
     "@codesandbox/sandpack-react": "^2.20.0",
@@ -52,17 +51,14 @@
     "swr": "^2.5.1",
     "tailwind-merge": "^3.7.0",
     "vite": "^8.3.4",
-    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
-    "@mdx-js/rollup": "^3.1.1",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/express": "^5.0.6",
-    "@types/mdx": "^2.0.14",
     "@types/node": "^26.6.5",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.0",
@@ -74,8 +70,6 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.5",
     "jsdom": "^30.1.3",
-    "remark-frontmatter": "^5.0.0",
-    "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

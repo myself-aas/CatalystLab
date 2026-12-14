@@ -95,8 +95,15 @@ function projectPayload(project: typeof labProjects.$inferSelect) {
   return { ...project, userId: undefined };
 }
 
-export function createLabRouter(): Router {
+export interface LabRouterDependencies {
+  resolveUser?: (req: Request, res: Response) => Promise<string | null>;
+  getDb?: typeof getDb;
+}
+
+export function createLabRouter(dependencies: LabRouterDependencies = {}): Router {
   const router = Router();
+  const resolveUser = dependencies.resolveUser ?? requireUser;
+  const database = dependencies.getDb ?? getDb;
   router.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
       next();
@@ -119,7 +126,7 @@ export function createLabRouter(): Router {
     next();
   });
   router.use((req, res, next) => {
-    if (req.method !== 'GET' && !req.is('application/json')) {
+    if ((req.method === 'POST' || req.method === 'PUT') && !req.is('application/json')) {
       res.status(415).json({ ok: false, error: 'Send workspace changes as JSON.' });
       return;
     }
@@ -128,11 +135,11 @@ export function createLabRouter(): Router {
   router.use(express.json({ limit: '256kb' }));
 
   router.get('/projects', async (req, res) => {
-    const userId = await requireUser(req, res);
+    const userId = await resolveUser(req, res);
     if (!userId) return;
 
     try {
-      const projects = await getDb()
+      const projects = await database()
         .select()
         .from(labProjects)
         .where(eq(labProjects.userId, userId))
@@ -146,7 +153,7 @@ export function createLabRouter(): Router {
   });
 
   router.post('/projects', async (req, res) => {
-    const userId = await requireUser(req, res);
+    const userId = await resolveUser(req, res);
     if (!userId) return;
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -155,7 +162,7 @@ export function createLabRouter(): Router {
     }
 
     try {
-      const db = getDb();
+      const db = database();
       const [ownerProjects] = await db
         .select({ total: count() })
         .from(labProjects)
@@ -183,12 +190,12 @@ export function createLabRouter(): Router {
   });
 
   router.get('/projects/:id', async (req, res) => {
-    const userId = await requireUser(req, res);
+    const userId = await resolveUser(req, res);
     if (!userId) return;
     const id = req.params.id;
 
     try {
-      const project = await getDb().query.labProjects.findFirst({
+      const project = await database().query.labProjects.findFirst({
         where: and(eq(labProjects.id, id), eq(labProjects.userId, userId)),
       });
       if (!project) {
@@ -203,7 +210,7 @@ export function createLabRouter(): Router {
   });
 
   router.put('/projects/:id', async (req, res) => {
-    const userId = await requireUser(req, res);
+    const userId = await resolveUser(req, res);
     if (!userId) return;
     const parsed = saveSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -212,7 +219,7 @@ export function createLabRouter(): Router {
     }
 
     try {
-      const db = getDb();
+      const db = database();
       const [updated] = await db
         .update(labProjects)
         .set({
@@ -242,11 +249,11 @@ export function createLabRouter(): Router {
   });
 
   router.delete('/projects/:id', async (req, res) => {
-    const userId = await requireUser(req, res);
+    const userId = await resolveUser(req, res);
     if (!userId) return;
 
     try {
-      const [deleted] = await getDb()
+      const [deleted] = await database()
         .delete(labProjects)
         .where(and(eq(labProjects.id, req.params.id), eq(labProjects.userId, userId)))
         .returning({ id: labProjects.id });

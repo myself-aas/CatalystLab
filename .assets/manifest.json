@@ -75,27 +75,6 @@
       "approvedAt": "2026-10-22T00:00:00Z"
     },
     {
-      "id": "3de874da-cd44-476c-b5e0-90765d37f76a",
-      "name": "og-image.png",
-      "type": "social",
-      "path": "public/og-image.png",
-      "fileSize": 25646,
-      "mimeType": "image/png",
-      "tags": [
-        "social",
-        "og"
-      ],
-      "status": "approved",
-      "source": {
-        "origin": "repo",
-        "createdAt": "2026-10-22T00:00:00Z"
-      },
-      "version": 1,
-      "createdBy": "repo:history",
-      "approvedBy": "user:owner",
-      "approvedAt": "2026-10-22T00:00:00Z"
-    },
-    {
       "id": "350a6aef-58ab-47cc-a9c9-356f48ac0f89",
       "name": "logo-mark.svg (film copy)",
       "type": "logo",

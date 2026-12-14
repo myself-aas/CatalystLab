@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# CatalystLab static-first host image.
-# Multi-stage Node build with non-root runtime user, zero devDependencies in the
-# final layer, and a native /api/health liveness probe.
+# CatalystLab Build Space application image.
+# Multi-stage Node build with a non-root runtime user and native /api/health probe.
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app

@@ -1,9 +1,3 @@
-# CatalystLab edge headers — Cloudflare Pages (static hosting tier)
-#
-# Kept in strict parity with `server/app.ts` Helmet policy:
-#   - Zero 'unsafe-inline' anywhere in script-src and style-src.
-#   - 'self' + data: for images; 'self' for scripts/styles/fonts.
-
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -11,21 +5,11 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Download-Options: noopen
   X-Permitted-Cross-Domain-Policies: none
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; upgrade-insecure-requests; connect-src 'self'
+  X-Robots-Tag: noindex, nofollow
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; connect-src 'self'; frame-src 'self' https://sandpack.codesandbox.io https://codesandbox.io https://*.codesandbox.io https://*.csb.app; upgrade-insecure-requests
 
-# Vite emits content-hashed bundles: cache them for a year.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# HTML (including every prerendered route shell) must revalidate.
 /*.html
-  Cache-Control: public, max-age=0, must-revalidate
-
-/llms.txt
-  Cache-Control: public, max-age=3600
-/rss.xml
-  Cache-Control: public, max-age=3600
-/sitemap.xml
-  Cache-Control: public, max-age=3600
-/robots.txt
-  Cache-Control: public, max-age=3600
+  Cache-Control: private, max-age=0, must-revalidate

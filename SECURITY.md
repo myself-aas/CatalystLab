@@ -1,15 +1,21 @@
 # Security
 
-**Threat model (brief):** CatalystLab is a content site with a two-endpoint JSON API. There are no accounts, no user data stores and no payment flows.
+CatalystLab Build Space stores user accounts and private project source. Security boundaries are enforced on the server and in the preview runtime.
 
-**Controls in place:**
+## Controls
 
-- Helmet CSP with no `unsafe-inline` anywhere (server) and a matching static-tier policy in `public/_headers`; `script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`.
-- Hand-rolled gzip middleware (`server/app.ts`) that skips streams and pre-encoded responses.
-- JSON API: strict shape validation, honeypot spam traps, 24 KB body limit, in-memory rate-safe opt-in store; unknown `/api/*` returns 404 JSON, never the SPA shell.
-- Real 404/soft-404 prevention: `routes.json` + `dist/404.html` (server serves 404 status; edge falls through to `404.html`).
-- Secrets: none in the repo or client bundle. The Amazon tag is public by design.
-- `npm run sec:secrets` scans the working tree; `npm audit --audit-level=low` gates CI.
-- Supply chain: `package-lock.json` committed; `npm ci` everywhere; runtime-dep contract via `npm run check:deps`.
+- Better Auth uses email/password authentication and secure, server-verified sessions.
+- Every project query is owner-scoped by the verified user ID. Client-supplied ownership is ignored.
+- Project file paths, file counts, file sizes, project size and save revisions are validated before database writes.
+- Project code is run by CodeSandbox Sandpack in an isolated preview, never evaluated in the app origin or Express process.
+- Content Security Policy denies inline scripts, limits resources and permits only the Sandpack preview frame origins needed by the workspace. Development allows Vite-injected styles only; production keeps the stricter policy.
+- Unknown `/api/*` requests return JSON 404s. API errors do not expose SQL or credential details.
+- `npm run sec:secrets` scans the working tree and `npm audit --audit-level=low` is part of CI.
 
-**Reporting:** email tips@catalystlab.tech with the reproduction. Do not open public issues for vulnerabilities.
+## Handling secrets
+
+Never commit environment files, expose database or auth secrets to the browser, or store credentials inside project source. Preview code is transmitted to Sandpack when a preview runs.
+
+## Reporting
+
+Report suspected vulnerabilities privately to the project maintainers. Do not open a public issue with exploit details.

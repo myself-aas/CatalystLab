@@ -46,21 +46,21 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         role="alert"
         className={
           isRoute
-            ? 'mx-auto my-16 max-w-lg rounded-2xl border border-[var(--color-line)] bg-[var(--color-surface)] p-8 text-center'
+            ? 'mx-auto my-16 max-w-lg rounded-2xl border border-[var(--color-line)] bg-[var(--color-card)] p-8 text-center'
             : 'flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--color-paper)] px-6 text-center'
         }
       >
         <TriangleAlert size={36} strokeWidth={1.75} className="text-[var(--color-warn)]" aria-hidden="true" />
         <h1 className="text-2xl font-extrabold tracking-tight text-[var(--color-ink)]">
-          {isRoute ? 'This page hit a snag' : 'Something broke on the bench'}
+          {isRoute ? 'This page hit a snag' : 'The workspace hit a snag'}
         </h1>
         <p className="max-w-md text-[0.95rem] leading-relaxed text-[var(--color-ink-soft)]">
           {isRoute
             ? 'That section failed to render. The rest of the site is fine — head home and keep going.'
-            : 'The site failed to load. Reload the page; if it keeps happening, email support@catalystlab.tech with what you were doing.'}
+            : 'The workspace failed to load. Reload the page and try again.'}
         </p>
         {import.meta.env.DEV && (
-          <pre className="max-w-full overflow-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)] p-3 text-left font-mono-data text-xs text-[var(--color-fail)]">
+          <pre className="max-w-full overflow-auto rounded-lg border border-[var(--color-line)] bg-[var(--color-paper-deep)] p-3 text-left font-mono-data text-xs text-[var(--color-fail)]">
             {errorMessage(error)}
           </pre>
         )}
@@ -69,7 +69,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <RotateCcw size={14} aria-hidden="true" /> Try again
           </button>
           <Link to="/" className="btn btn--ghost btn--sm">
-            <Home size={14} aria-hidden="true" /> Back to the bench
+            <Home size={14} aria-hidden="true" /> Back to Build Space
           </Link>
         </div>
       </div>

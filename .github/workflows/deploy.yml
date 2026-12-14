@@ -1,10 +1,8 @@
 name: Deploy
 
-# Manual-only deployment. The production host for CatalystLab is a Node server
-# (see Dockerfile) or any static host that can serve dist/ with the _redirects
-# and _headers files honoured (e.g. Cloudflare Pages). Fill in the deploy
-# target for your infrastructure; nothing here deploys without an explicit
-# manual dispatch against an environment you configured.
+# Manual-only deployment for the authenticated CatalystLab coding workspace.
+# The Express host requires the project environment's Neon DATABASE_URL and
+# Better Auth secret at runtime. Nothing deploys without a manual dispatch.
 
 on:
   workflow_dispatch:

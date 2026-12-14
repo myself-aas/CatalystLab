@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { authClient } from '../lib/authClient';
 import { LabIcon } from '../components/LabIcon';
 
@@ -82,6 +83,7 @@ export function LabAuthPanel() {
           </button>
         </p>
         <p className="lab-auth-privacy">Source storage is private to your account. Preview code is processed by CodeSandbox Sandpack; don&apos;t include secrets.</p>
+        <p className="lab-auth-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </main>
   );
