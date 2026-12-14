@@ -40,11 +40,12 @@ async function run() {
   const healthBody = await health.json();
   check(health.status === 200 && healthBody.ok === true && healthBody.mode === 'coding-platform', 'Health endpoint reports platform mode');
 
+  // Auth is Firebase-only: the better-auth session endpoint is retired and
+  // must stay dead (workspace access fails closed via Bearer tokens below).
   const session = await fetch(`${baseUrl}/api/auth/get-session`);
-  const sessionBody = await session.json();
   check(
-    (session.status === 200 && sessionBody === null) || session.status === 503,
-    'Session lookup returns an empty session or fails closed when auth configuration is absent',
+    session.status === 404,
+    'Retired session endpoint answers 404 (Firebase-only authentication)',
   );
 
   const projects = await fetch(`${baseUrl}/api/lab/projects`);
