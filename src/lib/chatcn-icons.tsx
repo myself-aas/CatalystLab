@@ -1,3 +1,10 @@
+// chatcn icons for registry components. Generated, do not edit.
+// Source: packages/icons (svg/ + scripts/build-registry-subset.mjs), list: chatcn-icons.config.json.
+//
+// Every chatcn component imports its icons from this one file (@/lib/chatcn-icons).
+// To use another icon library, replace this file and re-export the same names, for example
+//   export { Copy as CopyIcon } from "lucide-react"
+// For the full set (2417 icons), install chatcn-icons and re-export from it instead.
 import {
   type CSSProperties,
   createElement,
@@ -399,6 +406,24 @@ export const BuildingIcon: Icon = createIcon("building", [
   ["path", { d: "M10 21.5v-2.75a1.25 1.25 0 0 1 1.25-1.25h1.5A1.25 1.25 0 0 1 14 18.75v2.75" }],
 ])
 
+export const CalculatorIcon: Icon = createIcon("calculator", [
+  [
+    "path",
+    {
+      d: "M7 2.5h10A2.5 2.5 0 0 1 19.5 5v14a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 19V5A2.5 2.5 0 0 1 7 2.5",
+    },
+  ],
+  ["path", { d: "M8.25 6.75h7.5" }],
+  ["path", { d: "M8.25 11.25h.01" }],
+  ["path", { d: "M12 11.25h.01" }],
+  ["path", { d: "M15.75 11.25h.01" }],
+  ["path", { d: "M8.25 14.25h.01" }],
+  ["path", { d: "M12 14.25h.01" }],
+  ["path", { d: "M8.25 17.25h.01" }],
+  ["path", { d: "M12 17.25h.01" }],
+  ["path", { d: "M15.75 14.25v3" }],
+])
+
 export const CalendarIcon: Icon = createIcon("calendar", [
   ["path", { d: "M11 4.75h2" }],
   [
@@ -686,6 +711,23 @@ export const ClipboardCheckIcon: Icon = createIcon("clipboard-check", [
     },
   ],
   ["path", { d: "m8.5 14 .69.69a1.5 1.5 0 0 0 2.12 0l4.19-4.19" }],
+])
+
+export const ClipboardPasteIcon: Icon = createIcon("clipboard-paste", [
+  [
+    "path",
+    {
+      d: "M6.5 4.75a2 2 0 0 0-2 2V19A2.5 2.5 0 0 0 7 21.5h10a2.5 2.5 0 0 0 2.5-2.5V6.75a2 2 0 0 0-2-2",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "M10.75 2.75h2.5a1.5 1.5 0 0 1 1.5 1.5v1a1.5 1.5 0 0 1-1.5 1.5h-2.5a1.5 1.5 0 0 1-1.5-1.5v-1a1.5 1.5 0 0 1 1.5-1.5",
+    },
+  ],
+  ["path", { d: "M12 10v5.25" }],
+  ["path", { d: "m9 14.5 2.12 2.12a1.25 1.25 0 0 0 1.76 0L15 14.5" }],
 ])
 
 export const ClockIcon: Icon = createIcon("clock", [
@@ -1154,6 +1196,16 @@ export const FlagIcon: Icon = createIcon("flag", [
     "path",
     { d: "M4.5 21.25V4c3-2.25 5.25-1.5 7.5-.25s4.5 2 7.5 0v10c-3 2-5.25 1.25-7.5 0s-4.5-2-7.5.25" },
   ],
+])
+
+export const FlashlightIcon: Icon = createIcon("flashlight", [
+  [
+    "path",
+    {
+      d: "M7.12 3h9.76A1.13 1.13 0 0 1 18 4.12v.81a1 1 0 0 1-.18.58l-2.55 3.6a1.5 1.5 0 0 0-.27.87v9.52a1.5 1.5 0 0 1-1.5 1.5h-3A1.5 1.5 0 0 1 9 19.5V9.98a1.5 1.5 0 0 0-.27-.87l-2.55-3.6A1 1 0 0 1 6 4.93v-.81A1.13 1.13 0 0 1 7.12 3",
+    },
+  ],
+  ["path", { d: "M12 12.75v2" }],
 ])
 
 export const FolderIcon: Icon = createIcon("folder", [
@@ -1955,6 +2007,19 @@ export const NewspaperIcon: Icon = createIcon("newspaper", [
   ["path", { d: "M10 17.5h5" }],
 ])
 
+export const NotebookIcon: Icon = createIcon("notebook", [
+  [
+    "path",
+    {
+      d: "M7.5 2.5H17A2.5 2.5 0 0 1 19.5 5v14a2.5 2.5 0 0 1-2.5 2.5H7.5A2.5 2.5 0 0 1 5 19V5a2.5 2.5 0 0 1 2.5-2.5",
+    },
+  ],
+  ["path", { d: "M2.75 7H5" }],
+  ["path", { d: "M2.75 12H5" }],
+  ["path", { d: "M2.75 17H5" }],
+  ["path", { d: "M15.5 2.5v19" }],
+])
+
 export const OctagonAlertIcon: Icon = createIcon("octagon-alert", [
   [
     "path",
@@ -2312,6 +2377,16 @@ export const ScanLineIcon: Icon = createIcon("scan-line", [
   ["path", { d: "M21 16v2a3 3 0 0 1-3 3h-2" }],
   ["path", { d: "M8 21H6a3 3 0 0 1-3-3v-2" }],
   ["path", { d: "M7 12h10" }],
+])
+
+export const ScanTextIcon: Icon = createIcon("scan-text", [
+  ["path", { d: "M3 8V6a3 3 0 0 1 3-3h2" }],
+  ["path", { d: "M16 3h2a3 3 0 0 1 3 3v2" }],
+  ["path", { d: "M21 16v2a3 3 0 0 1-3 3h-2" }],
+  ["path", { d: "M8 21H6a3 3 0 0 1-3-3v-2" }],
+  ["path", { d: "M7.5 8h9" }],
+  ["path", { d: "M7.5 12h9" }],
+  ["path", { d: "M7.5 16H13" }],
 ])
 
 export const ScissorsIcon: Icon = createIcon("scissors", [

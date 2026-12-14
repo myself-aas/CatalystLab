@@ -1,18 +1,40 @@
 {
-  "stage": "fatal-npm",
+  "fetched": 326,
   "closure": 60,
-  "fatalDeps": [
-    "streamdown@^2.7.1",
+  "installSet": 300,
+  "written": 293,
+  "themes": 0,
+  "npmUnion": [
     "@base-ui/react@^1.9.0",
     "katex@^0.19.0",
     "mermaid@^12.2.0",
-    "shiki@^4.5.0"
+    "shiki@^4.5.0",
+    "streamdown@^2.7.1"
   ],
-  "npm": [
-    "streamdown@^2.7.1",
-    "@base-ui/react@^1.9.0",
-    "katex@^0.19.0",
-    "mermaid@^12.2.0",
-    "shiki@^4.5.0"
-  ]
+  "skipped": {
+    "pro": [],
+    "npm": [
+      "app-builder",
+      "chatcn-ag-ui",
+      "chatcn-ai-sdk",
+      "chatcn-assistant-ui",
+      "chatcn-genui",
+      "chatcn-langgraph",
+      "chatcn-mock-transport",
+      "data-table",
+      "file-tree",
+      "mcp-app-frame",
+      "rich-prompt-input",
+      "use-chatcn-ag-ui",
+      "use-chatcn-chat",
+      "use-chatcn-genui-mcp-app",
+      "use-chatcn-genui-spec",
+      "use-chatcn-langgraph"
+    ],
+    "imports": [
+      "chatcn-diff ()) file.oldPath = line.slice(12)\n      else if (line.startsWith()",
+      "chatcn-fixtures (@/components/recent-runs)"
+    ],
+    "unresolved": []
+  }
 }
