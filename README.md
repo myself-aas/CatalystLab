@@ -7,6 +7,8 @@ CatalystLab is a private vibe-coding workspace for creating and refining web pro
 - **React + Vite:** live via CodeSandbox Sandpack.
 - **Next.js and Angular:** adapter slots are visible in the UI but are not runnable yet.
 
+An optional, separately deployed Cloudflare Workers AI chat app is maintained in [`apps/cloudflare-ai-chat`](apps/cloudflare-ai-chat/README.md). It has its own React Router 8 runtime, Worker entrypoint, dependency lockfile, and CI workflow; it does not change the CatalystLab workspace runtime.
+
 The visual inspector targets marked starter elements. Supported style edits patch CSS source and save as a new project revision. Projects are private to the signed-in owner.
 
 ## Development
