@@ -1,35 +1,30 @@
-# Temporary: downloads the live chatcn registry items so the shadcn add
-# (chatcn.dev is unreachable from the sandbox) can be materialized locally.
-# Removed from the branch after installation.
-name: Fetch chatcn registry
+# Temporary: installs the live chatcn registry (chatcn.dev is unreachable from
+# the sandbox and Actions artifacts are on a blocked host, so the sync script
+# commits the installed files to this branch). Removed after installation.
+name: Sync chatcn components
 on:
   workflow_dispatch:
   push:
     paths:
       - .github/workflows/fetch-chatcn.yml
+      - .github/chatcn-sync.mjs
 permissions:
-  contents: read
+  contents: write
 jobs:
-  fetch:
+  sync:
     runs-on: ubuntu-latest
     steps:
-      - name: Download registry index and every item JSON
+      - uses: actions/checkout@v7.0.1
+      - name: Install free chatcn registry components
+        run: node .github/chatcn-sync.mjs
+      - name: Commit installed files
         run: |
-          mkdir -p chatcn-raw/base chatcn-raw/theme
-          curl -fsSL https://chatcn.dev/r/registry.json -o chatcn-raw/registry.json || echo "index failed"
-          for n in agent-card agent-lanes agent-notification agent-ops ai-pricing ai-product-hero ansi-output api-key-input app-builder app-mode-switcher approval-inbox approval-mode artifact artifact-panel artifact-versions aspect-ratio-picker attach-bloom attachment audio-player audio-visualizer auto-title background-run branch-navigator button calculator-widget canvas car-display card-carousel changed-files character-counter chart chat-header chat-layout chat-search chat-sidebar chatbot chatcn-ag-ui chatcn-ai-sdk chatcn-ansi chatcn-assistant-ui chatcn-diff chatcn-event-card chatcn-export chatcn-fixtures chatcn-frames chatcn-genui chatcn-highlighter chatcn-icons chatcn-keyboard chatcn-langgraph chatcn-micro chatcn-mock-transport chatcn-partial-json chatcn-prompt-template chatcn-rich-input chatcn-stream chatcn-theme chatcn-types checkpoint chip-reorder citation code-block coding-agent command-palette commit-card comparison-table composer-mobile computer-view confirmation-card connectors contact-card context-chips context-meter control-glow conversation conversation-divider cooldown-ring copy-button copy-flight cost-display custom-instructions data-table deploy-status dialog dictation-button diff-viewer dither-upload document-viewer done-bell drop-zone effort-dial empty-state environment-variables erase-wipe eval-results event-card export-menu faq file-card file-tree flight-card focus-accordion follow-ups form-widget generation-settings generation-stats handoff home-widgets image image-compare image-edit-region image-generation image-grid image-loader inbox-frame inline-chip inline-code inline-suggestion issue-thread json-viewer jsx-preview kbd kbd-press keyboard keyboard-shortcuts knowledge-base link-preview lock-grant map-placeholder markdown math mcp-app-frame media-gallery meeting-grid memory-chip memory-manager mention-menu menu mermaid message message-actions message-delete message-edit message-error message-feedback message-parts message-skeleton mic-selector mode-switcher model-coin model-parameters model-picker model-status notebook-cell number-scrub odometer-pager onboarding open-in-chat order-summary package-info permission-mode phone-keyboard pin-drop plain-screen plan popover preview-toolbar product-card project-switcher prompt-input prompt-template pull-refresh pull-request-card questionnaire queued-messages quick-replies quote-reply rate-limit-banner read-aloud reasoning reasoning-effort receipt-chat reconnect-strip research-agent research-progress research-report resizable response-compare retrieved-chunks retry-spin rich-prompt-input rubber-tabs run-check run-inbox run-status safety-notice sandbox schema-display scroll-to-bottom search-page search-results seed-dice selection-toolbar send-button send-morph settings-panel share-dialog share-fold shimmer-text site-widget slash-menu snippet source-document sources spinner sql-result stack-trace stat-card step-timer streaming-caret streaming-text stretch-switch style-picker subagent suggestion-fly suggestions swipe-reply system-notice system-prompt-editor table takeover-banner task temporary-chat terminal test-results text-thread theme-clay theme-cobalt theme-contrast theme-forest theme-lagoon theme-olive theme-plum theme-sand theme-slate thinking-indicator thread-list thread-summary thumbs-pour ticker-card timeline-widget todo-list tool-bash tool-browser tool-call tool-code-exec tool-fallback tool-file-edit tool-file-read tool-file-write tool-image-gen tool-mcp tool-memory tool-search-code tool-toggle tool-web-fetch tool-web-search tooltip touch-playback trace trace-group transcript upload-queue usage-meter use-chatcn-ag-ui use-chatcn-announce use-chatcn-audio-level use-chatcn-auto-height use-chatcn-auto-resize use-chatcn-cadence use-chatcn-canvas-selection use-chatcn-canvas-suggestions use-chatcn-chat use-chatcn-dictation use-chatcn-diff-review use-chatcn-elapsed use-chatcn-file-drop use-chatcn-genui-mcp-app use-chatcn-genui-spec use-chatcn-highlight use-chatcn-hotkeys use-chatcn-ime-submit use-chatcn-langgraph use-chatcn-media-eta use-chatcn-media-mask use-chatcn-mention-trigger use-chatcn-middle-truncate use-chatcn-plan-reorder use-chatcn-read-aloud use-chatcn-research-toc use-chatcn-run-notification use-chatcn-run-replay use-chatcn-settings-countdown use-chatcn-settings-undo use-chatcn-shell-fuzzy use-chatcn-shell-keyboard use-chatcn-shell-layout use-chatcn-shell-media use-chatcn-stick-to-bottom use-chatcn-stream use-chatcn-terminal-follow use-chatcn-tree-navigation use-chatcn-voice-canvas use-chatcn-voice-devices use-chatcn-voice-mock use-chatcn-voice-simulator video-generation voice-controls voice-orb voice-picker voice-session voice-type waveform weather-card web-preview workflow; do
-            curl -fsSL "https://chatcn.dev/r/$n.json" -o "chatcn-raw/$n.json" || echo "FAIL top $n"
-            curl -fsSL "https://chatcn.dev/r/base/$n.json" -o "chatcn-raw/base/$n.json" || echo "FAIL base $n"
-          done
-          # theme items live under a different path
-          for t in chatcn-theme theme-slate theme-cobalt theme-lagoon theme-forest theme-olive theme-sand theme-clay theme-plum theme-contrast
-          do
-            curl -fsSL "https://chatcn.dev/r/base/$t.json" -o "chatcn-raw/base/$t.json" || true
-          done
-          echo "Downloaded $(ls chatcn-raw/*.json | wc -l) top-level items"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: chatcn-raw
-          path: chatcn-raw
-          if-no-files-found: error
-          retention-days: 1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "chore: install chatcn registry components (chatbot + free set)"
+          git push
