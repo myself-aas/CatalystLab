@@ -173,8 +173,10 @@ if (skipped.unresolved.length) console.log("  unresolved-skipped:", skipped.unre
 // ------------------------------------------------------------------- writing
 function targetPath(target) {
   if (target.startsWith("@ui/chatcn/")) return join("src/components/ui/chatcn/", target.slice("@ui/chatcn/".length));
+  if (target.startsWith("@components/")) return join("src/components/", target.slice("@components/".length));
   if (target.startsWith("@hooks/")) return join("src/hooks/", target.slice("@hooks/".length));
   if (target.startsWith("@lib/")) return join("src/lib/", target.slice("@lib/".length));
+  if (target.startsWith("@styles/")) return join("src/styles/", target.slice("@styles/".length));
   return null;
 }
 
@@ -218,6 +220,7 @@ const report = {
   written,
   themes,
   npmUnion: [...npmUnion].sort(),
+  skippedFiles,
   skipped,
 };
 writeFileSync(join(ROOT, "chatcn-sync-report.json"), JSON.stringify(report, null, 2));
