@@ -38,6 +38,23 @@ clab-logo-concept-N-icon-mono.svg    single-color ink glyph — print, overlays,
 preview/concept-N-{icon,tile,horizontal}.png   raster previews (192 px / 600 px)
 ```
 
+## Animation
+
+`clab-logo-animation.html` is the reveal for the adopted mark — open it
+directly in a browser (fully self-contained, no CDN):
+
+- **Technique:** one CSS driver — stroke draw-on of the `c`
+  (`stroke-dashoffset`, 0.9s easeInOutCubic), the amber cursor pops in as
+  the keystroke settle (0.3s overshoot), then a 1.04→1.00 micro-settle on
+  the whole mark. Total **1.4s**, then it holds on the static logo.
+- **Freeze any frame:** append `?t=<seconds>` (e.g. `?t=0.5`) to pin the
+  reveal for screenshots.
+- **Reduced motion:** `prefers-reduced-motion` shows the final mark with
+  no animation (base CSS state *is* the end frame — the static fallback
+  is `clab-logo-concept-3-icon-tile.svg` / the PNG icons).
+- Verified frames: `preview/animation-{start,mid,cursor,end}.png`
+  (headless Chromium, zero console errors).
+
 ## Usage
 
 - **Clear space:** keep at least ¼ of the mark's height free on all sides.
