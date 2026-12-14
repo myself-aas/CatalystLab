@@ -240,7 +240,9 @@ export function LabPage() {
           <div><span className="lab-roadmap-icon"><LabIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React + Vite is live first; Next.js and Angular adapters are planned next.</p></div></div>
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
-        <p className="lab-home-note">Private projects · Revisioned autosave · Sandboxed live preview</p>
+        <p className="lab-home-note">
+          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation view</Link>
+        </p>
         <p className="lab-home-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </main>

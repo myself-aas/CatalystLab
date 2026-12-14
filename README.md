@@ -53,9 +53,14 @@ Better Auth sessions and verified Firebase ID tokens protect the workspace API. 
 | `npm run verify:deploy` | Smoke-check the running platform and security headers |
 | `npm run sec:secrets` | Scan the working tree for secrets |
 
+## Conversation UI (chatcn)
+
+`/chat` renders the [chatcn](https://chatcn.dev/docs/components/conversation) Conversation thread scroller — stick-to-bottom while at the bottom, instant release on scroll up, new user turns anchored near the top. The `npx shadcn@latest add https://chatcn.dev/r/conversation.json` install was materialized manually (the registry host is not reachable from every environment): `src/components/ui/chatcn/`, `src/hooks/use-chatcn-stick-to-bottom.ts`, `src/lib/chatcn-icons.tsx` and the `--chatcn-*` theme tokens in `src/index.css`. These files are under the chatcn License, not this repository's license.
+
 ## Layout
 
 - `src/pages/LabPage.tsx` — authentication gate, project list and create/open flow
+- `src/pages/ConversationPage.tsx` — chatcn Conversation demo thread at `/chat`
 - `src/pages/LabWorkspace.tsx` — source editor, preview, visual inspector and autosave state
 - `src/pages/labFrameworks.ts` — framework adapter registry and support status
 - `server/core/auth.ts` — Better Auth configuration

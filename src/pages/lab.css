@@ -156,6 +156,7 @@
 .lab-roadmap p { margin: 0.25rem 0 0; color: var(--color-ink-mute); font-size: 0.7rem; }
 .lab-roadmap-status { color: var(--color-signal-deep); font: 0.58rem var(--font-mono); letter-spacing: 0.12em; white-space: nowrap; }
 .lab-home-note { margin: 1rem 0 0; color: var(--color-ink-mute); text-align: center; font: 0.61rem var(--font-mono); letter-spacing: 0.08em; }
+.lab-home-note a { color: var(--color-amber); text-decoration: underline; text-underline-offset: 0.18rem; }
 .lab-home-error { padding: 0.8rem 1rem; border-radius: 0.6rem; color: var(--color-fail); background: #fff1f0; font-size: 0.75rem; }
 .lab-empty-state > svg { color: var(--color-ink-mute); }
 .lab-loading { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; color: var(--color-mist); background: var(--color-bench-deep); }

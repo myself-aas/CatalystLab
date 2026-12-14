@@ -8,6 +8,9 @@ import { NotFoundPage } from './pages/NotFoundPage';
 
 const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = React.lazy(() => import('./pages/TermsPage').then((module) => ({ default: module.TermsPage })));
+const ConversationPage = React.lazy(() =>
+  import('./pages/ConversationPage').then((module) => ({ default: module.ConversationPage })),
+);
 
 const PageFallback: React.FC = () => (
   <div className="lab-loading" role="status" aria-label="Loading page">
@@ -26,7 +29,11 @@ const ScrollToTop: React.FC = () => {
 
 export const App: React.FC = () => {
   const location = useLocation();
-  const isWorkspace = location.pathname === '/' || location.pathname === '/lab' || location.pathname.startsWith('/lab/');
+  const isWorkspace =
+    location.pathname === '/' ||
+    location.pathname === '/lab' ||
+    location.pathname.startsWith('/lab/') ||
+    location.pathname === '/chat';
 
   return (
     <div className={`app-shell flex min-h-screen flex-col ${isWorkspace ? 'lab-app-shell' : 'bg-[var(--color-paper)]'}`}>
@@ -52,6 +59,7 @@ export const App: React.FC = () => {
               <Route path="/" element={<LabPage />} />
               <Route path="/lab" element={<LabPage />} />
               <Route path="/lab/:projectId" element={<LabPage />} />
+              <Route path="/chat" element={<ConversationPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="*" element={<NotFoundPage />} />
