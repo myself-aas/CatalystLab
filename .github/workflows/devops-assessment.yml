@@ -120,21 +120,19 @@ jobs:
           outputs: type=oci,dest=/tmp/devops-assessment.oci.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # Emit the complete finding table even when the enforcement step below fails.
-      # This is report-only: the strict gate remains enabled in the following step.
-      - name: Report multi-platform CRITICAL findings (non-gating)
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
-        continue-on-error: true
+      # Emit JSON into the checked-out workspace so the next step and the
+      # artifact uploader can reliably read it, including after a gate failure.
+      - name: Install Trivy for multi-platform report
+        uses: aquasecurity/setup-trivy@e6c2c5e321ed9123bda567646e2f96565e34abe1 # v0.2.4
         with:
-          input: /tmp/devops-assessment.oci.tar
-          scan-type: image
-          severity: CRITICAL
-          format: json
-          # This action runs inside a container; use its mounted workspace path,
-          # not /tmp or a relative path inside the action container.
-          output: /github/workspace/trivy-multiarch-results.json
-          exit-code: '0'
-          ignore-unfixed: true
+          version: v0.69.3
+      - name: Report multi-platform CRITICAL findings (non-gating)
+        continue-on-error: true
+        run: >-
+          trivy image --input /tmp/devops-assessment.oci.tar
+          --severity CRITICAL --format json
+          --output "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
+          --exit-code 0 --ignore-unfixed
 
       - name: Annotate multi-platform CRITICAL findings
         if: always()
