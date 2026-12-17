@@ -21,6 +21,7 @@ dist/
 !.env.example
 !.env.staging.example
 !.env.production.example
+!.env.devops.example
 
 # Logs
 *.log
