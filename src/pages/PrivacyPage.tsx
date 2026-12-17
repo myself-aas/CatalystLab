@@ -18,7 +18,7 @@ export const PrivacyPage: React.FC = () => (
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
 
     <Section title="Account and project data">
-      <p>When you create an account, we store your email address, display name, password hash and session records in Neon. Better Auth handles password hashing; passwords are never stored in plaintext.</p>
+      <p>Firebase Authentication manages sign-in credentials and account records, including email/password credentials when that method is enabled. CatalystLab does not store passwords or Firebase authentication sessions in Neon. Neon stores workspace project records associated with a server-verified Firebase user ID.</p>
       <p>Project names and source files are stored per account. Server-side authorization checks the signed-in user for every project read, update and delete. You may request access, export or deletion of account data by contacting us.</p>
       <p>Service logs may include IP address, user agent and requested paths for security and reliability. They are not used to create advertising profiles.</p>
     </Section>

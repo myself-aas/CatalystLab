@@ -75,5 +75,9 @@ skills/awwwards-design/
 # is re-installed per machine).
 .github/skills/
 .github/agents/
+# Keep checked-in Copilot agent profiles; ignore locally installed agent payloads.
+!.github/agents/
+.github/agents/*
+!.github/agents/*.agent.md
 # Per-developer Impeccable state (hook consent, private detector ignores)
 .impeccable/config.local.json

@@ -6,7 +6,7 @@
 
 **Live framework:** React + Vite through CodeSandbox Sandpack. Next.js and Angular are planned adapters only; they are not runnable yet.
 
-**Persistence:** Better Auth email/password sessions and Neon Postgres. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
+**Identity and persistence:** Firebase Authentication handles email/password and optional Google sign-in; Neon Postgres stores workspace project data. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
 
 **Execution boundary:** Project source is sent to Sandpack when a live preview is opened. It never runs in the CatalystLab origin or Express process. Users must not add secrets to project files.
 
