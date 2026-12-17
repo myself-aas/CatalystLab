@@ -139,7 +139,7 @@ jobs:
           scan_status=$?
           if [ "$version_status" -ne 0 ] || [ "$scan_status" -ne 0 ] || [ ! -s "$GITHUB_WORKSPACE/trivy-multiarch-results.json" ]; then
             version=$(tr '\n' ' ' < /tmp/trivy-version.txt | cut -c1-180)
-            detail=$(tr '\n' ' ' < /tmp/trivy-report.stderr | cut -c1-1200)
+            detail=$(tail -c 1000 /tmp/trivy-report.stderr | tr '\n' ' ')
             echo "::error title=Trivy report diagnostic::version_status=$version_status scan_status=$scan_status version=$version output_bytes=$(wc -c < "$GITHUB_WORKSPACE/trivy-multiarch-results.json" 2>/dev/null || echo 0) stderr=$detail"
           fi
 
