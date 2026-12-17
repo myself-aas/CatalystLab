@@ -12,6 +12,7 @@
     "start": "node dist/main.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:observability": "vitest run test/observability.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

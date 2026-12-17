@@ -43,6 +43,8 @@ jobs:
         run: |
           npm ci
           npm run test:coverage
+          npm run test:observability
+          node ../scripts/test-observability.mjs
           npm run typecheck
           npm run build
 
