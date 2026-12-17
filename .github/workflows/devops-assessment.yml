@@ -147,6 +147,8 @@ jobs:
           severity: CRITICAL
           exit-code: '1'
           ignore-unfixed: true
+          # Avoid enforcing against an older cached DB than the report step used.
+          cache: false
 
       # Keep the exact scanned OCI image downloadable even when the fail-closed
       # Trivy gate finds a critical vulnerability, so maintainers can inspect it.
