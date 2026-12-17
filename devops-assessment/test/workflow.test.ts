@@ -1,10 +1,14 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 const workflowPath = fileURLToPath(new URL('../../.github/workflows/devops-assessment.yml', import.meta.url));
 const workflowSource = existsSync(workflowPath) ? readFileSync(workflowPath, 'utf8') : '';
+const trivyGatePath = fileURLToPath(new URL('../../scripts/check-trivy-results.mjs', import.meta.url));
 
 type Workflow = {
   on?: Record<string, unknown>;
@@ -25,6 +29,29 @@ describe('assessment delivery workflow', () => {
     expect(commands).toContain('shellcheck');
     expect(prSteps.some((step) => step.uses?.includes('trivy-action'))).toBe(true);
     expect(prSteps.some((step) => JSON.stringify(step.with ?? {}).includes('CRITICAL'))).toBe(true);
+    const trivy = prSteps.find((step) => step.uses?.includes('trivy-action'));
+    expect(trivy?.with?.format).toBe('json');
+    expect(trivy?.with?.['exit-code']).toBe('0');
+    expect(commands).toContain('node scripts/check-trivy-results.mjs');
+  });
+
+  it('reports actionable critical image findings and passes clean reports', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'trivy-gate-'));
+    const reportPath = join(directory, 'report.json');
+    try {
+      writeFileSync(reportPath, JSON.stringify({ Results: [{ Target: 'node:runtime', Vulnerabilities: [] }] }));
+      const clean = spawnSync(process.execPath, [trivyGatePath, reportPath], { encoding: 'utf8' });
+      expect(clean.status).toBe(0);
+      expect(clean.stdout).toContain('gate passed');
+
+      writeFileSync(reportPath, JSON.stringify({ Results: [{ Target: 'node:runtime', Vulnerabilities: [{ Severity: 'CRITICAL', VulnerabilityID: 'CVE-TEST', PkgName: 'example', InstalledVersion: '1.0.0', FixedVersion: '1.0.1' }] }] }));
+      const critical = spawnSync(process.execPath, [trivyGatePath, reportPath], { encoding: 'utf8' });
+      expect(critical.status).toBe(1);
+      expect(critical.stdout).toContain('CVE-TEST');
+      expect(critical.stdout).toContain('fixed in 1.0.1');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('supports multi-architecture cache and gates registry publication behind explicit opt-in', () => {

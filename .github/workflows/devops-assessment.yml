@@ -72,14 +72,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Fail on CRITICAL image vulnerabilities
+      - name: Scan image for CRITICAL vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           scan-type: image
           image-ref: devops-assessment:ci
           severity: CRITICAL
-          exit-code: '1'
+          format: json
+          output: trivy-results.json
+          exit-code: '0'
           ignore-unfixed: true
+
+      - name: Enforce and report CRITICAL image vulnerability policy
+        if: always()
+        run: node scripts/check-trivy-results.mjs trivy-results.json
 
       - name: Upload assessment coverage report
         if: always()
