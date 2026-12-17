@@ -130,9 +130,9 @@ jobs:
         continue-on-error: true
         run: >-
           trivy image --input /tmp/devops-assessment.oci.tar
-          --severity CRITICAL --format json --output -
+          --severity CRITICAL --format json
+          --output "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
           --exit-code 0 --ignore-unfixed
-          > "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
 
       - name: Annotate multi-platform CRITICAL findings
         if: always()
