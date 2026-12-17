@@ -4,6 +4,11 @@
   "compatibility_date": "2026-12-08",
   "previews": {},
   "preview_urls": true,
+  // Source of truth for Cloudflare Worker runtime variables; VITE_* values
+  // are build-time inputs and do not belong in this object.
+  "vars": {
+    "APP_ORIGIN": "https://www.catalystlab.tech"
+  },
   "observability": {
     "enabled": true
   },

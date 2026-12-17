@@ -1,16 +1,52 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
+
+const EXAMPLE_BRIEFS = [
+  'A personal portfolio for an independent designer',
+  'A calm analytics dashboard for a small team',
+  'A launch page for a new sustainable coffee brand',
+];
 
 export function LabAuthPanel() {
   const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [brief, setBrief] = useState('');
+  const [authOpen, setAuthOpen] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
   const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+
+  useEffect(() => {
+    if (!authOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAuthOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      previousFocus?.focus();
+    };
+  }, [authOpen]);
+
+  function beginBuild() {
+    const trimmedBrief = brief.trim();
+    try {
+      if (trimmedBrief) sessionStorage.setItem('clab.pendingBrief', trimmedBrief);
+      else sessionStorage.removeItem('clab.pendingBrief');
+    } catch {
+      // Authentication still works if browser storage is unavailable.
+    }
+    setMode('sign-up');
+    setError('');
+    setAuthOpen(true);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,73 +102,182 @@ export function LabAuthPanel() {
   }
 
   return (
-    <main className="lab-auth-shell">
-      <section className="lab-auth-card" aria-labelledby="lab-auth-heading">
-        <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
-        <p className="kicker kicker--amber">clab / Workspace</p>
-        <h1 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Your ideas, in progress.' : 'Start building in the Lab.'}</h1>
-        <p className="lab-auth-copy">Sign in to create, edit, and keep your projects across sessions.</p>
+    <div className="lab-landing">
+      <header className="lab-landing-header">
+        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+          <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+          <span><strong>clab</strong><small>BUILD SPACE</small></span>
+        </a>
+        <nav className="lab-landing-nav" aria-label="Main navigation">
+          <a href="#workflow">How it works</a>
+          <a href="#starting-points">Starting points</a>
+        </nav>
+        <button className="lab-landing-signin" type="button" onClick={() => { setMode('sign-in'); setError(''); setAuthOpen(true); }}>
+          Sign in <LabIcon name="arrow_forward" />
+        </button>
+      </header>
 
-        <form className="lab-auth-form" onSubmit={submit}>
-          {mode === 'sign-up' && (
-            <md-outlined-text-field
-              label="Your name"
-              name="name"
-              autocomplete="name"
-              value={name}
-              required
-              oninput={(event) => setName((event.target as HTMLElement & { value: string }).value)}
-            />
-          )}
-          <md-outlined-text-field
-            label="Email address"
-            name="email"
-            type="email"
-            autocomplete="email"
-            value={email}
-            required
-            oninput={(event) => setEmail((event.target as HTMLElement & { value: string }).value)}
-          />
-          <md-outlined-text-field
-            label="Password"
-            name="password"
-            type="password"
-            autocomplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
-            value={password}
-            minlength="8"
-            required
-            oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
-          />
-          {error && <p className="lab-auth-error" role="alert">{error}</p>}
-          <md-filled-button type="submit" disabled={busy || googleBusy}>
-            {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
-            <LabIcon name="arrow_forward" slot="icon" />
-          </md-filled-button>
-        </form>
+      <section className="lab-landing-hero" aria-labelledby="landing-title">
+        <div className="lab-landing-copy">
+          <p className="lab-landing-eyebrow"><span />A workspace for ideas in progress</p>
+          <h1 id="landing-title">Make the first version<br /><em>feel like yours.</em></h1>
+          <p className="lab-landing-lede">Describe what you want to make, then shape a real React project with code, a live preview, and visual edits in one place.</p>
+        </div>
 
-        {firebaseEnabled && (
-          <div className="lab-auth-alt">
-            <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
-            <md-outlined-button
-              type="button"
-              className="lab-auth-google"
-              disabled={busy || googleBusy}
-              onclick={() => void submitWithGoogle()}
-            >
-              {googleBusy ? 'Opening Google…' : 'Continue with Google'}
-            </md-outlined-button>
+        <form className="lab-brief-composer" onSubmit={(event) => { event.preventDefault(); beginBuild(); }}>
+          <label htmlFor="project-brief">What are you building?</label>
+          <textarea
+            id="project-brief"
+            aria-describedby="project-brief-disclosure"
+            value={brief}
+            maxLength={1200}
+            onChange={(event) => setBrief(event.target.value)}
+            placeholder="A portfolio for a photographer who loves quiet colors…"
+            rows={3}
+          />
+          <div className="lab-brief-footer">
+            <span><LabIcon name="code" /> React + Vite workspace</span>
+            <button className="lab-brief-submit" type="submit">Start a project <LabIcon name="arrow_forward" /></button>
           </div>
-        )}
+        </form>
+        <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
 
-        <p className="lab-auth-switch">
-          {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}
-          <button type="button" onClick={() => { setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in'); setError(''); }}>
-            {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
-          </button>
-        </p>
-        <p className="lab-auth-privacy">Source storage is private to your account. Preview code is processed by CodeSandbox Sandpack; don&apos;t include secrets.</p>
-        <p className="lab-auth-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+        <div className="lab-landing-preview" aria-label="Preview of the code and live preview workspace">
+          <div className="lab-preview-topbar">
+            <div className="lab-preview-dots" aria-hidden="true"><i /><i /><i /></div>
+            <span>untitled-project <b>·</b> React + Vite</span>
+            <span className="lab-preview-saved"><i /> Saved</span>
+          </div>
+          <div className="lab-preview-body">
+            <div className="lab-preview-code" aria-hidden="true">
+              <div className="lab-preview-file"><LabIcon name="code" /> App.js</div>
+              <p><span>01</span><i>import</i> React <i>from</i> <b>'react'</b></p>
+              <p><span>02</span></p>
+              <p><span>03</span><i>export default function</i> App() {'{'}</p>
+              <p><span>04</span> &nbsp;<i>return</i> (</p>
+              <p><span>05</span> &nbsp;&nbsp;&lt;<b>main</b>&gt;</p>
+              <p><span>06</span> &nbsp;&nbsp;&nbsp;&lt;<b>h1</b>&gt;Your next idea&lt;/<b>h1</b>&gt;</p>
+              <p><span>07</span> &nbsp;&nbsp;&lt;/<b>main</b>&gt;</p>
+              <p><span>08</span> );</p>
+            </div>
+            <div className="lab-preview-canvas" aria-hidden="true">
+              <div className="lab-canvas-nav"><b>FIELDNOTES</b><span>STUDIO · 2026</span></div>
+              <div className="lab-canvas-content"><span>INDEPENDENT CREATIVE</span><strong>Ideas take<br />shape here.</strong><i>↗</i></div>
+              <div className="lab-canvas-bottom"><span>DESIGN / CODE / PLAY</span><span>01 — 03</span></div>
+              <span className="lab-canvas-selection" />
+            </div>
+          </div>
+          <div className="lab-preview-caption"><span><LabIcon name="ads_click" /> Select an element to edit</span><span>Live preview · Autosave</span></div>
+        </div>
       </section>
-    </main>
+
+      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title">
+        <div className="lab-section-heading">
+          <p className="lab-landing-eyebrow">A clear path from idea to interface</p>
+          <h2 id="workflow-title">Keep the making part simple.</h2>
+        </div>
+        <div className="lab-workflow-grid">
+          <article><span>01</span><LabIcon name="tune" /><h3>Bring a brief</h3><p>Start with a thought, a sketch in words, or a project you want to explore.</p></article>
+          <article><span>02</span><LabIcon name="code" /><h3>Build in the open</h3><p>Edit a working React starter and see each change in an isolated live preview.</p></article>
+          <article><span>03</span><LabIcon name="tune" /><h3>Refine as you go</h3><p>Select marked elements, adjust their styles, and keep your revisions saved.</p></article>
+        </div>
+      </section>
+
+      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title">
+        <div className="lab-section-heading">
+          <p className="lab-landing-eyebrow">A few places to begin</p>
+          <h2 id="starting-title">Start with a direction.</h2>
+        </div>
+        <div className="lab-example-grid">
+          {EXAMPLE_BRIEFS.map((example, index) => (
+            <button className="lab-example-card" key={example} type="button" onClick={() => { setBrief(example); document.getElementById('project-brief')?.focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true"><i /><i /><i /></span>
+              <span className="lab-example-copy"><span>STARTER IDEA 0{index + 1}</span><strong>{example}</strong><LabIcon name="arrow_forward" /></span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <footer className="lab-landing-footer">
+        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+          <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+          <span><strong>clab</strong><small>BUILD SPACE</small></span>
+        </a>
+        <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
+        <div><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
+      </footer>
+
+      {authOpen && (
+        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}>
+          <section className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading">
+            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}><LabIcon name="close" /></button>
+            <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
+            <p className="kicker kicker--amber">clab / Workspace</p>
+            <h2 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
+            <p className="lab-auth-copy">{mode === 'sign-in' ? 'Sign in to pick up where you left off.' : 'Create an account to open your private React workspace.'}</p>
+
+            <form className="lab-auth-form" onSubmit={submit}>
+              {mode === 'sign-up' && (
+                <md-outlined-text-field
+                  label="Your name"
+                  name="name"
+                  autocomplete="name"
+                  value={name}
+                  required
+                  oninput={(event) => setName((event.target as HTMLElement & { value: string }).value)}
+                />
+              )}
+              <md-outlined-text-field
+                label="Email address"
+                name="email"
+                type="email"
+                autocomplete="email"
+                value={email}
+                required
+                oninput={(event) => setEmail((event.target as HTMLElement & { value: string }).value)}
+              />
+              <md-outlined-text-field
+                label="Password"
+                name="password"
+                type="password"
+                autocomplete={mode === 'sign-in' ? 'current-password' : 'new-password'}
+                value={password}
+                minlength="8"
+                required
+                oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
+              />
+              {error && <p className="lab-auth-error" role="alert">{error}</p>}
+              <md-filled-button type="submit" disabled={busy || googleBusy}>
+                {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
+                <LabIcon name="arrow_forward" slot="icon" />
+              </md-filled-button>
+            </form>
+
+            {firebaseEnabled && (
+              <div className="lab-auth-alt">
+                <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
+                <md-outlined-button
+                  type="button"
+                  className="lab-auth-google"
+                  disabled={busy || googleBusy}
+                  onclick={() => void submitWithGoogle()}
+                >
+                  {googleBusy ? 'Opening Google…' : 'Continue with Google'}
+                </md-outlined-button>
+              </div>
+            )}
+
+            <p className="lab-auth-switch">
+              {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}
+              <button type="button" onClick={() => { setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in'); setError(''); }}>
+                {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
+              </button>
+            </p>
+            <p className="lab-auth-privacy">Source storage is private to your account. Preview code is processed by CodeSandbox Sandpack; don&apos;t include secrets.</p>
+            <p className="lab-auth-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+          </section>
+        </div>
+      )}
+    </div>
   );
 }

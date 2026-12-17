@@ -79,6 +79,14 @@ export function LabPage() {
   const [saveError, setSaveError] = useState('');
   const [pageError, setPageError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [pendingBrief, setPendingBrief] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('clab.pendingBrief')?.trim() ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const pendingBriefAutoStarted = useRef(false);
   const revisionRef = useRef(0);
   const pendingSave = useRef<{ files: LabFiles; name: string } | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -130,17 +138,30 @@ export function LabPage() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
   }, []);
 
-  async function createProject() {
+  const createProject = useCallback(async (brief = '') => {
     setCreating(true);
     setPageError('');
     try {
       const starterFiles = starterFilesFor('react-vite');
       if (!starterFiles) throw new Error('The React starter is not available.');
+      const normalizedBrief = brief.trim().slice(0, 1200);
+      const projectName = normalizedBrief
+        ? normalizedBrief.split(/\s+/).slice(0, 5).join(' ').replace(/[.!?,;:]+$/, '').slice(0, 48)
+        : 'Untitled React app';
+      const files = normalizedBrief
+        ? { ...starterFiles, '/README.md': `# Project brief\n\n${normalizedBrief}\n\nThis brief is a starting point, not generated code. Build it in the editor and preview.` }
+        : starterFiles;
       const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', {
-        name: 'Untitled React app',
+        name: projectName || 'Untitled React app',
         framework: 'react-vite',
-        files: starterFiles,
+        files,
       });
+      try {
+        window.sessionStorage.removeItem('clab.pendingBrief');
+      } catch {
+        // The project is already saved; storage cleanup is best-effort.
+      }
+      setPendingBrief('');
       await mutateList();
       navigate(`/lab/${response.project.id}`);
     } catch (error) {
@@ -148,7 +169,13 @@ export function LabPage() {
     } finally {
       setCreating(false);
     }
-  }
+  }, [mutateList, navigate]);
+
+  useEffect(() => {
+    if (!signedIn || projectId || !pendingBrief || creating || pendingBriefAutoStarted.current) return;
+    pendingBriefAutoStarted.current = true;
+    void createProject(pendingBrief);
+  }, [creating, createProject, pendingBrief, projectId, signedIn]);
 
   function handleSignOut() {
     // The literal env guard lets builds without Firebase configuration drop

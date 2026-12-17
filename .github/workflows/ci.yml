@@ -16,6 +16,7 @@ jobs:
   gates:
     name: Gates (Node 24)
     runs-on: ubuntu-24.04
+    # APP_ORIGIN configures Node-side behavior; VITE_APP_ORIGIN is inlined at build time.
     env:
       APP_ORIGIN: https://www.catalystlab.tech
       VITE_APP_ORIGIN: https://www.catalystlab.tech

@@ -46,6 +46,7 @@ jobs:
           CI: 'true'
           NODE_ENV: production
           APP_ORIGIN: https://www.catalystlab.tech
+          # Vite embeds this public value in the client bundle; it is not a runtime binding.
           VITE_APP_ORIGIN: https://www.catalystlab.tech
           FIREBASE_SERVICE_ACCOUNT_PATH: ./.github/fixtures/ci-service-account.json
         run: |
