@@ -130,14 +130,16 @@ jobs:
           scan-type: image
           severity: CRITICAL
           format: json
-          output: trivy-multiarch-results.json
+          # This action runs inside a container; use its mounted workspace path,
+          # not /tmp or a relative path inside the action container.
+          output: /github/workspace/trivy-multiarch-results.json
           exit-code: '0'
           ignore-unfixed: true
 
       - name: Annotate multi-platform CRITICAL findings
         if: always()
         continue-on-error: true
-        run: node scripts/check-trivy-results.mjs trivy-multiarch-results.json
+        run: node scripts/check-trivy-results.mjs "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
 
       - name: Enforce multi-platform CRITICAL vulnerability gate
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
