@@ -120,6 +120,13 @@ jobs:
           outputs: type=oci,dest=/tmp/devops-assessment.oci.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # Buildx's OCI output is a tarred OCI-layout. Trivy --input expects the
+      # OCI layout directory itself, so unpack it before scanning.
+      - name: Unpack multi-platform OCI image layout
+        run: |
+          mkdir -p /tmp/devops-assessment-oci
+          tar -xf /tmp/devops-assessment.oci.tar -C /tmp/devops-assessment-oci
+          test -s /tmp/devops-assessment-oci/index.json
       # Emit JSON into the checked-out workspace so the next step and the
       # artifact uploader can reliably read it, including after a gate failure.
       - name: Install Trivy for multi-platform report
@@ -132,7 +139,7 @@ jobs:
           set +e
           trivy --version > /tmp/trivy-version.txt 2>&1
           version_status=$?
-          trivy image --input /tmp/devops-assessment.oci.tar \
+          trivy image --input /tmp/devops-assessment-oci \
             --severity CRITICAL --format json \
             --output "$GITHUB_WORKSPACE/trivy-multiarch-results.json" \
             --exit-code 0 --ignore-unfixed 2> /tmp/trivy-report.stderr
@@ -149,15 +156,9 @@ jobs:
         run: node scripts/check-trivy-results.mjs "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
 
       - name: Enforce multi-platform CRITICAL vulnerability gate
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
-        with:
-          input: /tmp/devops-assessment.oci.tar
-          scan-type: image
-          severity: CRITICAL
-          exit-code: '1'
-          ignore-unfixed: true
-          # Avoid enforcing against an older cached DB than the report step used.
-          cache: false
+        run: >-
+          trivy image --input /tmp/devops-assessment-oci
+          --severity CRITICAL --exit-code 1 --ignore-unfixed
 
       # Keep the exact scanned OCI image downloadable even when the fail-closed
       # Trivy gate finds a critical vulnerability, so maintainers can inspect it.
