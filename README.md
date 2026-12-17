@@ -13,6 +13,10 @@ For the CatalystLab Workers deployment, configure SPA fallback through Workers a
 
 The visual inspector targets marked starter elements. Supported style edits patch CSS source and save as a new project revision. Projects are private to the signed-in owner.
 
+## DevOps assessment implementation
+
+An isolated, local-first DevOps assessment deliverable is documented in [`docs/DEVOPS_ASSESSMENT_RUNBOOK.md`](docs/DEVOPS_ASSESSMENT_RUNBOOK.md), with source and deployment examples under [`devops-assessment/`](devops-assessment/). It does not alter the CatalystLab product runtime. Cloud provisioning and image publication are opt-in; no cloud resources or public packages are created by default.
+
 ## Development
 
 ```bash
@@ -24,12 +28,12 @@ The Express launcher loads injected `DATABASE_URL` from `.env.development.local`
 
 ## Firebase Auth (optional Google sign-in)
 
-The workspace accepts either a Better Auth session cookie (email/password, the default) or a Firebase ID token for Google sign-in. Configuration splits into public browser values and a server credential:
+Firebase Authentication is the workspace's only identity provider. Email/password sign-in and account creation are available when Firebase web configuration is present; Google sign-in is optional. There is no Better Auth session-cookie path. Configuration splits into public browser values and a server credential:
 
-- `VITE_FIREBASE_*` (see `.env.example`) — the Firebase web app config. When present at build time, the sign-in panel shows "Continue with Google" and API requests carry the Firebase ID token as a Bearer header; when empty, the UI and code paths compile out and the Firebase chunk is never fetched.
+- `VITE_FIREBASE_*` (see `.env.example`) — Firebase web app configuration. When present at build time, email/password authentication is enabled, the Google button is shown, and API requests carry the Firebase ID token as a Bearer header. Without configuration, the sign-in form remains visible but reports that sign-in is unavailable; Firebase auth code is not loaded.
 - `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_SERVICE_ACCOUNT_PATH` — the service account the server uses to verify ID tokens (Firebase console → Project settings → Service accounts). Verification fails closed with 401 when it is missing. CI sets the path to `.github/fixtures/ci-service-account.json`, a deliberate non-credential stand-in.
 
-In the Firebase console, enable **Google** under Authentication → Sign-in method and add every deployment origin (localhost, staging, www) under Authentication → Settings → Authorized domains. Verified Firebase users own projects under the `firebase:<uid>` owner key, which cannot collide with Better Auth user IDs.
+In the Firebase console, enable the desired sign-in methods and add every deployment origin (localhost, staging, www) under Authentication → Settings → Authorized domains. Verified Firebase users own projects under the `firebase:<uid>` owner key, keeping Firebase identities namespaced in the project store.
 
 ## 21st.dev CLI
 
@@ -37,7 +41,14 @@ For local workstations, install `@21st-dev/cli` globally and run `21st login` on
 
 ## Security boundary
 
-Better Auth sessions and verified Firebase ID tokens protect the workspace API. Every project query derives ownership from the verified session (or a verified Firebase token, namespaced as `firebase:<uid>`) and scopes reads and writes by the server-provided user ID. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
+Verified Firebase ID tokens protect the workspace API. Every project query derives ownership from the verified token, namespaced as `firebase:<uid>`, and scopes reads and writes by that server-derived owner key. The API validates file paths, file counts, content size and save revisions. Project source is sent to CodeSandbox Sandpack when a preview runs; it is never evaluated in the CatalystLab origin or Express process. Do not put credentials in project files.
+
+## Workspace agent profiles
+
+- [Codebase Maintainer](.github/agents/codebase-maintainer.agent.md) — scoped implementation, evidence-based dead-code cleanup, product boundaries and validation.
+- [CI Security Reviewer](.github/agents/ci-security-reviewer.agent.md) — GitHub Actions threat review, least privilege, immutable action pins and CI trust boundaries.
+
+Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); they do not replace them.
 
 ## Scripts
 
@@ -59,7 +70,7 @@ Better Auth sessions and verified Firebase ID tokens protect the workspace API. 
 
 chatcn.dev is not reachable from every environment, so `npx shadcn@latest add https://chatcn.dev/r/chatbot.json` was materialized by syncing the live registry: **293 files** across `src/components/ui/chatcn/` (button, conversation, message and parts, prompt-input, markdown, model-picker, reasoning, sources, suggestions, tool cards, …), `src/components/chatcn/` (the chatbot block), `src/hooks/use-chatcn-*.ts`, `src/lib/chatcn-*.ts(x)` and the `--chatcn-*` theme tokens in `src/index.css`. The lab surfaces share chatcn's motion language (`--chatcn-ease-*`, press scale, focus rings) via the microinteraction section in `src/pages/lab.css`. These chatcn files are under the chatcn License, not this repository's license.
 
-Bundle budgets stay enforced, which cost two integrations: Mermaid and KaTeX are installed but not shipped (` ```math ` and ` ```mermaid ` fences render their source as code), and Shiki loads three grammars only — TypeScript (which also tokenizes JavaScript and TSX), JSON and Bash; every other language falls back to plain text. Add a grammar by extending `GRAMMAR_LOADERS` in `src/lib/chatcn-highlighter.ts` and rebalancing the budget.
+Bundle budgets stay enforced: unsupported `math` and `mermaid` fences render their source as code, and Shiki loads three grammars only — TypeScript (which also tokenizes JavaScript and TSX), JSON and Bash; every other language falls back to plain text. The unused Mermaid and KaTeX renderers and their dependencies have been removed. Add a grammar by extending `GRAMMAR_LOADERS` in `src/lib/chatcn-highlighter.ts` and rebalancing the budget.
 
 ## Layout
 
@@ -67,8 +78,7 @@ Bundle budgets stay enforced, which cost two integrations: Mermaid and KaTeX are
 - `src/pages/ConversationPage.tsx` — chatcn Conversation demo thread at `/chat`
 - `src/pages/LabWorkspace.tsx` — source editor, preview, visual inspector and autosave state
 - `src/pages/labFrameworks.ts` — framework adapter registry and support status
-- `server/core/auth.ts` — Better Auth configuration
-- `server/core/labRoutes.ts` — validated, owner-scoped project API
+- `server/core/labRoutes.ts` — validated, Firebase-authenticated, owner-scoped project API
 - `src/lib/serverAuth.ts` — Firebase ID token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle model and SQL schema
 - `src/tests/` — workspace, API validation and server tests

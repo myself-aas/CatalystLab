@@ -1,0 +1,3 @@
+# Install the script as /usr/local/sbin/system_health.sh and create the
+# log directory with restrictive ownership/mode before enabling this entry.
+*/5 * * * * root /usr/local/sbin/system_health.sh --log /var/log/system-health/health_log.txt >/dev/null 2>&1

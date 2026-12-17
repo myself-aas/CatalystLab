@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: assessment-app-config
+  namespace: devops-assessment
+data:
+  PORT: "3000"
+  LOG_LEVEL: info
+  NODE_ENV: production

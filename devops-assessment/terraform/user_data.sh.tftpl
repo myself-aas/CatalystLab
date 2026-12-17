@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/assessment-bootstrap.log | logger -t assessment-bootstrap -s 2>/dev/console) 2>&1
+
+REGION='${aws_region}'
+IMAGE='${image_uri}'
+LOG_GROUP='${log_group_name}'
+ENVIRONMENT='${environment}'
+
+dnf update -y
+dnf install -y docker
+systemctl enable --now docker
+
+# The log group is provisioned by Terraform; the instance role can only write streams/events there.
+docker pull "$IMAGE"
+docker run --detach \
+  --name assessment-app \
+  --restart unless-stopped \
+  --publish 3000:3000 \
+  --env PORT=3000 \
+  --env NODE_ENV="$ENVIRONMENT" \
+  --env LOG_LEVEL=info \
+  --log-driver=awslogs \
+  --log-opt "awslogs-region=$REGION" \
+  --log-opt "awslogs-group=$LOG_GROUP" \
+  --log-opt "awslogs-stream=assessment-app" \
+  --log-opt awslogs-create-stream=true \
+  "$IMAGE"
+
+for attempt in $(seq 1 30); do
+  if curl --fail --silent http://127.0.0.1:3000/health >/dev/null; then
+    exit 0
+  fi
+  sleep 2
+done
+
+echo 'Assessment service did not become healthy during bootstrap.' >&2
+exit 1

@@ -1,0 +1,34 @@
+services:
+  assessment-app:
+    image: devops-assessment:local
+    build:
+      context: ./devops-assessment
+      dockerfile: Dockerfile
+      args:
+        IMAGE_VERSION: "1.0.0"
+        VCS_REF: "${GIT_COMMIT:-local}"
+    ports:
+      - "8080:3000"
+    environment:
+      PORT: "3000"
+      LOG_LEVEL: "${LOG_LEVEL:-info}"
+      NODE_ENV: "${NODE_ENV:-development}"
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 128M

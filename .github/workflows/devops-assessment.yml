@@ -1,0 +1,161 @@
+name: DevOps assessment gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_image:
+        description: Publish the assessed image to GHCR (requires repository package permissions)
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: devops-assessment-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Tests, linters and image scan
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: devops-assessment/package-lock.json
+
+      - name: Install and verify the CatalystLab project
+        run: |
+          npm ci
+          npm run ci
+
+      - name: Test and report assessment-service coverage
+        working-directory: devops-assessment
+        run: |
+          npm ci
+          npm run test:coverage
+          npm run test:observability
+          node ../scripts/test-observability.mjs
+          npm run typecheck
+          npm run build
+
+      - name: Lint Dockerfile with Hadolint
+        run: docker run --rm -i hadolint/hadolint:v2.12.0 < devops-assessment/Dockerfile
+
+      - name: Lint health script with ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          if [ -f scripts/system_health.sh ]; then
+            shellcheck -x -P scripts/system-health scripts/system_health.sh scripts/system-health/test_system_health.sh
+          else
+            echo 'Health script will be linted when Task 6 adds it.'
+          fi
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - name: Build test image with cache
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: ./devops-assessment
+          file: ./devops-assessment/Dockerfile
+          tags: devops-assessment:ci
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan image for CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          scan-type: image
+          image-ref: devops-assessment:ci
+          severity: CRITICAL
+          format: json
+          output: trivy-results.json
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Enforce and report CRITICAL image vulnerability policy
+        if: always()
+        run: node scripts/check-trivy-results.mjs trivy-results.json
+
+      - name: Upload assessment coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: devops-assessment-coverage
+          path: devops-assessment/coverage/coverage-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  multiarch-build:
+    name: Build multi-platform image (no publish)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - name: Build linux/amd64 and linux/arm64 artifact
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: ./devops-assessment
+          file: ./devops-assessment/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=/tmp/devops-assessment.oci.tar
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan multi-platform OCI artifact for CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          input: /tmp/devops-assessment.oci.tar
+          scan-type: image
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+
+  publish:
+    name: Opt-in GHCR publication
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_image == true && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: version
+        name: Read semantic version from the service manifest
+        run: echo "version=$(node -p \"require('./devops-assessment/package.json').version\")" >> "$GITHUB_OUTPUT"
+      - name: Publish immutable commit and semver tags
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: ./devops-assessment
+          file: ./devops-assessment/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/catalystlab-devops-assessment:sha-${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/catalystlab-devops-assessment:v${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

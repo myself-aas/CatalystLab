@@ -64,7 +64,7 @@ describe('Firebase server verification', () => {
     expect(await verifyFirebaseIdToken('header.payload.signature')).toBeNull();
   });
 
-  it('namespaces Firebase owners so they cannot collide with Better Auth IDs', async () => {
+  it('namespaces Firebase owner IDs to keep provider identifiers distinct', async () => {
     const { firebaseOwnerId } = await loadServerAuth();
     expect(firebaseOwnerId('uid-123')).toBe('firebase:uid-123');
   });

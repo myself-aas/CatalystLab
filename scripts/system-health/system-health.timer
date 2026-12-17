@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Linux host health collector every five minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+Persistent=true
+Unit=system-health.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+flowchart LR
+  Dev[Developer] --> PR[Pull request CI]
+  PR --> Checks[Tests / lint / coverage / Hadolint / ShellCheck / build / Trivy]
+  Checks --> OCI[Assessment OCI image]
+  OCI --> Local[Optional local Compose]
+  Local --> App[Assessment app :3000]
+  App --> Prom[Prometheus]
+  Node[Node Exporter] --> Prom
+  CAdvisor[cAdvisor] --> Prom
+  App -. JSON container logs .-> Alloy[Grafana Alloy]
+  Alloy --> Loki[Loki]
+  Prom --> Grafana[Grafana :3001 loopback]
+  Loki --> Grafana
+  OCI -. opt-in local cluster .-> K8s[Local Kubernetes]
+  OCI -. manually opted-in publication .-> GHCR[GHCR]
+  GHCR -. optional / potentially billable .-> AWS[AWS EC2]

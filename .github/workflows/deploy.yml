@@ -2,7 +2,8 @@ name: Deploy
 
 # Manual-only deployment for the authenticated CatalystLab coding workspace.
 # The Express host requires the project environment's Neon DATABASE_URL and
-# Better Auth secret at runtime. Nothing deploys without a manual dispatch.
+# Firebase service-account credentials at runtime. This workflow only builds and
+# verifies an artifact; it does not deploy. Nothing runs without manual dispatch.
 
 on:
   workflow_dispatch:
@@ -28,9 +29,11 @@ jobs:
     environment:
       name: ${{ inputs.target_environment }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -62,7 +65,7 @@ jobs:
           node scripts/verify-deployment.mjs http://127.0.0.1:3000
 
       - name: Upload dist artifact
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-${{ inputs.target_environment }}
           path: dist

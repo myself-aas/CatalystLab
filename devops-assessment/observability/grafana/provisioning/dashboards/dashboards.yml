@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: DevOps assessment
+    orgId: 1
+    folder: DevOps Assessment
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

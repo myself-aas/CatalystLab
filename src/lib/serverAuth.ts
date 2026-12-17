@@ -1,7 +1,7 @@
 // Server-side Firebase ID token verification (fail-closed).
 //
-// Identity-dependent routes accept either a Better Auth session cookie or a
-// Firebase ID token presented as `Authorization: Bearer <token>`. Verification
+// Identity-dependent routes accept a Firebase ID token presented as
+// `Authorization: Bearer <token>`. Verification
 // needs a service account supplied through FIREBASE_SERVICE_ACCOUNT_JSON or
 // FIREBASE_SERVICE_ACCOUNT_PATH — never through Git. When neither is present,
 // or firebase-admin rejects the credential or the token, verification returns
@@ -82,9 +82,9 @@ export async function verifyFirebaseIdToken(rawToken: unknown): Promise<Firebase
 }
 
 /**
- * Owner key for a Firebase identity. The prefix guarantees Firebase UIDs can
- * never collide with Better Auth user IDs in lab_projects.user_id, so each
- * identity space keeps its own project list.
+ * Owner key for a Firebase identity. The provider prefix keeps Firebase UIDs
+ * namespaced in lab_projects.user_id and avoids collisions with unprefixed
+ * owner identifiers.
  */
 export function firebaseOwnerId(uid: string): string {
   return `firebase:${uid}`;
