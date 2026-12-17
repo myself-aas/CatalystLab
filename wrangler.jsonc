@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "catalystlab",
   "compatibility_date": "2026-12-08",
+  "previews": {},
+  "preview_urls": true,
   "observability": {
     "enabled": true
   },
