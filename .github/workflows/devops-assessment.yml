@@ -120,7 +120,19 @@ jobs:
           outputs: type=oci,dest=/tmp/devops-assessment.oci.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Scan multi-platform OCI artifact for CRITICAL vulnerabilities
+      # Emit the complete finding table even when the enforcement step below fails.
+      # This is report-only: the strict gate remains enabled in the following step.
+      - name: Report multi-platform CRITICAL findings (non-gating)
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        with:
+          input: /tmp/devops-assessment.oci.tar
+          scan-type: image
+          severity: CRITICAL
+          format: table
+          exit-code: '0'
+          ignore-unfixed: true
+
+      - name: Enforce multi-platform CRITICAL vulnerability gate
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           input: /tmp/devops-assessment.oci.tar
