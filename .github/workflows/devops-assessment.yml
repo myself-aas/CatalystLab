@@ -124,6 +124,7 @@ jobs:
       # This is report-only: the strict gate remains enabled in the following step.
       - name: Report multi-platform CRITICAL findings (non-gating)
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        continue-on-error: true
         with:
           input: /tmp/devops-assessment.oci.tar
           scan-type: image
