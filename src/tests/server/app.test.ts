@@ -45,6 +45,18 @@ async function withoutStorageConfiguration<T>(operation: () => Promise<T>): Prom
   }
 }
 
+describe('security headers', () => {
+  it('allows required Firebase Auth endpoints in the Cloudflare static-site CSP', async () => {
+    const headers = await import('node:fs/promises').then(({ readFile }) => readFile('public/_headers', 'utf8'));
+    const policy = headers.match(/Content-Security-Policy:\s*([^\r\n]+)/)?.[1] ?? '';
+    expect(policy).toContain('https://identitytoolkit.googleapis.com');
+    expect(policy).toContain('https://securetoken.googleapis.com');
+    expect(policy).toContain('https://accounts.google.com');
+    expect(policy).toContain('https://*.firebaseapp.com');
+    expect(policy).not.toContain("'unsafe-inline'");
+  });
+});
+
 describe('GET /api/health', () => {
   it('returns minimal liveness for the coding platform', async () => {
     const response = await fetch(`${baseUrl}/api/health`);

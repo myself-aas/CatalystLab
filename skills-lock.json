@@ -1,0 +1,53 @@
+{
+  "skills": {
+    "auditing-terraform-infrastructure-for-security": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "56777a25f98ab6596e899299929e5b71c2eb8ee8ad56c43b5d308b866e8b981f",
+      "installMode": "copy",
+      "skillPath": "skills/auditing-terraform-infrastructure-for-security/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "conducting-api-security-testing": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "e1183a3dde5770a77f9b88115fc9cc2f59ce2bd81f8e5275140930926a5dafa2",
+      "installMode": "copy",
+      "skillPath": "skills/conducting-api-security-testing/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "implementing-infrastructure-as-code-security-scanning": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "4869f5826777b6d49ab36f8d8967e1b7243d6a6f3c9b50eedd5455f6b5f2d144",
+      "installMode": "copy",
+      "skillPath": "skills/implementing-infrastructure-as-code-security-scanning/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "integrating-sast-into-github-actions-pipeline": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "4dfdebb2ec55432ada1e6306c3c9abf4e74132966d769800c7b81c2c595e94c8",
+      "installMode": "copy",
+      "skillPath": "skills/integrating-sast-into-github-actions-pipeline/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "performing-security-headers-audit": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "e9e02489c2b410022f6feb1dbfebd18fef4aa8fe599c873a921de04b45005792",
+      "installMode": "copy",
+      "skillPath": "skills/performing-security-headers-audit/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "performing-serverless-function-security-review": {
+      "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
+      "computedHash": "89d77a98cba0149c099773e86307e2478802850ab6be61376032131fe8a2eea0",
+      "installMode": "copy",
+      "skillPath": "skills/performing-serverless-function-security-review/SKILL.md",
+      "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
