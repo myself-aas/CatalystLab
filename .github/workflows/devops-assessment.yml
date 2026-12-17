@@ -130,7 +130,7 @@ jobs:
         continue-on-error: true
         run: >-
           trivy image --input /tmp/devops-assessment.oci.tar
-          --severity CRITICAL --format json
+          --severity CRITICAL --format json --output -
           --exit-code 0 --ignore-unfixed
           > "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
 
