@@ -10,8 +10,8 @@ updates:
         patterns:
           - '*'
         update-types:
-          - 'version-update:semver-minor'
-          - 'version-update:semver-patch'
+          - 'minor'
+          - 'patch'
     ignore:
       # eslint-plugin-jsx-a11y@6.x and eslint-plugin-react@7.x declare peer eslint <= 9
       - dependency-name: 'eslint'
