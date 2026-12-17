@@ -129,9 +129,15 @@ jobs:
           input: /tmp/devops-assessment.oci.tar
           scan-type: image
           severity: CRITICAL
-          format: table
+          format: json
+          output: /tmp/trivy-multiarch-results.json
           exit-code: '0'
           ignore-unfixed: true
+
+      - name: Annotate multi-platform CRITICAL findings
+        if: always()
+        continue-on-error: true
+        run: node scripts/check-trivy-results.mjs /tmp/trivy-multiarch-results.json
 
       - name: Enforce multi-platform CRITICAL vulnerability gate
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
@@ -149,7 +155,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: catalystlab-devops-assessment-oci-${{ github.event.pull_request.head.sha || github.sha }}
-          path: /tmp/devops-assessment.oci.tar
+          path: |
+            /tmp/devops-assessment.oci.tar
+            /tmp/trivy-multiarch-results.json
           if-no-files-found: error
           retention-days: 7
 
