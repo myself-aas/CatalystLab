@@ -49,6 +49,14 @@ describe('assessment delivery workflow', () => {
       expect(critical.status).toBe(1);
       expect(critical.stdout).toContain('CVE-TEST');
       expect(critical.stdout).toContain('fixed in 1.0.1');
+
+      writeFileSync(reportPath, JSON.stringify({ Results: [{ Target: 'usr/src/app/config', Secrets: [{ Severity: 'CRITICAL', Category: 'GitHub', RuleID: 'github-pat', Match: 'ghp_example_secret_value', StartLine: 12 }] }] }));
+      const secret = spawnSync(process.execPath, [trivyGatePath, reportPath], { encoding: 'utf8' });
+      expect(secret.status).toBe(1);
+      expect(secret.stdout).toContain('github-pat');
+      expect(secret.stdout).toContain('line 12');
+      expect(secret.stdout).toContain('value redacted');
+      expect(secret.stdout).not.toContain('ghp_example_secret_value');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
