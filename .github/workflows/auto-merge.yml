@@ -1,0 +1,42 @@
+name: Auto-merge eligible PRs
+
+# Runs only from the default branch's trusted workflow definition. It rechecks
+# the current PR's full status rollup and artifact provenance before merging.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - DevOps assessment gates
+      - Workers AI Chat
+    types: [completed]
+  check_run:
+    types: [completed]
+  status:
+
+permissions:
+  actions: read
+  checks: read
+  contents: write
+  pull-requests: write
+  statuses: read
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || github.event.sha }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Merge only after checks and artifacts pass
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Verify gates and required artifacts, then merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.event.check_run.head_sha || github.event.sha }}
+        run: bash .github/scripts/auto-merge-eligible-pr.sh
