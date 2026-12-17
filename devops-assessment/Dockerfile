@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Node base patch is explicit; refresh on security updates and record the new digest.
-FROM node:24.12.0-bookworm-slim AS build
+FROM node:24.24.0-bookworm-slim AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -9,7 +9,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:24.12.0-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \
@@ -25,6 +25,11 @@ LABEL org.opencontainers.image.title="CatalystLab DevOps Assessment Service" \
 
 COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
+# Refresh Debian security revisions during the build; the base tag alone can lag the Debian security archive.
+# hadolint ignore=DL3005
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# npm is only needed to install dependencies; it is not part of the app runtime.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 COPY --from=build --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 3000

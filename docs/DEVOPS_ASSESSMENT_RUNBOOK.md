@@ -37,7 +37,7 @@ No measured container image size, live dashboard screenshot, target-health resul
 
 ## Prerequisites and local service
 
-- Node.js 24.12.0 is used by CI; Node.js 20 or newer is declared by the assessment package.
+- Node.js 24.24.0 is used by CI and the assessment image; Node.js 20 or newer is declared by the assessment package.
 - Docker Engine and Docker Compose v2 are needed for image/Compose procedures.
 - Optional local Kubernetes: kind, minikube or another cluster with `kubectl`; metrics-server is needed for HPA.
 - Terraform CLI version is constrained by `devops-assessment/terraform/versions.tf`; Terraform commands below are validation-only and make no AWS resources.

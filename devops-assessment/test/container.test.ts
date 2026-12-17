@@ -41,8 +41,10 @@ function waitForHealth(): { body: string; containerId: string } {
 
 describe('container contract', () => {
   it('defines a pinned two-stage non-root image with health and OCI metadata', () => {
-    expect(dockerfile).toMatch(/^FROM node:24\.12\.0-bookworm-slim AS build/m);
-    expect(dockerfile).toMatch(/^FROM node:24\.12\.0-bookworm-slim AS runtime/m);
+    expect(dockerfile).toMatch(/^FROM node:24\.24\.0-bookworm-slim AS build/m);
+    expect(dockerfile).toMatch(/^FROM node:24\.24\.0-bookworm-slim AS runtime/m);
+    expect(dockerfile).toContain('apt-get upgrade -y --no-install-recommends');
+    expect(dockerfile).toContain('rm -rf /usr/local/lib/node_modules/npm');
     expect(dockerfile).toContain('USER node');
     expect(dockerfile).toContain('HEALTHCHECK');
     expect(dockerfile).toContain('org.opencontainers.image.title');
