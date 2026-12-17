@@ -15,13 +15,19 @@ updates:
     ignore:
       # eslint-plugin-jsx-a11y@6.x and eslint-plugin-react@7.x declare peer eslint <= 9
       - dependency-name: 'eslint'
+        update-types:
+          - 'version-update:semver-major'
         versions:
           - '>= 10.0.0'
       - dependency-name: '@eslint/js'
+        update-types:
+          - 'version-update:semver-major'
         versions:
           - '>= 10.0.0'
       # typescript-eslint@8.x declares peer typescript < 6.1.0
       - dependency-name: 'typescript'
+        update-types:
+          - 'version-update:semver-major'
         versions:
           - '>= 6.1.0'
 
