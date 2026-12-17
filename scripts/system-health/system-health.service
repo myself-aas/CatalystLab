@@ -1,0 +1,16 @@
+[Unit]
+Description=Collect Linux host health metrics
+Documentation=file:///usr/local/share/doc/catalystlab/system_health.md
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=system-health
+WorkingDirectory=/var/lib/system-health
+ExecStart=/usr/local/sbin/system_health.sh --log /var/lib/system-health/health_log.txt
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
