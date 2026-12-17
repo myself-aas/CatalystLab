@@ -63,9 +63,9 @@ jobs:
             echo 'Health script will be linted when Task 6 adds it.'
           fi
 
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build test image with cache
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./devops-assessment
           file: ./devops-assessment/Dockerfile
@@ -74,7 +74,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Scan image for CRITICAL vulnerabilities
+      - id: trivy
+        name: Scan image for CRITICAL vulnerabilities
         uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           scan-type: image
@@ -86,7 +87,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Enforce and report CRITICAL image vulnerability policy
-        if: always()
+        if: always() && steps.trivy.outcome != 'skipped'
         run: node scripts/check-trivy-results.mjs trivy-results.json
 
       - name: Upload assessment coverage report
@@ -108,9 +109,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
-      - name: Build linux/amd64 and linux/arm64 artifact
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: multiarch_image
+        name: Build linux/amd64 and linux/arm64 OCI image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./devops-assessment
           file: ./devops-assessment/Dockerfile
@@ -127,6 +129,17 @@ jobs:
           exit-code: '1'
           ignore-unfixed: true
 
+      # Keep the exact scanned OCI image downloadable even when the fail-closed
+      # Trivy gate finds a critical vulnerability, so maintainers can inspect it.
+      - name: Upload scanned multi-platform OCI image
+        if: always() && steps.multiarch_image.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalystlab-devops-assessment-oci-${{ github.sha }}
+          path: /tmp/devops-assessment.oci.tar
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Opt-in GHCR publication
     if: github.event_name == 'workflow_dispatch' && inputs.publish_image == true && github.ref == 'refs/heads/main'
@@ -138,8 +151,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
-      - uses: docker/login-action@184bdaa0721073962dff0199f1fb9940f07167d1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -148,7 +161,7 @@ jobs:
         name: Read semantic version from the service manifest
         run: echo "version=$(node -p \"require('./devops-assessment/package.json').version\")" >> "$GITHUB_OUTPUT"
       - name: Publish immutable commit and semver tags
-        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./devops-assessment
           file: ./devops-assessment/Dockerfile
