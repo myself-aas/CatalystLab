@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Terminal,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -36,6 +37,7 @@ const icons = {
   shield_lock: ShieldCheck,
   visibility: Eye,
   tune: SlidersHorizontal,
+  close: X,
 } satisfies Record<string, LucideIcon>;
 
 export type LabIconName = keyof typeof icons;
