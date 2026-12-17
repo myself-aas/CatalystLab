@@ -8,18 +8,23 @@ const EXAMPLE_BRIEFS = [
   'A launch page for a new sustainable coffee brand',
 ];
 
-export function LabAuthPanel() {
-  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean }) {
+  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(initialMode);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [brief, setBrief] = useState('');
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(openOnMount);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
-  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+  const firebaseEnabled = Boolean(
+    import.meta.env.VITE_FIREBASE_API_KEY &&
+      import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
+      import.meta.env.VITE_FIREBASE_PROJECT_ID &&
+      import.meta.env.VITE_FIREBASE_APP_ID,
+  );
 
   useEffect(() => {
     if (!authOpen) return;
@@ -82,8 +87,12 @@ export function LabAuthPanel() {
   }
 
   async function submitWithGoogle() {
-    setGoogleBusy(true);
     setError('');
+    if (!firebaseEnabled) {
+      setError('Google sign-in is not configured on this deployment yet. Please contact the workspace administrator.');
+      return;
+    }
+    setGoogleBusy(true);
     let firebaseModule: typeof import('../lib/firebase');
     try {
       firebaseModule = await import('../lib/firebase');
@@ -112,9 +121,10 @@ export function LabAuthPanel() {
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
         </nav>
-        <button className="lab-landing-signin" type="button" onClick={() => { setMode('sign-in'); setError(''); setAuthOpen(true); }}>
-          Sign in <LabIcon name="arrow_forward" />
-        </button>
+        <div className="lab-auth-header-actions">
+          <button className="lab-landing-signin" type="button" onClick={() => { setMode('sign-in'); setError(''); setAuthOpen(true); }}>Sign in</button>
+          <Link className="lab-landing-signin lab-landing-signup" to="/signup">Create account <LabIcon name="arrow_forward" /></Link>
+        </div>
       </header>
 
       <section className="lab-landing-hero" aria-labelledby="landing-title">
@@ -246,6 +256,11 @@ export function LabAuthPanel() {
                 required
                 oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
               />
+              {!firebaseEnabled && (
+                <p className="lab-auth-error" role="status">
+                  Account sign-in is not enabled on this deployment yet. Please contact the workspace administrator.
+                </p>
+              )}
               {error && <p className="lab-auth-error" role="alert">{error}</p>}
               <md-filled-button type="submit" disabled={busy || googleBusy}>
                 {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
@@ -253,19 +268,22 @@ export function LabAuthPanel() {
               </md-filled-button>
             </form>
 
-            {firebaseEnabled && (
-              <div className="lab-auth-alt">
-                <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
-                <md-outlined-button
-                  type="button"
-                  className="lab-auth-google"
-                  disabled={busy || googleBusy}
-                  onclick={() => void submitWithGoogle()}
-                >
-                  {googleBusy ? 'Opening Google…' : 'Continue with Google'}
-                </md-outlined-button>
-              </div>
-            )}
+            <div className="lab-auth-alt">
+              <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
+              <button
+                type="button"
+                className="lab-auth-google"
+                disabled={busy || googleBusy}
+                onClick={() => void submitWithGoogle()}
+              >
+                {googleBusy ? 'Opening Google…' : 'Continue with Google'}
+              </button>
+              {!firebaseEnabled && (
+                <p className="lab-auth-provider-note" role="status">
+                  Google sign-in needs Firebase web configuration and an enabled Google provider.
+                </p>
+              )}
+            </div>
 
             <p className="lab-auth-switch">
               {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}

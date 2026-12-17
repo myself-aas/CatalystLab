@@ -36,10 +36,11 @@ describe('public workspace landing', () => {
     expect(screen.getByRole('heading', { name: /let’s make a first version/i })).toBeInTheDocument();
   });
 
-  it('opens sign-in without changing the intended authentication flow', () => {
+  it('opens sign-in and always shows the Google provider option', () => {
     renderLanding();
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
   });
 });

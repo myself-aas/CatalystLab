@@ -220,7 +220,10 @@
 .lab-auth-alt { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 1rem; }
 .lab-auth-divider { display: flex; align-items: center; gap: 0.7rem; color: var(--color-ink-mute); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.1em; }
 .lab-auth-divider span { flex: 1; height: 1px; background: var(--color-bench-line); }
-.lab-auth-google { width: 100%; --md-sys-color-primary: var(--color-amber); --md-sys-color-on-surface: var(--color-mist); --md-sys-color-outline: var(--color-bench-line); }
+.lab-auth-google { width: 100%; min-height: 2.75rem; padding: 0.65rem 1rem; border: 1px solid var(--color-bench-line); border-radius: 0.75rem; color: var(--color-mist); background: transparent; cursor: pointer; font: 600 0.75rem var(--font-sans); }
+.lab-auth-google:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); }
+.lab-auth-google:disabled { cursor: wait; opacity: 0.65; }
+.lab-auth-provider-note { margin: 0; color: #aeb9cf; font-size: 0.66rem; line-height: 1.45; text-align: center; }
 .lab-auth-switch button { padding: 0; border: 0; color: var(--color-amber); background: transparent; cursor: pointer; font: inherit; font-weight: 700; }
 .lab-auth-privacy { margin: 1.35rem 0 0; padding-top: 1rem; border-top: 1px solid var(--color-bench-line); color: #8490a9; font-size: 0.63rem; line-height: 1.5; text-align: center; }
 .lab-auth-legal, .lab-home-legal { display: flex; justify-content: center; gap: 0.55rem; margin: 0.8rem 0 0; color: var(--color-ink-mute); font-size: 0.64rem; }
@@ -378,6 +381,16 @@
   font: 650 0.73rem var(--font-sans);
 }
 .lab-landing-signin:hover { border-color: #aeb2a8; background: white; }
+.lab-auth-header-actions { display: flex; justify-self: end; align-items: center; gap: 0.55rem; }
+.lab-auth-header-actions .lab-landing-signin { justify-self: auto; text-decoration: none; }
+.lab-auth-header-actions .lab-landing-signup { border-color: var(--landing-ink); color: white; background: var(--landing-ink); }
+.lab-auth-header-actions .lab-landing-signup:hover { border-color: #3c473e; background: #3c473e; }
+@media (max-width: 700px) {
+  .lab-landing-header { grid-template-columns: 1fr auto; }
+  .lab-landing-nav { display: none; }
+  .lab-auth-header-actions { grid-column: 2; }
+  .lab-auth-header-actions .lab-landing-signin { min-height: 2.2rem; padding-inline: 0.75rem; }
+}
 .lab-landing-signin svg { font-size: 1rem; }
 .lab-landing-hero { width: min(100% - 2rem, 71rem); margin: 0 auto; padding: clamp(3.7rem, 8vw, 6.6rem) 0 4.1rem; text-align: center; }
 .lab-landing-copy { max-width: 49rem; margin: 0 auto; }
