@@ -6,8 +6,8 @@ import { LabIcon } from '../components/LabIcon';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labFetcher, labMutation } from './labApi';
-import { starterFilesFor } from './labFrameworks';
 import type { LabFiles } from './labTemplates';
+import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
 import type { LabProject, LabProjectSummary } from './labTypes';
 import './lab.css';
 
@@ -86,6 +86,14 @@ export function LabPage() {
       return '';
     }
   });
+  const [pendingTemplateId] = useState<LabStarterTemplateId>(() => {
+    try {
+      const stored = window.sessionStorage.getItem('clab.pendingTemplateId');
+      return isLabStarterTemplateId(stored) ? stored : 'designer-portfolio';
+    } catch {
+      return 'designer-portfolio';
+    }
+  });
   const pendingBriefAutoStarted = useRef(false);
   const revisionRef = useRef(0);
   const pendingSave = useRef<{ files: LabFiles; name: string } | null>(null);
@@ -142,14 +150,14 @@ export function LabPage() {
     setCreating(true);
     setPageError('');
     try {
-      const starterFiles = starterFilesFor('react-vite');
-      if (!starterFiles) throw new Error('The React starter is not available.');
+      const starterFiles = starterFilesForTemplate(pendingTemplateId);
       const normalizedBrief = brief.trim().slice(0, 1200);
+      const template = LAB_STARTER_TEMPLATES.find((item) => item.id === pendingTemplateId);
       const projectName = normalizedBrief
         ? normalizedBrief.split(/\s+/).slice(0, 5).join(' ').replace(/[.!?,;:]+$/, '').slice(0, 48)
-        : 'Untitled React app';
+        : template?.title ?? 'Untitled React app';
       const files = normalizedBrief
-        ? { ...starterFiles, '/README.md': `# Project brief\n\n${normalizedBrief}\n\nThis brief is a starting point, not generated code. Build it in the editor and preview.` }
+        ? { ...starterFiles, '/README.md': `# ${projectName}\n\n${normalizedBrief}\n\nThis ready-to-use starter is yours to edit and preview.` }
         : starterFiles;
       const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', {
         name: projectName || 'Untitled React app',
@@ -158,6 +166,7 @@ export function LabPage() {
       });
       try {
         window.sessionStorage.removeItem('clab.pendingBrief');
+        window.sessionStorage.removeItem('clab.pendingTemplateId');
       } catch {
         // The project is already saved; storage cleanup is best-effort.
       }
@@ -169,7 +178,7 @@ export function LabPage() {
     } finally {
       setCreating(false);
     }
-  }, [mutateList, navigate]);
+  }, [mutateList, navigate, pendingTemplateId]);
 
   useEffect(() => {
     if (!signedIn || projectId || !pendingBrief || creating || pendingBriefAutoStarted.current) return;

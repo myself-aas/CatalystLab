@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
+import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 
-const EXAMPLE_BRIEFS = [
-  'A personal portfolio for an independent designer',
-  'A calm analytics dashboard for a small team',
-  'A launch page for a new sustainable coffee brand',
-];
-
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean }) {
-  const [mode, setMode] = useState<'sign-in' | 'sign-up'>(initialMode);
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean }) {
+  const [mode] = useState<'sign-in' | 'sign-up'>(initialMode);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -19,6 +14,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
+  const navigate = useNavigate();
   const firebaseEnabled = Boolean(
     import.meta.env.VITE_FIREBASE_API_KEY &&
       import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
@@ -40,17 +36,17 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
     };
   }, [authOpen]);
 
-  function beginBuild() {
-    const trimmedBrief = brief.trim();
+  function beginBuild(briefOverride = brief.trim(), templateId: LabStarterTemplateId = 'designer-portfolio') {
+    const trimmedBrief = briefOverride.trim();
     try {
       if (trimmedBrief) sessionStorage.setItem('clab.pendingBrief', trimmedBrief);
       else sessionStorage.removeItem('clab.pendingBrief');
+      sessionStorage.setItem('clab.pendingTemplateId', templateId);
     } catch {
       // Authentication still works if browser storage is unavailable.
     }
-    setMode('sign-up');
     setError('');
-    setAuthOpen(true);
+    navigate('/signup');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -111,7 +107,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
   }
 
   return (
-    <div className="lab-landing">
+    <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
         <a className="lab-brand" href="/" aria-label="clab Build Space home">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
@@ -122,7 +118,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
           <a href="#starting-points">Starting points</a>
         </nav>
         <div className="lab-auth-header-actions">
-          <button className="lab-landing-signin" type="button" onClick={() => { setMode('sign-in'); setError(''); setAuthOpen(true); }}>Sign in</button>
+          <Link className="lab-landing-signin" to="/login">Sign in</Link>
           <Link className="lab-landing-signin lab-landing-signup" to="/signup">Create account <LabIcon name="arrow_forward" /></Link>
         </div>
       </header>
@@ -199,10 +195,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
           <h2 id="starting-title">Start with a direction.</h2>
         </div>
         <div className="lab-example-grid">
-          {EXAMPLE_BRIEFS.map((example, index) => (
-            <button className="lab-example-card" key={example} type="button" onClick={() => { setBrief(example); document.getElementById('project-brief')?.focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
+          {LAB_STARTER_TEMPLATES.map((template, index) => (
+            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
               <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true"><i /><i /><i /></span>
-              <span className="lab-example-copy"><span>STARTER IDEA 0{index + 1}</span><strong>{example}</strong><LabIcon name="arrow_forward" /></span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
@@ -287,12 +283,12 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false }: {
 
             <p className="lab-auth-switch">
               {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}
-              <button type="button" onClick={() => { setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in'); setError(''); }}>
+              <Link to={mode === 'sign-in' ? '/signup' : '/login'}>
                 {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
-              </button>
+              </Link>
             </p>
             <p className="lab-auth-privacy">Source storage is private to your account. Preview code is processed by CodeSandbox Sandpack; don&apos;t include secrets.</p>
-            <p className="lab-auth-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+            <p className="lab-auth-legal"><Link to="/">Back to workspace</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
           </section>
         </div>
       )}

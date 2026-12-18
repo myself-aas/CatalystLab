@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LabAuthPanel } from '@/pages/LabAuthPanel';
+import { AuthPage } from '@/pages/AuthPage';
 
 const renderLanding = () => render(<MemoryRouter><LabAuthPanel /></MemoryRouter>);
 
@@ -19,10 +20,12 @@ describe('public workspace landing', () => {
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
   });
 
-  it('lets an example seed the brief composer', () => {
+  it('starts sign-up with a selected ready-to-use template', () => {
     renderLanding();
-    fireEvent.click(screen.getByRole('button', { name: /a calm analytics dashboard for a small team/i }));
-    expect(screen.getByLabelText(/what are you building/i)).toHaveValue('A calm analytics dashboard for a small team');
+    fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard/i }));
+    expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A calm analytics dashboard for a small team');
+    expect(sessionStorage.getItem('clab.pendingTemplateId')).toBe('team-dashboard');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('retains the brief for project creation after account sign-up', () => {
@@ -32,13 +35,21 @@ describe('public workspace landing', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
     expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A neighborhood bakery with an online menu');
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /let’s make a first version/i })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('opens sign-in and always shows the Google provider option', () => {
-    renderLanding();
-    fireEvent.click(screen.getByRole('button', { name: /sign in/i }));
+  it('provides separate linkable login and account creation pages', () => {
+    const { unmount } = render(<MemoryRouter initialEntries={['/login']}><AuthPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === '/signup')).toBe(true);
+    unmount();
+    render(<MemoryRouter initialEntries={['/signup']}><AuthPage /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: /let’s make a first version/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === '/login')).toBe(true);
+  });
+
+  it('shows the Google provider option on the dedicated sign-in page', () => {
+    render(<MemoryRouter initialEntries={['/login']}><AuthPage /></MemoryRouter>);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
