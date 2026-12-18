@@ -9,6 +9,7 @@
 // service account instead (serverAuth.ts).
 
 import { getApps, initializeApp } from 'firebase/app';
+import { isFirebaseConfigured } from './firebaseConfig';
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
@@ -34,9 +35,7 @@ const firebaseConfig = {
 };
 
 /** True when the deployment supplied a usable Firebase web configuration. */
-export const isFirebaseAuthEnabled = Boolean(
-  firebaseConfig.apiKey && firebaseConfig.authDomain && firebaseConfig.projectId && firebaseConfig.appId,
-);
+export const isFirebaseAuthEnabled = isFirebaseConfigured();
 
 let firebaseAuth: Auth | null = null;
 

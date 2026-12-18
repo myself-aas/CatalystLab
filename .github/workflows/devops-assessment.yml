@@ -101,7 +101,7 @@ jobs:
 
   multiarch-build:
     name: Build multi-platform image (no publish)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -120,14 +120,45 @@ jobs:
           outputs: type=oci,dest=/tmp/devops-assessment.oci.tar
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Scan multi-platform OCI artifact for CRITICAL vulnerabilities
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+      # Buildx's OCI output is a tarred OCI-layout. Trivy --input expects the
+      # OCI layout directory itself, so unpack it before scanning.
+      - name: Unpack multi-platform OCI image layout
+        run: |
+          mkdir -p /tmp/devops-assessment-oci
+          tar -xf /tmp/devops-assessment.oci.tar -C /tmp/devops-assessment-oci
+          test -s /tmp/devops-assessment-oci/index.json
+      # Emit JSON into the checked-out workspace so the next step and the
+      # artifact uploader can reliably read it, including after a gate failure.
+      - name: Install Trivy for multi-platform report
+        uses: aquasecurity/setup-trivy@e6c2c5e321ed9123bda567646e2f96565e34abe1 # v0.2.4
         with:
-          input: /tmp/devops-assessment.oci.tar
-          scan-type: image
-          severity: CRITICAL
-          exit-code: '1'
-          ignore-unfixed: true
+          version: v0.69.3
+      - name: Report multi-platform CRITICAL findings (non-gating)
+        continue-on-error: true
+        run: |
+          set +e
+          trivy --version > /tmp/trivy-version.txt 2>&1
+          version_status=$?
+          trivy image --input /tmp/devops-assessment-oci \
+            --severity CRITICAL --format json \
+            --output "$GITHUB_WORKSPACE/trivy-multiarch-results.json" \
+            --exit-code 0 --ignore-unfixed 2> /tmp/trivy-report.stderr
+          scan_status=$?
+          if [ "$version_status" -ne 0 ] || [ "$scan_status" -ne 0 ] || [ ! -s "$GITHUB_WORKSPACE/trivy-multiarch-results.json" ]; then
+            version=$(tr '\n' ' ' < /tmp/trivy-version.txt | cut -c1-180)
+            detail=$(tail -c 1000 /tmp/trivy-report.stderr | tr '\n' ' ')
+            echo "::error title=Trivy report diagnostic::version_status=$version_status scan_status=$scan_status version=$version output_bytes=$(wc -c < "$GITHUB_WORKSPACE/trivy-multiarch-results.json" 2>/dev/null || echo 0) stderr=$detail"
+          fi
+
+      - name: Annotate multi-platform CRITICAL findings
+        if: always()
+        continue-on-error: true
+        run: node scripts/check-trivy-results.mjs "$GITHUB_WORKSPACE/trivy-multiarch-results.json"
+
+      - name: Enforce multi-platform CRITICAL vulnerability gate
+        run: >-
+          trivy image --input /tmp/devops-assessment-oci
+          --severity CRITICAL --exit-code 1 --ignore-unfixed
 
       # Keep the exact scanned OCI image downloadable even when the fail-closed
       # Trivy gate finds a critical vulnerability, so maintainers can inspect it.
@@ -135,8 +166,10 @@ jobs:
         if: always() && steps.multiarch_image.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: catalystlab-devops-assessment-oci-${{ github.sha }}
-          path: /tmp/devops-assessment.oci.tar
+          name: catalystlab-devops-assessment-oci-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            /tmp/devops-assessment.oci.tar
+            trivy-multiarch-results.json
           if-no-files-found: error
           retention-days: 7
 

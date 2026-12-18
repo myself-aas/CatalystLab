@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
+import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 
-const EXAMPLE_BRIEFS = [
-  'A personal portfolio for an independent designer',
-  'A calm analytics dashboard for a small team',
-  'A launch page for a new sustainable coffee brand',
-];
-
-export function LabAuthPanel() {
-  const [mode, setMode] = useState<'sign-in' | 'sign-up'>('sign-in');
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean }) {
+  const [mode] = useState<'sign-in' | 'sign-up'>(initialMode);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [brief, setBrief] = useState('');
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(openOnMount);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
-  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+  const navigate = useNavigate();
+  const firebaseEnabled = isFirebaseConfigured();
 
   useEffect(() => {
     if (!authOpen) return;
@@ -35,17 +32,17 @@ export function LabAuthPanel() {
     };
   }, [authOpen]);
 
-  function beginBuild() {
-    const trimmedBrief = brief.trim();
+  function beginBuild(briefOverride = brief.trim(), templateId: LabStarterTemplateId = 'designer-portfolio') {
+    const trimmedBrief = briefOverride.trim();
     try {
       if (trimmedBrief) sessionStorage.setItem('clab.pendingBrief', trimmedBrief);
       else sessionStorage.removeItem('clab.pendingBrief');
+      sessionStorage.setItem('clab.pendingTemplateId', templateId);
     } catch {
       // Authentication still works if browser storage is unavailable.
     }
-    setMode('sign-up');
     setError('');
-    setAuthOpen(true);
+    navigate('/signup');
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -53,9 +50,8 @@ export function LabAuthPanel() {
     setBusy(true);
     setError('');
 
-    // Literal env guard: builds without Firebase configuration must not
-    // reference the auth chunk at all.
-    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+    // Do not load the Firebase auth chunk unless all required config exists.
+    if (!isFirebaseConfigured()) {
       setError('Sign-in is not configured for this deployment.');
       setBusy(false);
       return;
@@ -82,8 +78,12 @@ export function LabAuthPanel() {
   }
 
   async function submitWithGoogle() {
-    setGoogleBusy(true);
     setError('');
+    if (!firebaseEnabled) {
+      setError('Google sign-in is not configured on this deployment yet. Please contact the workspace administrator.');
+      return;
+    }
+    setGoogleBusy(true);
     let firebaseModule: typeof import('../lib/firebase');
     try {
       firebaseModule = await import('../lib/firebase');
@@ -102,7 +102,7 @@ export function LabAuthPanel() {
   }
 
   return (
-    <div className="lab-landing">
+    <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
         <a className="lab-brand" href="/" aria-label="clab Build Space home">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
@@ -112,9 +112,10 @@ export function LabAuthPanel() {
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
         </nav>
-        <button className="lab-landing-signin" type="button" onClick={() => { setMode('sign-in'); setError(''); setAuthOpen(true); }}>
-          Sign in <LabIcon name="arrow_forward" />
-        </button>
+        <div className="lab-auth-header-actions">
+          <Link className="lab-landing-signin" to="/login">Sign in</Link>
+          <Link className="lab-landing-signin lab-landing-signup" to="/signup">Create account <LabIcon name="arrow_forward" /></Link>
+        </div>
       </header>
 
       <section className="lab-landing-hero" aria-labelledby="landing-title">
@@ -189,10 +190,17 @@ export function LabAuthPanel() {
           <h2 id="starting-title">Start with a direction.</h2>
         </div>
         <div className="lab-example-grid">
-          {EXAMPLE_BRIEFS.map((example, index) => (
-            <button className="lab-example-card" key={example} type="button" onClick={() => { setBrief(example); document.getElementById('project-brief')?.focus(); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
-              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true"><i /><i /><i /></span>
-              <span className="lab-example-copy"><span>STARTER IDEA 0{index + 1}</span><strong>{example}</strong><LabIcon name="arrow_forward" /></span>
+          {LAB_STARTER_TEMPLATES.map((template, index) => (
+            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)} aria-label={`Use ${template.title} starter`}>
+              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
+                <span className="starter-preview-window">
+                  <span className="starter-preview-top"><i /><i /><i /><b>{template.id === 'designer-portfolio' ? 'FIELDNOTES.STUDIO' : template.id === 'team-dashboard' ? 'MONDAY / OVERVIEW' : 'COMMON GROUND'}</b></span>
+                  {template.id === 'designer-portfolio' && <span className="starter-portfolio"><b>DESIGNER & ART DIRECTOR</b><strong>Ideas take<br />shape here.</strong><i><i /><i /><i /></i><small>SELECTED WORK — 2025</small></span>}
+                  {template.id === 'team-dashboard' && <span className="starter-dashboard"><b>Good morning, team <i>THIS WEEK⌄</i></b><i><i><b>ACTIVE USERS</b><strong>2,840</strong><em /></i><i><b>PROJECTS</b><strong>18</strong><em /></i><i><b>GROWTH</b><strong>+12.8%</strong><em /></i></i><small>WEEKLY ACTIVITY <i /><i /><i /><i /><i /><i /><i /></small></span>}
+                  {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
+                </span>
+              </span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-description">{template.description}</span><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
@@ -246,6 +254,11 @@ export function LabAuthPanel() {
                 required
                 oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
               />
+              {!firebaseEnabled && (
+                <p className="lab-auth-error" role="status">
+                  Account sign-in is not enabled on this deployment yet. Please contact the workspace administrator.
+                </p>
+              )}
               {error && <p className="lab-auth-error" role="alert">{error}</p>}
               <md-filled-button type="submit" disabled={busy || googleBusy}>
                 {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
@@ -253,28 +266,31 @@ export function LabAuthPanel() {
               </md-filled-button>
             </form>
 
-            {firebaseEnabled && (
-              <div className="lab-auth-alt">
-                <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
-                <md-outlined-button
-                  type="button"
-                  className="lab-auth-google"
-                  disabled={busy || googleBusy}
-                  onclick={() => void submitWithGoogle()}
-                >
-                  {googleBusy ? 'Opening Google…' : 'Continue with Google'}
-                </md-outlined-button>
-              </div>
-            )}
+            <div className="lab-auth-alt">
+              <span className="lab-auth-divider" aria-hidden="true"><span />or<span /></span>
+              <button
+                type="button"
+                className="lab-auth-google"
+                disabled={busy || googleBusy}
+                onClick={() => void submitWithGoogle()}
+              >
+                {googleBusy ? 'Opening Google…' : 'Continue with Google'}
+              </button>
+              {!firebaseEnabled && (
+                <p className="lab-auth-provider-note" role="status">
+                  Google sign-in needs Firebase web configuration and an enabled Google provider.
+                </p>
+              )}
+            </div>
 
             <p className="lab-auth-switch">
               {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}
-              <button type="button" onClick={() => { setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in'); setError(''); }}>
+              <Link to={mode === 'sign-in' ? '/signup' : '/login'}>
                 {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
-              </button>
+              </Link>
             </p>
             <p className="lab-auth-privacy">Source storage is private to your account. Preview code is processed by CodeSandbox Sandpack; don&apos;t include secrets.</p>
-            <p className="lab-auth-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+            <p className="lab-auth-legal"><Link to="/">Back to workspace</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
           </section>
         </div>
       )}
