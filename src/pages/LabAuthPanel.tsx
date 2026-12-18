@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 
 export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean }) {
@@ -15,12 +16,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
-  const firebaseEnabled = Boolean(
-    import.meta.env.VITE_FIREBASE_API_KEY &&
-      import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
-      import.meta.env.VITE_FIREBASE_PROJECT_ID &&
-      import.meta.env.VITE_FIREBASE_APP_ID,
-  );
+  const firebaseEnabled = isFirebaseConfigured();
 
   useEffect(() => {
     if (!authOpen) return;
@@ -54,9 +50,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     setBusy(true);
     setError('');
 
-    // Literal env guard: builds without Firebase configuration must not
-    // reference the auth chunk at all.
-    if (!import.meta.env.VITE_FIREBASE_API_KEY) {
+    // Do not load the Firebase auth chunk unless all required config exists.
+    if (!isFirebaseConfigured()) {
       setError('Sign-in is not configured for this deployment.');
       setBusy(false);
       return;

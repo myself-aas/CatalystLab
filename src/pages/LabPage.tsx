@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { LabIcon } from '../components/LabIcon';
+import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labFetcher, labMutation } from './labApi';
@@ -21,7 +22,7 @@ const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ def
 export function LabPage() {
   const navigate = useNavigate();
   const { projectId } = useParams();
-  const firebaseEnabled = Boolean(import.meta.env.VITE_FIREBASE_API_KEY);
+  const firebaseEnabled = isFirebaseConfigured();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
   useEffect(() => {
@@ -187,9 +188,8 @@ export function LabPage() {
   }, [creating, createProject, pendingBrief, projectId, signedIn]);
 
   function handleSignOut() {
-    // The literal env guard lets builds without Firebase configuration drop
-    // this import (and the Firebase chunk) entirely.
-    if (import.meta.env.VITE_FIREBASE_API_KEY && firebaseUser) {
+    // Keep Firebase unloaded when the deployment lacks required config.
+    if (firebaseEnabled && firebaseUser) {
       void import('../lib/firebase')
         .then(({ signOutFirebase }) => signOutFirebase())
         .catch(() => undefined);
