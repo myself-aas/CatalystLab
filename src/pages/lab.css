@@ -654,3 +654,46 @@
 @media (prefers-reduced-motion: reduce) {
   .lab-preview-toolbar *, .lab-preview-toolbar *::before, .lab-preview-toolbar *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* Starter gallery and portable project controls. */
+.lab-template-gallery { margin: 1.6rem 0 1.25rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 1rem; background: var(--color-card); }
+.lab-template-gallery-heading { margin-bottom: 0.8rem; }
+.lab-template-gallery-heading h2, .lab-reference-section h2 { margin: 0; color: var(--color-ink); font-size: 1.05rem; }
+.lab-template-gallery-heading p, .lab-reference-section p { margin: 0.3rem 0 0; color: var(--color-ink-mute); font-size: 0.72rem; }
+.lab-template-gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.lab-template-card { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; padding: 0.85rem; border: 1px solid var(--color-line); border-radius: 0.75rem; background: var(--color-bench); }
+.lab-template-card-kicker { color: var(--color-ink-mute); font: 0.55rem var(--font-mono); letter-spacing: 0.08em; }
+.lab-template-card h3 { margin: 0.5rem 0 0.25rem; color: var(--color-ink); font-size: 0.82rem; }
+.lab-template-card p { flex: 1; margin: 0 0 0.7rem; color: var(--color-ink-mute); font-size: 0.68rem; line-height: 1.5; }
+.lab-template-card button, .lab-reference-controls button, .lab-project-card-actions button, .lab-archive-import-button { display: inline-flex; min-height: 2.65rem; align-items: center; justify-content: center; gap: 0.4rem; padding: 0.45rem 0.7rem; border: 1px solid var(--color-line-strong); border-radius: 0.6rem; color: var(--color-ink); background: var(--color-card); cursor: pointer; font: 700 0.68rem var(--font-sans); }
+.lab-template-card button:hover, .lab-reference-controls button:hover, .lab-project-card-actions button:hover, .lab-archive-import-button:hover { border-color: var(--color-signal); }
+.lab-project-actions { display: flex; align-items: center; gap: 0.55rem; }
+.lab-archive-import-button { position: relative; overflow: hidden; }
+.lab-archive-import-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.lab-archive-import-button.is-disabled { opacity: 0.5; pointer-events: none; }
+.lab-project-card-shell { min-width: 0; overflow: hidden; border: 1px solid var(--color-line); border-radius: 0.9rem; background: var(--color-card); }
+.lab-project-card-shell .lab-project-card { width: 100%; border: 0; border-radius: 0; }
+.lab-project-card-actions { display: flex; gap: 0.45rem; padding: 0.55rem 0.7rem; border-top: 1px solid var(--color-line); }
+.lab-project-card-actions button { flex: 1; min-width: 0; min-height: 2.75rem; padding-inline: 0.4rem; font-size: 0.63rem; }
+.lab-project-card-actions svg { width: 0.9rem; height: 0.9rem; }
+.lab-reference-section { display: grid; grid-template-columns: minmax(12rem, 0.8fr) minmax(0, 1.2fr); gap: 1rem; margin: 1rem 0 1.5rem; padding: 1rem; border: 1px solid var(--color-line); border-radius: 0.9rem; background: var(--color-bench); }
+.lab-reference-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem; }
+.lab-reference-controls > input { min-width: 0; min-height: 2.65rem; padding: 0.45rem 0.65rem; border: 1px solid var(--color-line-strong); border-radius: 0.55rem; color: var(--color-ink); background: var(--color-card); font: 0.72rem var(--font-sans); }
+.lab-reference-controls label { display: flex; grid-column: 1 / -1; align-items: center; gap: 0.45rem; color: var(--color-ink-mute); font-size: 0.68rem; }
+.lab-reference-controls label input { width: 1rem; height: 1rem; accent-color: var(--color-signal); }
+.lab-reference-confirmation { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--color-ink-mute); font-size: 0.68rem; }
+.lab-reference-confirmation a { color: var(--color-signal); }
+.lab-template-card button:focus-visible, .lab-reference-controls button:focus-visible, .lab-reference-controls input:focus-visible, .lab-project-card-actions button:focus-visible, .lab-archive-import-button:focus-within { outline: 2px solid var(--color-signal); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .lab-template-gallery-grid { grid-template-columns: 1fr; }
+  .lab-reference-section { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .lab-project-actions { align-items: flex-end; flex-direction: column; }
+  .lab-project-actions > * { width: 100%; }
+  .lab-project-card-actions { flex-wrap: wrap; }
+  .lab-project-card-actions button { min-height: 2.8rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-template-card button, .lab-reference-controls button, .lab-project-card-actions button, .lab-archive-import-button { transition: none; }
+}

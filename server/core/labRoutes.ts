@@ -6,39 +6,13 @@ import { logger } from './logger';
 import { getDb } from '../db';
 import { labProjectRevisions, labProjects, type LabProjectRevisionSource } from '../db/schema';
 import { firebaseOwnerId, verifyFirebaseIdToken } from '../../src/lib/serverAuth';
+import { validateProjectFiles } from '../../src/lib/projectFileValidation';
 
+export { validateProjectFiles };
 const MAX_PROJECTS_PER_USER = 25;
-const MAX_FILES = 40;
-const MAX_FILE_BYTES = 40_000;
-const MAX_PROJECT_BYTES = 200_000;
-const blockedPathParts = new Set(['.git', 'node_modules', 'dist', '.next', 'coverage']);
 
-export function validateProjectFiles(value: unknown): value is Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const entries = Object.entries(value);
-  if (entries.length === 0 || entries.length > MAX_FILES) return false;
-
-  let totalBytes = 0;
-  for (const [filePath, contents] of entries) {
-    if (
-      !filePath.startsWith('/') ||
-      filePath.length > 180 ||
-      filePath.includes('\\') ||
-      filePath.split('/').some((part) => part === '..' || blockedPathParts.has(part)) ||
-      /(^|\/)\.env(?:\.|$)|\.(?:pem|key|p12|pfx)$/i.test(filePath) ||
-      typeof contents !== 'string'
-    ) {
-      return false;
-    }
-
-    const size = Buffer.byteLength(contents, 'utf8');
-    if (size > MAX_FILE_BYTES) return false;
-    totalBytes += size;
-    if (totalBytes > MAX_PROJECT_BYTES) return false;
-  }
-
-  return true;
-}
+const revisionSourceSchema = z.enum(['manual', 'ai', 'restore', 'import']);
+const restoreSchema = z.object({ expectedRevision: z.number().int().positive() }).strict();
 
 const filesSchema = z.custom<Record<string, string>>(validateProjectFiles, {
   message: 'Project files include an invalid path or exceed the supported size.',
@@ -49,11 +23,9 @@ const createSchema = z
     name: z.string().trim().min(1).max(80),
     framework: z.literal('react-vite'),
     files: filesSchema,
+    source: revisionSourceSchema.optional(),
   })
   .strict();
-
-const revisionSourceSchema = z.enum(['manual', 'ai', 'restore', 'import']);
-const restoreSchema = z.object({ expectedRevision: z.number().int().positive() }).strict();
 
 const saveSchema = z
   .object({
@@ -196,7 +168,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
           revision: project.revision,
           name: project.name,
           files: project.files,
-          source: 'manual',
+          source: parsed.data.source ?? 'manual',
         });
         return project;
       });

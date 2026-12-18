@@ -9,6 +9,8 @@ import {
   Monitor,
   MousePointer2,
   History,
+  Download,
+  CopyPlus,
   Network,
   PackageOpen,
   Palette,
@@ -40,6 +42,8 @@ const icons = {
   tune: SlidersHorizontal,
   close: X,
   history: History,
+  download: Download,
+  copy: CopyPlus,
 } satisfies Record<string, LucideIcon>;
 
 export type LabIconName = keyof typeof icons;

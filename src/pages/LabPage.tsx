@@ -10,6 +10,8 @@ import { LabCapabilityOverview } from './LabCapabilityOverview';
 import { labFetcher, labMutation } from './labApi';
 import type { LabFiles } from './labTemplates';
 import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
+import { exportProjectArchive, importProjectArchive, validateArchiveReferenceUrl } from './projectArchive';
+import { remixProject } from './labGallery';
 import type { LabProject, LabProjectSummary } from './labTypes';
 import './lab.css';
 
@@ -88,7 +90,10 @@ export function LabPage() {
       return '';
     }
   });
-  const [pendingTemplateId] = useState<LabStarterTemplateId>(() => {
+  const [referenceDraft, setReferenceDraft] = useState('');
+  const [referenceUrl, setReferenceUrl] = useState('');
+  const [ownsReference, setOwnsReference] = useState(false);
+  const [pendingTemplateId, setPendingTemplateId] = useState<LabStarterTemplateId>(() => {
     try {
       const stored = window.sessionStorage.getItem('clab.pendingTemplateId');
       return isLabStarterTemplateId(stored) ? stored : 'designer-portfolio';
@@ -155,13 +160,13 @@ export function LabPage() {
     if (saveTimer.current) clearTimeout(saveTimer.current);
   }, []);
 
-  const createProject = useCallback(async (brief = '') => {
+  const createProject = useCallback(async (brief = '', templateId = pendingTemplateId) => {
     setCreating(true);
     setPageError('');
     try {
-      const starterFiles = starterFilesForTemplate(pendingTemplateId);
+      const starterFiles = starterFilesForTemplate(templateId);
       const normalizedBrief = brief.trim().slice(0, 1200);
-      const template = LAB_STARTER_TEMPLATES.find((item) => item.id === pendingTemplateId);
+      const template = LAB_STARTER_TEMPLATES.find((item) => item.id === templateId);
       const projectName = normalizedBrief
         ? normalizedBrief.split(/\s+/).slice(0, 5).join(' ').replace(/[.!?,;:]+$/, '').slice(0, 48)
         : template?.title ?? 'Untitled React app';
@@ -194,6 +199,66 @@ export function LabPage() {
     pendingBriefAutoStarted.current = true;
     void createProject(pendingBrief);
   }, [creating, createProject, pendingBrief, projectId, signedIn]);
+
+  async function importArchive(file: File | undefined) {
+    if (!file) return;
+    setCreating(true);
+    setPageError('');
+    try {
+      const projectData = await importProjectArchive(file);
+      const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', { ...projectData, source: 'import' });
+      await mutateList();
+      navigate(`/lab/${response.project.id}`);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Archive could not be imported.');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function remixExistingProject(projectId: string) {
+    setCreating(true);
+    setPageError('');
+    try {
+      const remix = await remixProject(projectId);
+      await mutateList();
+      navigate(`/lab/${remix.id}`);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Project could not be remixed.');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function exportExistingProject(projectId: string) {
+    setPageError('');
+    try {
+      const response = await labFetcher<ProjectResponse>(`/api/lab/projects/${encodeURIComponent(projectId)}`);
+      const archive = await exportProjectArchive(response.project);
+      const objectUrl = URL.createObjectURL(archive);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${response.project.name.replace(/[^a-z0-9-_]+/gi, '-').slice(0, 48) || 'catalystlab-project'}.zip`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Project export failed.');
+    }
+  }
+
+  function addReferenceLink() {
+    setPageError('');
+    if (!ownsReference) {
+      setPageError('Confirm that you own or have permission to use this reference.');
+      return;
+    }
+    try {
+      setReferenceUrl(validateArchiveReferenceUrl(referenceDraft));
+      setReferenceDraft('');
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Reference link is not allowed.');
+    }
+  }
 
   function handleSignOut() {
     // Keep Firebase unloaded when the deployment lacks required config.
@@ -258,11 +323,40 @@ export function LabPage() {
 
         <LabCapabilityOverview />
 
+        <section className="lab-template-gallery" aria-label="Starter gallery">
+          <div className="lab-template-gallery-heading"><div><h2 className="h-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
+          <div className="lab-template-gallery-grid">
+            {LAB_STARTER_TEMPLATES.map((template) => (
+              <article key={template.id} className="lab-template-card">
+                <span className="lab-template-card-kicker">REACT + VITE STARTER</span>
+                <h3>{template.title}</h3><p>{template.description}</p>
+                <button type="button" disabled={creating} onClick={() => { setPendingTemplateId(template.id); void createProject('', template.id); }}>Use this starter</button>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="lab-reference-section" aria-label="Website reference link">
+          <div><h2>Use a website as a reference</h2><p>For designs you own or have permission to use. CatalystLab will not fetch or scrape it.</p></div>
+          <div className="lab-reference-controls">
+            <input type="url" aria-label="Reference website URL" placeholder="https://example.com" value={referenceDraft} onChange={(event) => setReferenceDraft(event.target.value)} />
+            <label><input type="checkbox" checked={ownsReference} onChange={(event) => setOwnsReference(event.target.checked)} /> I own or have permission to use this reference</label>
+            <button type="button" disabled={!referenceDraft.trim()} onClick={addReferenceLink}>Add reference</button>
+          </div>
+          {referenceUrl && <p className="lab-reference-confirmation">Reference ready for manual review: <a href={referenceUrl} target="_blank" rel="noreferrer noopener">{referenceUrl}</a> · read-only, not fetched</p>}
+        </section>
+
         <div className="lab-projects-heading">
           <div><h2 className="h-2">Your projects</h2><span>{projects.length} saved</span></div>
-          <md-filled-button disabled={creating} onclick={() => void createProject()}>
-            <LabIcon name="add" slot="icon" />{creating ? 'Creating…' : 'New React project'}
-          </md-filled-button>
+          <div className="lab-project-actions">
+            <label className={`lab-archive-import-button ${creating ? 'is-disabled' : ''}`}>
+              Import ZIP
+              <input type="file" accept=".zip,application/zip" disabled={creating} onChange={(event) => { void importArchive(event.target.files?.[0]); event.currentTarget.value = ''; }} />
+            </label>
+            <md-filled-button disabled={creating} onclick={() => void createProject()}>
+              <LabIcon name="add" slot="icon" />{creating ? 'Creating…' : 'New React project'}
+            </md-filled-button>
+          </div>
         </div>
 
         {pageError && <p className="lab-home-error" role="alert">{pageError}</p>}
@@ -273,10 +367,16 @@ export function LabPage() {
         ) : projects.length ? (
           <div className="lab-project-grid">
             {projects.map((item) => (
-              <button key={item.id} className="lab-project-card" type="button" onClick={() => navigate(`/lab/${item.id}`)}>
-                <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / VITE</span></span>
-                <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
-              </button>
+              <article key={item.id} className="lab-project-card-shell">
+                <button className="lab-project-card" type="button" onClick={() => navigate(`/lab/${item.id}`)}>
+                  <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / VITE</span></span>
+                  <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
+                </button>
+                <div className="lab-project-card-actions">
+                  <button type="button" disabled={creating} onClick={() => void remixExistingProject(item.id)}><LabIcon name="copy" /> Remix</button>
+                  <button type="button" disabled={creating} onClick={() => void exportExistingProject(item.id)}><LabIcon name="download" /> Export ZIP</button>
+                </div>
+              </article>
             ))}
           </div>
         ) : (

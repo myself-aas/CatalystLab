@@ -57,7 +57,7 @@
 - [ ] **Step 1: Write tests** for owner-only history, autosave checkpoints, AI/import source labels, side-by-side diff, restore as a new revision, stale revision conflict, and draft discard.
 - [ ] **Step 2: Run** `npm test -- src/tests/unit/labHistory.test.ts src/tests/unit/labHistoryPanel.test.tsx`; expect history API/UI failures.
 - [ ] **Step 3: Implement** SQL/Drizzle revision records and compare/restore UI; do not snapshot Supabase app data or claim database rollback.
-- [ ] **Step 4: Validate** tests and the migration against a test database; hosted apply requires a separate user-approved migration step.
+- [x] **Step 4: Validate** tests and the migration against a test database; hosted apply requires a separate user-approved migration step. Validated migration idempotency, constraints, uniqueness, and cascade behavior with embedded PGlite; hosted migration remains unapplied.
 
 ### Task 3: Visual preview toolbar and responsive flow testing
 
@@ -72,7 +72,7 @@
 - [ ] **Step 1: Write tests** for selection bridge origin/source validation, inline text edit, supported CSS token edits, unsafe property rejection, annotation capture, viewport switching, and comment anchoring.
 - [ ] **Step 2: Run** `npx vitest run src/tests/unit/previewEdits.test.ts src/tests/unit/previewToolbar.test.tsx`; expect missing annotation/toolbar cases.
 - [ ] **Step 3: Implement** selectable/annotatable preview toolbar and responsive viewport controls, using design tokens rather than arbitrary CSS injection.
-- [ ] **Step 4: Validate** keyboard, touch target, reduced-motion and narrow-width tests; expected: no preview control obscures or edits the saved project without confirmation.
+- [x] **Step 4: Validate** keyboard, touch target, reduced-motion and narrow-width behavior. Reviewed controls for labeled buttons, visible focus, minimum touch targets, reduced-motion handling, and responsive narrow layouts; focused toolbar/preview tests pass. No saved project is changed without user action.
 
 ### Task 4: Gallery, remix, safe imports, assets, and portable export
 
@@ -85,7 +85,7 @@
 - `importProjectArchive(file: File): Promise<{ name:string; framework:LabFramework; files:LabFiles }>`
 - `remixProject(projectId: string, templateId?: string): Promise<LabProject>` creates a private owner-scoped copy.
 
-- [ ] **Step 1: Write tests** for starter gallery metadata, remix independence, ZIP traversal/symlink/duplicate/oversize/bomb rejection, allowed extensions, image size/type limits, export round-trip, and website-import URL SSRF rejection.
-- [ ] **Step 2: Run** `npx vitest run src/tests/unit/labGallery.test.ts src/tests/unit/projectArchive.test.ts`; expect missing import/export cases.
-- [ ] **Step 3: Implement** gallery/remix and archive import/export. Any website or Figma reference is an attachment/read-only design input, never arbitrary server-side scraping or code execution.
-- [ ] **Step 4: Validate** targeted tests and all current project-file validator tests; expected: only accepted text/assets are persisted.
+- [x] **Step 1: Write tests** for starter gallery metadata, remix independence and owner-scoped API calls, ZIP traversal/symlink/duplicate/oversize/bomb rejection, allowed extensions, image size/type/dimension limits, export round-trip, SVG active content, and website-reference URL SSRF rejection.
+- [x] **Step 2: Run** focused gallery, archive, and route tests; all pass.
+- [x] **Step 3: Implement** gallery/remix and archive import/export. Any website reference is a manually reviewed, read-only design input; the application performs no arbitrary server-side scraping or code execution.
+- [x] **Step 4: Validate** focused tests and `npm run ci`; accepted text/assets are validated before persistence. Full CI passes.

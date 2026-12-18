@@ -288,6 +288,19 @@ describe('owner-scoped project API', () => {
     expect(staleRestore.status).toBe(409);
   });
 
+  it('labels imported projects as import checkpoints', async () => {
+    const response = await fetch(`${baseUrl}/api/lab/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Imported copy', framework: 'react-vite', files: { '/App.js': 'imported' }, source: 'import' }),
+    });
+    expect(response.status).toBe(201);
+    const project = (await response.json()).project as ProjectRow;
+    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions`);
+    const history = await historyResponse.json();
+    expect(history.revisions[0].source).toBe('import');
+  });
+
   it('does not expose another owner’s project', async () => {
     storedProjects.set('private-project', {
       id: 'private-project',
