@@ -196,9 +196,16 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
         <div className="lab-example-grid">
           {LAB_STARTER_TEMPLATES.map((template, index) => (
-            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
-              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true"><i /><i /><i /></span>
-              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
+            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)} aria-label={`Use ${template.title} starter`}>
+              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
+                <span className="starter-preview-window">
+                  <span className="starter-preview-top"><i /><i /><i /><b>{template.id === 'designer-portfolio' ? 'FIELDNOTES.STUDIO' : template.id === 'team-dashboard' ? 'MONDAY / OVERVIEW' : 'COMMON GROUND'}</b></span>
+                  {template.id === 'designer-portfolio' && <span className="starter-portfolio"><b>DESIGNER & ART DIRECTOR</b><strong>Ideas take<br />shape here.</strong><i><i /><i /><i /></i><small>SELECTED WORK — 2025</small></span>}
+                  {template.id === 'team-dashboard' && <span className="starter-dashboard"><b>Good morning, team <i>THIS WEEK⌄</i></b><i><i><b>ACTIVE USERS</b><strong>2,840</strong><em /></i><i><b>PROJECTS</b><strong>18</strong><em /></i><i><b>GROWTH</b><strong>+12.8%</strong><em /></i></i><small>WEEKLY ACTIVITY <i /><i /><i /><i /><i /><i /><i /></small></span>}
+                  {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
+                </span>
+              </span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-description">{template.description}</span><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
