@@ -19,12 +19,15 @@ import { join } from 'node:path';
 // #090D16), the brand node gradient stop (#0066FF), one graphite label style
 // (#374151), and 8-digit alpha-suffixed grid-line hexes that cannot use var()
 // with an alpha multiplier (they also fall outside this check's \b-anchored
-// pattern). src/lib/emailService.ts is exempt: email clients
-// do not support CSS custom properties, so its inline CSS must stay literal.
+// pattern). src/lib/emailService.ts is exempt: email clients do not support
+// CSS custom properties, so its inline CSS must stay literal. The standalone
+// CSS strings in src/pages/labStarterTemplates.ts are also exempt: they are
+// generated project source, not CatalystLab UI styles, and must remain
+// self-contained when copied into a user's project.
 const BASELINE = 0; // fully tokenized 2026-10-22 (cream-promotion + residue pass)
 
 const HEX = /(?<!&)#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b(?!:)/g;
-const EXEMPT = /src[\\/]lib[\\/]emailService\.ts$/;
+const EXEMPT = /src[\\/](?:lib[\\/]emailService\.ts|pages[\\/]labStarterTemplates\.ts)$/;
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir)) {
