@@ -26,6 +26,8 @@
   --color-fail: #B42318;
   --color-on-amber: #1A1300;
   --color-signal-soft: #EAF0FE;
+  --color-capability-violet: #6941C6;
+  --color-capability-teal: #0E9384;
   --radius-card: 1rem;
   --radius-chip: 999px;
 }

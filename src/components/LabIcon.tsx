@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Monitor,
   MousePointer2,
+  History,
   Network,
   PackageOpen,
   Palette,
@@ -38,6 +39,7 @@ const icons = {
   visibility: Eye,
   tune: SlidersHorizontal,
   close: X,
+  history: History,
 } satisfies Record<string, LucideIcon>;
 
 export type LabIconName = keyof typeof icons;

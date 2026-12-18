@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLabRouter, validateProjectFiles, type LabRouterDependencies } from '../../../server/core/labRoutes';
 import { getDb } from '../../../server/db';
+import { labProjectRevisions } from '../../../server/db/schema';
 import type { LabFiles } from '../../pages/labTemplates';
 
 interface ProjectRow {
@@ -18,14 +19,36 @@ interface ProjectRow {
   updatedAt: Date;
 }
 
+interface RevisionRow {
+  id: string;
+  projectId: string;
+  ownerId: string;
+  revision: number;
+  name: string;
+  files: LabFiles;
+  source: 'manual' | 'ai' | 'restore' | 'import';
+  createdAt: Date;
+}
+
 const storedProjects = new Map<string, ProjectRow>();
+const storedRevisions = new Map<string, RevisionRow>();
 let activeUserId = 'owner-one';
 
 function fakeDatabase() {
-  return {
+  let dbReference: ReturnType<typeof getDb>;
+  const database = {
     select: (selection?: Record<string, unknown>) => ({
-      from: () => ({
+      from: (table: unknown) => ({
         where: () => {
+          if (table === labProjectRevisions) {
+            const revisions = [...storedRevisions.values()].filter((revision) => revision.ownerId === activeUserId);
+            return {
+              orderBy: () => ({
+                limit: async (limit: number) => revisions.sort((left, right) => right.revision - left.revision).slice(0, limit),
+              }),
+              limit: async (limit: number) => revisions.slice(0, limit),
+            };
+          }
           if (selection && Object.hasOwn(selection, 'total')) {
             const total = [...storedProjects.values()].filter((project) => project.userId === activeUserId).length;
             return Promise.resolve([{ total }]);
@@ -41,15 +64,22 @@ function fakeDatabase() {
         },
       }),
     }),
-    insert: () => ({
-      values: (project: Omit<ProjectRow, 'revision' | 'createdAt' | 'updatedAt'>) => ({
-        returning: async () => {
-          const now = new Date();
-          const row: ProjectRow = { ...project, revision: 1, createdAt: now, updatedAt: now };
-          storedProjects.set(row.id, row);
-          return [row];
-        },
-      }),
+    insert: (table: unknown) => ({
+      values: (row: Record<string, unknown>) => {
+        if (table === labProjectRevisions) {
+          const revision = { ...row, createdAt: new Date() } as unknown as RevisionRow;
+          storedRevisions.set(revision.id, revision);
+          return Promise.resolve();
+        }
+        return {
+          returning: async () => {
+            const now = new Date();
+            const project = { ...row, revision: 1, createdAt: now, updatedAt: now } as unknown as ProjectRow;
+            storedProjects.set(project.id, project);
+            return [project];
+          },
+        };
+      },
     }),
     query: {
       labProjects: {
@@ -75,13 +105,16 @@ function fakeDatabase() {
           const row = [...storedProjects.values()].find((project) => project.userId === activeUserId);
           if (!row) return [];
           storedProjects.delete(row.id);
+          for (const [id, revision] of storedRevisions) if (revision.projectId === row.id) storedRevisions.delete(id);
           return [{ id: row.id }];
         },
       }),
     }),
+    transaction: async <T>(operation: (tx: ReturnType<typeof getDb>) => Promise<T>): Promise<T> => operation(dbReference),
   };
+  dbReference = database as unknown as ReturnType<typeof getDb>;
+  return database;
 }
-
 const fakeDb = fakeDatabase() as unknown as ReturnType<typeof getDb>;
 
 let server: Server;
@@ -110,6 +143,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   storedProjects.clear();
+  storedRevisions.clear();
   activeUserId = 'owner-one';
 });
 
@@ -211,6 +245,47 @@ describe('owner-scoped project API', () => {
       body: JSON.stringify({ name: 'Over quota', framework: 'react-vite', files: { '/App.js': 'x' } }),
     });
     expect(response.status).toBe(429);
+  });
+
+  it('stores owner-scoped checkpoints on autosave and restores code as a new revision', async () => {
+    const createResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'History project', framework: 'react-vite', files: { '/App.js': 'original' } }),
+    });
+    const created = (await createResponse.json()).project as ProjectRow;
+
+    const saveResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'History project', files: { '/App.js': 'edited' }, revision: 1, source: 'ai' }),
+    });
+    expect(saveResponse.status).toBe(200);
+
+    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions`);
+    expect(historyResponse.status).toBe(200);
+    const history = await historyResponse.json();
+    expect(history.revisions.map((revision: { revision: number; source: string; userId?: string }) => ({ revision: revision.revision, source: revision.source, userId: revision.userId }))).toEqual([
+      { revision: 2, source: 'ai', userId: undefined },
+      { revision: 1, source: 'manual', userId: undefined },
+    ]);
+
+    const restoreResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[1].id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 2 }),
+    });
+    expect(restoreResponse.status).toBe(200);
+    const restored = (await restoreResponse.json()).project as ProjectRow;
+    expect(restored.revision).toBe(3);
+    expect(restored.files['/App.js']).toBe('original');
+
+    const staleRestore = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[0].id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 2 }),
+    });
+    expect(staleRestore.status).toBe(409);
   });
 
   it('does not expose another owner’s project', async () => {

@@ -614,3 +614,43 @@
 @media (prefers-reduced-motion: reduce) {
   .lab-landing *, .lab-landing *::before, .lab-landing *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Responsive preview controls use fixed, labelled devices and keep annotations
+   outside the untrusted Sandpack iframe. */
+.lab-view-size-label { color: var(--lab-muted); font: 0.65rem var(--font-mono); }
+.lab-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--lab-border); background: var(--color-bench); }
+.lab-preview-presets { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.lab-preview-presets button, .lab-preview-comment-form button, .lab-preview-edit-review button { min-height: 2.5rem; padding: 0.35rem 0.65rem; border: 1px solid var(--lab-border); border-radius: 0.55rem; color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; font: 0.67rem var(--font-sans); }
+.lab-preview-presets button { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.lab-preview-presets button span { color: var(--lab-muted); font: 0.55rem var(--font-mono); }
+.lab-preview-presets button[aria-pressed="true"] { border-color: var(--color-amber); color: var(--color-amber); }
+.lab-preview-comment-form { display: flex; flex: 1 1 18rem; align-items: center; gap: 0.35rem; }
+.lab-preview-comment-form label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.lab-preview-comment-form input { flex: 1; min-width: 8rem; min-height: 2.5rem; padding: 0.4rem 0.6rem; border: 1px solid var(--lab-border); border-radius: 0.55rem; color: var(--color-mist); background: var(--color-bench-deep); font: 0.68rem var(--font-sans); }
+.lab-preview-comment-form button:disabled { opacity: 0.5; cursor: not-allowed; }
+.lab-preview-edit-review { display: flex; flex: 1 0 100%; align-items: center; justify-content: flex-end; gap: 0.45rem; }
+.lab-preview-edit-review p { flex: 1; margin: 0; color: var(--lab-muted); font-size: 0.65rem; }
+.lab-preview-edit-review button:last-child { border-color: var(--color-amber); color: var(--color-on-amber); background: var(--color-amber); font-weight: 700; }
+.lab-preview-annotations { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+.lab-preview-annotations li { display: flex; align-items: center; gap: 0.4rem; max-width: 100%; padding: 0.3rem 0.5rem; border-radius: 0.4rem; background: var(--color-bench-raise); font-size: 0.62rem; }
+.lab-preview-annotations li strong { color: var(--color-amber); }
+.lab-preview-annotations li span { overflow-wrap: anywhere; }
+.lab-preview-error { margin: 0; padding: 0.35rem 0.7rem; color: var(--color-warn); font-size: 0.65rem; }
+.lab-preview-panel[data-viewport] .lab-preview-stage { align-items: flex-start; }
+.lab-preview-panel[data-viewport] .lab-preview-stage iframe { flex: 0 0 auto; width: min(100%, var(--lab-viewport-width)); height: var(--lab-viewport-height); min-height: 0; }
+.lab-preview-panel[data-viewport="phone"] { --lab-viewport-width: 390px; --lab-viewport-height: 844px; }
+.lab-preview-panel[data-viewport="tablet"] { --lab-viewport-width: 768px; --lab-viewport-height: 1024px; }
+.lab-preview-panel[data-viewport="desktop"] { --lab-viewport-width: 1440px; --lab-viewport-height: 900px; }
+.lab-preview-toolbar button:focus-visible, .lab-preview-comment-form input:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+@media (max-width: 560px) {
+  .lab-preview-toolbar { align-items: stretch; }
+  .lab-preview-presets { width: 100%; }
+  .lab-preview-presets button { flex: 1; min-width: 0; align-items: center; }
+  .lab-preview-comment-form { flex-wrap: wrap; }
+  .lab-preview-comment-form input { flex-basis: 100%; }
+  .lab-preview-edit-review { flex-wrap: wrap; }
+  .lab-preview-edit-review p { flex-basis: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lab-preview-toolbar *, .lab-preview-toolbar *::before, .lab-preview-toolbar *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}

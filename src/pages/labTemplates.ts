@@ -58,7 +58,7 @@ export default function App() {
       <section className="hero" data-lab-node="hero">
         <div className="hero-copy">
           <p className="eyebrow">Independent digital studio</p>
-          <h1>Build a little<br />more boldly.</h1>
+          <h1 data-lab-text="hero-title">Build a little<br />more boldly.</h1>
           <p className="hero-description">A thoughtful online home for ideas that deserve to be seen.</p>
           <a className="preview-cta" data-lab-node="call-to-action" href="#work">Explore the work <span aria-hidden="true">↗</span></a>
         </div>
@@ -68,7 +68,7 @@ export default function App() {
         <div className="section-heading"><p className="eyebrow">Selected work</p><h2>Ideas, made tangible.</h2></div>
         <article className="feature-card" data-lab-node="feature-card">
           <div className="feature-image"><span className="feature-shape"></span><span className="feature-stamp">01 — 03</span></div>
-          <div className="feature-copy"><span className="eyebrow">Brand / Digital</span><h3>Small details.<br />Big point of view.</h3><p>A flexible component-led canvas, ready for your first edit.</p></div>
+          <div className="feature-copy"><span className="eyebrow">Brand / Digital</span><h3 data-lab-text="feature-title">Small details.<br />Big point of view.</h3><p>A flexible component-led canvas, ready for your first edit.</p></div>
         </article>
       </section>
       <footer className="preview-footer" id="contact"><span>Made for what&apos;s next.</span><span>© NORTHSTAR STUDIO</span></footer>

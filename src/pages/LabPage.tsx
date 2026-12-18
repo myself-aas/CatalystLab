@@ -6,6 +6,7 @@ import { LabIcon } from '../components/LabIcon';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
+import { LabCapabilityOverview } from './LabCapabilityOverview';
 import { labFetcher, labMutation } from './labApi';
 import type { LabFiles } from './labTemplates';
 import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
@@ -106,7 +107,14 @@ export function LabPage() {
     if (project) revisionRef.current = project.revision;
   }, [project?.id, project?.revision]);
 
-  const persistChanges = useCallback((files: LabFiles, name: string) => {
+  const persistChanges = useCallback((files: LabFiles, name: string, restoredRevision?: number) => {
+    if (restoredRevision !== undefined) {
+      revisionRef.current = restoredRevision;
+      setSaveStatus('saved');
+      setSaveError('');
+      void mutateList();
+      return;
+    }
     if (!projectId) return;
     pendingSave.current = { files, name };
     setSaveStatus('saving');
@@ -247,6 +255,8 @@ export function LabPage() {
           </div>
           <div className="lab-home-visual" aria-hidden="true"><span className="lab-visual-orbit lab-visual-orbit--one" /><span className="lab-visual-orbit lab-visual-orbit--two" /><span className="lab-visual-dot" /><span className="lab-visual-caption">IDEAS → INTERFACES</span></div>
         </div>
+
+        <LabCapabilityOverview />
 
         <div className="lab-projects-heading">
           <div><h2 className="h-2">Your projects</h2><span>{projects.length} saved</span></div>
