@@ -31,6 +31,10 @@ describe('project archive safety and portability', () => {
     const imported = await importProjectArchive(file);
     expect(imported).toEqual({ name: project.name, framework: 'react-vite', files: project.files });
   });
+  it('rejects a project file that collides with the reserved archive manifest', async () => {
+    await expect(exportProjectArchive({ ...project, files: { ...project.files, '/catalystlab.json': '{"user":"content"}' } }))
+      .rejects.toThrow(/reserved archive manifest/i);
+  });
   it('rejects traversal, symlink, duplicate, and oversized archive entries', () => {
     expect(() => validateArchiveEntries([
       { name: '../escape.js', size: 1, originalSize: 1, attrs: 0 },

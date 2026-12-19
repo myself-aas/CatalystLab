@@ -128,6 +128,9 @@ export async function exportProjectArchive(project: LabProject): Promise<Blob> {
   entries[RESERVED_MANIFEST] = strToU8(JSON.stringify({ name: project.name, framework: project.framework, version: 1 }));
   for (const [rawPath, contents] of Object.entries(project.files)) {
     const path = normalizeArchivePath(rawPath.replace(/^\//, ''));
+    if (path.toLocaleLowerCase('en-US') === RESERVED_MANIFEST.toLocaleLowerCase('en-US')) {
+      throw new Error('Project file conflicts with the reserved archive manifest. Rename it before exporting.');
+    }
     const imageBytes = decodeDataImage(contents);
     if (imageBytes) entries[path] = imageBytes;
     else {
