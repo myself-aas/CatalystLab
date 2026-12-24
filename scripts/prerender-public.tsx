@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import dotenv from 'dotenv';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { PublicFooter, PublicHeader } from '../src/components/PublicChrome';
@@ -11,6 +12,10 @@ import { NotFoundPage } from '../src/pages/NotFoundPage';
 import { PrivacyPage } from '../src/pages/PrivacyPage';
 import { TermsPage } from '../src/pages/TermsPage';
 import { AboutContent, ArticleContent, BlogIndex, ContactContent } from '../src/pages/PublicContent';
+
+for (const file of ['.env.production.local', '.env.production', '.env.local', '.env']) {
+  dotenv.config({ path: path.resolve(file), quiet: true });
+}
 
 const dist = path.resolve('dist/client');
 const template = await readFile(path.join(dist, 'index.html'), 'utf8');
@@ -60,5 +65,7 @@ await writeRoute(NOT_FOUND_ROUTE, shell('/404', contentFor('/404')));
 await writeFile(path.join(dist, 'sitemap.xml'), sitemapXml());
 await writeFile(path.join(dist, 'robots.txt'), robotsTxt());
 const adsTxt = adsTxtFor(process.env.ADSENSE_PUBLISHER_ID);
-if (adsTxt) await writeFile(path.join(dist, 'ads.txt'), adsTxt);
+const adsPath = path.join(dist, 'ads.txt');
+if (adsTxt) await writeFile(adsPath, adsTxt);
+else await rm(adsPath, { force: true });
 console.log(`[public-pages] Prerendered ${PUBLIC_ROUTES.length} public routes, ${PRIVATE_ROUTES.length} private shells, a 404 and sitemap.xml.`);

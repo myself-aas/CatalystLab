@@ -29,6 +29,7 @@ describe('public route and crawler policy', () => {
     expect(navigationTarget('/404')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
     expect(navigationTarget('/assets/app.js')).toEqual({ kind: 'asset' });
     expect(navigationTarget('/sitemap.xml')).toEqual({ kind: 'asset' });
+    expect(navigationTarget('/ads.txt')).toEqual({ kind: 'asset' });
   });
 
   it('redirects duplicate HTML and trailing-slash paths once', () => {
@@ -65,6 +66,13 @@ describe('public route and crawler policy', () => {
     const headers = await readFile('public/_headers', 'utf8');
     expect(headers).not.toContain('X-Robots-Tag: noindex');
     expect(robotsTxt()).toBe(robots);
+  });
+
+  it('wires the optional public publisher ID through supported build paths', async () => {
+    for (const file of ['.env.example', '.env.staging.example', '.env.production.example', 'Dockerfile', 'docker-compose.yml', '.github/workflows/deploy.yml']) {
+      expect(await readFile(file, 'utf8')).toContain('ADSENSE_PUBLISHER_ID');
+    }
+    expect(await readFile('scripts/verify-deployment.mjs', 'utf8')).toContain('ads.txt authorizes the configured Google seller');
   });
 
   it('does not invent an ads.txt seller and validates a supplied publisher ID', () => {
