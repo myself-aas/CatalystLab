@@ -146,6 +146,20 @@ export function createApp(): Promise<express.Express> {
   });
   app.use('/api', (_req, res) => res.status(404).json({ ok: false, error: 'Not found.' }));
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (error && typeof error === 'object' && 'type' in error) {
+      if (error.type === 'entity.parse.failed') {
+        res.status(400).json({ ok: false, error: 'The request body must be valid JSON.' });
+        return;
+      }
+      if (error.type === 'entity.too.large') {
+        res.status(413).json({ ok: false, error: 'The request body is too large.' });
+        return;
+      }
+      if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') {
+        res.status(415).json({ ok: false, error: 'The request body encoding is not supported.' });
+        return;
+      }
+    }
     logger.error({ error }, '[api] unhandled request error');
     if (!res.headersSent) res.status(500).json({ ok: false, error: 'Request could not be completed.' });
   });

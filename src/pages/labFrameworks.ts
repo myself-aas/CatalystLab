@@ -4,7 +4,7 @@ import type { FrameworkAdapter, LabFramework } from './labTypes';
 export const FRAMEWORK_ADAPTERS: Record<LabFramework, FrameworkAdapter> = {
   'react-vite': {
     framework: 'react-vite',
-    label: 'React + Vite',
+    label: 'React (Sandpack)',
     status: 'ready',
     previewTemplate: 'react',
     createStarterFiles: () => ({ ...REACT_STARTER_FILES }),

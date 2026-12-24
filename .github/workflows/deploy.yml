@@ -45,9 +45,16 @@ jobs:
         env:
           CI: 'true'
           NODE_ENV: production
-          APP_ORIGIN: https://www.catalystlab.tech
-          # Vite embeds this public value in the client bundle; it is not a runtime binding.
-          VITE_APP_ORIGIN: https://www.catalystlab.tech
+          APP_ORIGIN: ${{ vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
+          # Vite embeds public values in the client bundle; these are not runtime bindings.
+          VITE_APP_ORIGIN: ${{ vars.VITE_APP_ORIGIN || vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ vars.VITE_FIREBASE_MEASUREMENT_ID }}
           FIREBASE_SERVICE_ACCOUNT_PATH: ./.github/fixtures/ci-service-account.json
         run: |
           npm run check:env

@@ -101,6 +101,9 @@
 .lab-framework-row .lab-coming-soon { color: #8290aa; font-size: 0.63rem; }
 .lab-inspector-frameworks > p:last-child { margin: 0.55rem 0 0; color: #7f8ba4; font-size: 0.64rem; line-height: 1.45; }
 .lab-save-error { position: fixed; right: 1rem; bottom: 1rem; max-width: 26rem; padding: 0.8rem 1rem; border: 1px solid rgba(227, 110, 104, 0.45); border-radius: 0.75rem; color: #ffd5d2; background: #3c2026; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24); font-size: 0.75rem; }
+.lab-save-note { display: block; margin-top: 0.35rem; opacity: 0.85; }
+.lab-save-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.55rem; }
+.lab-save-actions button { padding: 0; border: 0; color: inherit; background: transparent; cursor: pointer; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2rem; }
 
 .lab-legal-header { position: sticky; top: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; min-height: 4.25rem; padding: 0 1.5rem; border-bottom: 1px solid var(--color-line); background: var(--color-paper); }
 .lab-legal-header .lab-brand { color: var(--color-ink); }
@@ -131,7 +134,14 @@
 .lab-projects-heading h2 { margin: 0; }
 .lab-projects-heading > div > span { color: var(--color-ink-mute); font: 0.65rem var(--font-mono); }
 .lab-project-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.lab-project-card { padding: 0; border: 1px solid var(--color-line); border-radius: 0.9rem; overflow: hidden; background: var(--color-card); cursor: pointer; text-align: left; transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+.lab-project-card-wrap { position: relative; min-width: 0; }
+.lab-project-card { width: 100%; padding: 0; border: 1px solid var(--color-line); border-radius: 0.9rem; overflow: hidden; background: var(--color-card); cursor: pointer; text-align: left; transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+.lab-project-delete { position: absolute; top: 0.55rem; right: 0.55rem; display: grid; place-items: center; width: 2rem; height: 2rem; border: 1px solid var(--color-line); border-radius: 0.5rem; color: var(--color-ink); background: var(--color-paper); cursor: pointer; }
+.lab-project-delete:hover, .lab-project-delete:focus-visible { color: var(--color-fail); border-color: var(--color-fail); }
+.lab-project-delete-confirm { position: absolute; z-index: 2; inset: auto 0.55rem 0.55rem; padding: 0.65rem; border: 1px solid var(--color-line); border-radius: 0.6rem; color: var(--color-ink); background: var(--color-paper); box-shadow: 0 6px 18px rgba(16, 24, 40, 0.16); font-size: 0.75rem; }
+.lab-project-delete-confirm > div { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem; }
+.lab-project-delete-confirm button { padding: 0.3rem 0.5rem; border: 1px solid var(--color-line); border-radius: 0.35rem; color: var(--color-ink); background: transparent; cursor: pointer; font: inherit; }
+.lab-project-delete-confirm button:last-child { color: var(--color-fail); border-color: var(--color-fail); }
 .lab-project-card:hover { transform: translateY(-3px); border-color: var(--color-line-strong); box-shadow: 0 14px 32px rgba(16, 24, 40, 0.1); }
 .lab-project-card-art { position: relative; display: grid; place-items: center; min-height: 10rem; background: var(--color-bench); }
 .lab-card-art-window { position: relative; display: flex; gap: 0.25rem; width: 68%; height: 6.5rem; padding: 0.7rem; border: 1px solid rgba(226, 232, 255, 0.16); border-radius: 0.55rem; background: #111a2e; box-shadow: 0 14px 35px rgba(0, 0, 0, 0.3); }

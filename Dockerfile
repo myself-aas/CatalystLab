@@ -11,11 +11,25 @@ RUN npm ci
 COPY . .
 ARG APP_ORIGIN=https://www.catalystlab.tech
 ARG VITE_APP_ORIGIN=https://www.catalystlab.tech
+ARG VITE_FIREBASE_API_KEY
+ARG VITE_FIREBASE_AUTH_DOMAIN
+ARG VITE_FIREBASE_PROJECT_ID
+ARG VITE_FIREBASE_STORAGE_BUCKET
+ARG VITE_FIREBASE_MESSAGING_SENDER_ID
+ARG VITE_FIREBASE_APP_ID
+ARG VITE_FIREBASE_MEASUREMENT_ID
 ENV NODE_ENV=production \
     APP_ORIGIN=${APP_ORIGIN} \
-    VITE_APP_ORIGIN=${VITE_APP_ORIGIN}
+    VITE_APP_ORIGIN=${VITE_APP_ORIGIN} \
+    VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY} \
+    VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN} \
+    VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID} \
+    VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET} \
+    VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID} \
+    VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID} \
+    VITE_FIREBASE_MEASUREMENT_ID=${VITE_FIREBASE_MEASUREMENT_ID}
 
-RUN npm run build && npm run check:bundle
+RUN npm run check:env && npm run build && npm run check:bundle
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
@@ -30,6 +44,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/scripts ./scripts
+COPY --from=build --chown=node:node /app/server/db/001_lab_platform.sql ./server/db/001_lab_platform.sql
 
 USER node
 EXPOSE 3000

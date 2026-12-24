@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LabAuthPanel } from '@/pages/LabAuthPanel';
 import { AuthPage } from '@/pages/AuthPage';
+import { PrivacyPage } from '@/pages/PrivacyPage';
 
 const renderLanding = () => render(<MemoryRouter><LabAuthPanel /></MemoryRouter>);
 
@@ -46,6 +47,12 @@ describe('public workspace landing', () => {
     render(<MemoryRouter initialEntries={['/signup']}><AuthPage /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: /let’s make a first version/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === '/login')).toBe(true);
+  });
+
+  it('documents Firebase bearer auth and local draft recovery accurately', () => {
+    render(<MemoryRouter><PrivacyPage /></MemoryRouter>);
+    expect(screen.getByText(/does not use a CatalystLab session cookie/i)).toBeInTheDocument();
+    expect(screen.getByText(/local browser storage may retain unsaved project names/i)).toBeInTheDocument();
   });
 
   it('shows the Google provider option on the dedicated sign-in page', () => {

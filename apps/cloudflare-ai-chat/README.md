@@ -2,7 +2,7 @@
 
 An optional, isolated React Router 8 chat app for Cloudflare Workers AI. It does not change the main CatalystLab React/Vite runtime. The Worker serves the Vite-built single-page app and streams model output from the `AI` binding.
 
-The model picker offers GLM 4.7 Flash (`@cf/zai-org/glm-4.7-flash`) by default and Llama 4 Scout (`@cf/meta/llama-4-scout-17b-16e-instruct`). The API validates the selected model, request size, message count, and per-message length before calling Workers AI.
+The model picker offers GLM 4.7 Flash (`@cf/zai-org/glm-4.7-flash`) by default and Llama 4 Scout (`@cf/meta/llama-4-scout-17b-16e-instruct`). The API validates the selected model, request size, message count, and per-message length before calling Workers AI. The UI keeps the full visible transcript but sends only the newest valid context within the Worker limits.
 
 ## Local development
 

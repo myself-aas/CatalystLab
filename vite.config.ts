@@ -35,6 +35,7 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
+    outDir: 'dist/client',
     rollupOptions: {
       output: {
         manualChunks(id) {

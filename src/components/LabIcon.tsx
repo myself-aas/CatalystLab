@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Terminal,
+  Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ const icons = {
   shield_lock: ShieldCheck,
   visibility: Eye,
   tune: SlidersHorizontal,
+  delete: Trash2,
   close: X,
 } satisfies Record<string, LucideIcon>;
 
