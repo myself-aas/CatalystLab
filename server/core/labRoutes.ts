@@ -4,41 +4,15 @@ import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
-import { labProjects } from '../db/schema';
+import { labProjectRevisions, labProjects, type LabProjectRevisionSource } from '../db/schema';
 import { firebaseOwnerId, verifyFirebaseIdToken } from '../../src/lib/serverAuth';
+import { validateProjectFiles } from '../../src/lib/projectFileValidation';
 
+export { validateProjectFiles };
 const MAX_PROJECTS_PER_USER = 25;
-const MAX_FILES = 40;
-const MAX_FILE_BYTES = 40_000;
-const MAX_PROJECT_BYTES = 200_000;
-const blockedPathParts = new Set(['.git', 'node_modules', 'dist', '.next', 'coverage']);
 
-export function validateProjectFiles(value: unknown): value is Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const entries = Object.entries(value);
-  if (entries.length === 0 || entries.length > MAX_FILES) return false;
-
-  let totalBytes = 0;
-  for (const [filePath, contents] of entries) {
-    if (
-      !filePath.startsWith('/') ||
-      filePath.length > 180 ||
-      filePath.includes('\\') ||
-      filePath.split('/').some((part) => part === '..' || blockedPathParts.has(part)) ||
-      /(^|\/)\.env(?:\.|$)|\.(?:pem|key|p12|pfx)$/i.test(filePath) ||
-      typeof contents !== 'string'
-    ) {
-      return false;
-    }
-
-    const size = Buffer.byteLength(contents, 'utf8');
-    if (size > MAX_FILE_BYTES) return false;
-    totalBytes += size;
-    if (totalBytes > MAX_PROJECT_BYTES) return false;
-  }
-
-  return true;
-}
+const revisionSourceSchema = z.enum(['manual', 'ai', 'restore', 'import']);
+const restoreSchema = z.object({ expectedRevision: z.number().int().positive() }).strict();
 
 const filesSchema = z.custom<Record<string, string>>(validateProjectFiles, {
   message: 'Project files include an invalid path or exceed the supported size.',
@@ -49,6 +23,7 @@ const createSchema = z
     name: z.string().trim().min(1).max(80),
     framework: z.literal('react-vite'),
     files: filesSchema,
+    source: revisionSourceSchema.optional(),
   })
   .strict();
 
@@ -57,6 +32,7 @@ const saveSchema = z
     name: z.string().trim().min(1).max(80),
     files: filesSchema,
     revision: z.number().int().positive(),
+    source: revisionSourceSchema.optional(),
   })
   .strict();
 
@@ -182,6 +158,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
           .from(labProjects)
           .where(eq(labProjects.userId, userId));
         if (ownerProjects.total >= MAX_PROJECTS_PER_USER) return null;
+
         const [created] = await tx
           .insert(labProjects)
           .values({
@@ -192,6 +169,15 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
             files: parsed.data.files,
           })
           .returning();
+        await tx.insert(labProjectRevisions).values({
+          id: randomUUID(),
+          projectId: created.id,
+          ownerId: userId,
+          revision: created.revision,
+          name: created.name,
+          files: created.files,
+          source: parsed.data.source ?? 'manual',
+        });
         return created;
       });
       if (!project) {
@@ -236,22 +222,36 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
 
     try {
       const db = database();
-      const [updated] = await db
-        .update(labProjects)
-        .set({
-          name: parsed.data.name,
-          files: parsed.data.files,
-          revision: parsed.data.revision + 1,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(labProjects.id, req.params.id),
-            eq(labProjects.userId, userId),
-            eq(labProjects.revision, parsed.data.revision),
-          ),
-        )
-        .returning();
+      const source: LabProjectRevisionSource = parsed.data.source ?? 'manual';
+      const updated = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(labProjects)
+          .set({
+            name: parsed.data.name,
+            files: parsed.data.files,
+            revision: parsed.data.revision + 1,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(labProjects.id, req.params.id),
+              eq(labProjects.userId, userId),
+              eq(labProjects.revision, parsed.data.revision),
+            ),
+          )
+          .returning();
+        if (!row) return null;
+        await tx.insert(labProjectRevisions).values({
+          id: randomUUID(),
+          projectId: row.id,
+          ownerId: userId,
+          revision: row.revision,
+          name: row.name,
+          files: row.files,
+          source,
+        });
+        return row;
+      });
 
       if (!updated) {
         res.status(409).json({ ok: false, error: 'This project changed elsewhere. Reload the latest revision before saving.' });
@@ -261,6 +261,99 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     } catch (error) {
       logger.error({ error }, '[lab] project save failed');
       res.status(500).json({ ok: false, error: 'Project could not be saved.' });
+    }
+  });
+
+  router.get('/projects/:id/revisions', async (req, res) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+
+    try {
+      const project = await database().query.labProjects.findFirst({
+        where: and(eq(labProjects.id, req.params.id), eq(labProjects.userId, userId)),
+      });
+      if (!project) {
+        res.status(404).json({ ok: false, error: 'Project not found.' });
+        return;
+      }
+      const revisions = await database()
+        .select()
+        .from(labProjectRevisions)
+        .where(and(eq(labProjectRevisions.projectId, project.id), eq(labProjectRevisions.ownerId, userId)))
+        .orderBy(desc(labProjectRevisions.revision))
+        .limit(100);
+      res.json({
+        ok: true,
+        revisions: revisions.map(({ ownerId: _ownerId, ...revision }) => revision),
+      });
+    } catch (error) {
+      logger.error({ error }, '[lab] project history failed');
+      res.status(500).json({ ok: false, error: 'Project history could not be loaded.' });
+    }
+  });
+
+  router.post('/projects/:id/revisions/:revisionId/restore', async (req, res) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const parsed = restoreSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ ok: false, error: 'Restore details are invalid.' });
+      return;
+    }
+
+    try {
+      const db = database();
+      const outcome = await db.transaction(async (tx) => {
+        const [checkpoint] = await tx
+          .select()
+          .from(labProjectRevisions)
+          .where(and(
+            eq(labProjectRevisions.id, req.params.revisionId),
+            eq(labProjectRevisions.projectId, req.params.id),
+            eq(labProjectRevisions.ownerId, userId),
+          ))
+          .limit(1);
+        if (!checkpoint) return { kind: 'missing' as const };
+
+        const [project] = await tx
+          .update(labProjects)
+          .set({
+            name: checkpoint.name,
+            files: checkpoint.files,
+            revision: parsed.data.expectedRevision + 1,
+            updatedAt: new Date(),
+          })
+          .where(and(
+            eq(labProjects.id, req.params.id),
+            eq(labProjects.userId, userId),
+            eq(labProjects.revision, parsed.data.expectedRevision),
+          ))
+          .returning();
+        if (!project) return { kind: 'conflict' as const };
+
+        await tx.insert(labProjectRevisions).values({
+          id: randomUUID(),
+          projectId: project.id,
+          ownerId: userId,
+          revision: project.revision,
+          name: project.name,
+          files: project.files,
+          source: 'restore',
+        });
+        return { kind: 'restored' as const, project };
+      });
+      if (outcome.kind === 'missing') {
+        res.status(404).json({ ok: false, error: 'Project revision not found.' });
+        return;
+      }
+      if (outcome.kind === 'conflict') {
+        res.status(409).json({ ok: false, error: 'This project changed elsewhere. Reload the latest revision before restoring.' });
+        return;
+      }
+      res.json({ ok: true, project: projectPayload(outcome.project) });
+    } catch (error) {
+      logger.error({ error }, '[lab] project revision restore failed');
+      res.status(500).json({ ok: false, error: 'Project revision could not be restored.' });
     }
   });
 

@@ -151,8 +151,21 @@ export function useProjectAutosave(owner: string, project: LabProject, onSaved: 
     return operation;
   }, [clearTimer, key, updateStatus, url]);
 
-  const enqueue = useCallback((files: LabFiles, name: string) => {
+  const enqueue = useCallback((files: LabFiles, name: string, restoredRevision?: number) => {
     const snapshot = { files, name };
+    if (restoredRevision !== undefined) {
+      clearTimer();
+      revision.current = restoredRevision;
+      baseline.current = snapshot;
+      pending.current = null;
+      conflictRef.current = false;
+      failed.current = false;
+      if (active.current) setConflict(false);
+      writeDraft(key, null);
+      updateStatus('saved');
+      savedCallback.current();
+      return;
+    }
     if (sameProjectSnapshot(snapshot, baseline.current) && !pending.current && !inFlight.current) return;
     pending.current = snapshot;
     if (!conflictRef.current) {
@@ -163,6 +176,8 @@ export function useProjectAutosave(owner: string, project: LabProject, onSaved: 
     clearTimer();
     if (!conflictRef.current) timer.current = setTimeout(() => void flush(), SAVE_DELAY);
   }, [clearTimer, flush, key, updateStatus]);
+
+  const getRevision = useCallback(() => revision.current, []);
 
   const retry = useCallback(() => {
     if (conflictRef.current) return Promise.resolve(false);
@@ -228,5 +243,5 @@ export function useProjectAutosave(owner: string, project: LabProject, onSaved: 
     };
   }, [clearTimer, flush, initialDraft]);
 
-  return { status, error, conflict, initialSnapshot: initialDraft, enqueue, flush, retry, overwrite, discard };
+  return { status, error, conflict, initialSnapshot: initialDraft, enqueue, flush, getRevision, retry, overwrite, discard };
 }

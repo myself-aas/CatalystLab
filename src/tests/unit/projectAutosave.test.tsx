@@ -72,6 +72,20 @@ describe('project autosave', () => {
     expect(mutation).toHaveBeenCalledWith('/api/lab/projects/project', 'PUT', { files: { '/App.js': 'latest' }, name: 'Latest', revision: 1 });
   });
 
+  it('adopts a restored server revision and clears pending drafts without another save', async () => {
+    const onSaved = vi.fn();
+    const { result } = renderHook(() => useProjectAutosave('owner', project, onSaved));
+    act(() => result.current.enqueue({ '/App.js': 'unsaved' }, 'Unsaved'));
+    expect(localStorage.getItem('clab.projectDraft:owner:project')).toContain('unsaved');
+    act(() => result.current.enqueue({ '/App.js': 'restored' }, 'Restored', 4));
+    expect(result.current.getRevision()).toBe(4);
+    expect(result.current.status).toBe('saved');
+    expect(localStorage.getItem('clab.projectDraft:owner:project')).toBeNull();
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
   it('surfaces revision conflicts and overwrites only after an explicit choice', async () => {
     mutation.mockRejectedValueOnce(new LabApiError('conflict', 409));
     mutation.mockResolvedValueOnce(response(4));

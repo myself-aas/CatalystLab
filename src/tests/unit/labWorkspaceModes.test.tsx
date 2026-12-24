@@ -1,0 +1,67 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { LabWorkspace } from '@/pages/LabWorkspace';
+import type { LabProject } from '@/pages/labTypes';
+
+const project: LabProject = {
+  id: 'project-1',
+  name: 'A small starter',
+  framework: 'react-vite',
+  revision: 1,
+  updatedAt: '2026-12-17T00:00:00.000Z',
+  createdAt: '2026-12-17T00:00:00.000Z',
+  files: {
+    '/App.js': 'export default function App() { return <main>Starter</main>; }',
+    '/styles.css': 'body { margin: 0; }',
+  },
+};
+
+describe('LabWorkspace builder modes', () => {
+  it('offers accessible Plan and Build modes without changing saved files', () => {
+    const onProjectChange = vi.fn();
+    render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} onClose={() => undefined} />);
+    const initialSaveCalls = onProjectChange.mock.calls.length;
+
+    const modeGroup = screen.getByRole('group', { name: 'Builder mode' });
+    expect(modeGroup).toBeInTheDocument();
+    expect(within(modeGroup).getByRole('button', { name: 'Plan' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(modeGroup).getByRole('button', { name: 'Build' })).toHaveAttribute('aria-pressed', 'false');
+    expect(onProjectChange).toHaveBeenCalledTimes(initialSaveCalls);
+    fireEvent.click(within(modeGroup).getByRole('button', { name: 'Build' }));
+    expect(onProjectChange).toHaveBeenCalledTimes(initialSaveCalls);
+  });
+
+  it('flushes pending saves and restores with the latest autosave revision', async () => {
+    const revision = { id: 'revision-1', projectId: project.id, revision: 1, name: project.name, files: project.files, source: 'manual', createdAt: '2026-12-17T00:00:00.000Z' };
+    const restored = { ...project, revision: 4, name: 'Restored canvas', files: { '/App.js': 'restored', '/styles.css': 'body {}' } };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => new Response(JSON.stringify(init?.method === 'POST' ? { project: restored } : { revisions: [revision] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const beforeRestore = vi.fn().mockResolvedValue(true);
+    const onProjectChange = vi.fn();
+    try {
+      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} beforeRestore={beforeRestore} getRevision={() => 3} onClose={() => undefined} />);
+      fireEvent.click(screen.getByRole('button', { name: /history/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /restore a small starter/i }));
+      await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(restored.files, restored.name, restored.revision));
+      expect(beforeRestore).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/lab/projects/${project.id}/revisions/${revision.id}/restore`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 3 }) }));
+      expect(onProjectChange.mock.calls.filter((call) => call.length === 2)).toHaveLength(0);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  });
+
+  it('loads revision history from the owner-scoped project endpoint when opened', async () => {
+    const response = new Response(JSON.stringify({ revisions: [{
+      id: 'revision-1', projectId: project.id, revision: 1, name: project.name,
+      files: project.files, source: 'manual', createdAt: '2026-12-17T00:00:00.000Z',
+    }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /history/i }));
+
+    expect(await screen.findByText(project.name)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/lab/projects/${project.id}/revisions`, expect.any(Object));
+    fetchMock.mockRestore();
+  });
+});

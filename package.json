@@ -44,6 +44,7 @@
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
+    "fflate": "^0.8.4",
     "firebase": "^13.5.1",
     "firebase-admin": "^14.7.0",
     "helmet": "^9.0.0",
@@ -61,6 +62,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^9.39.5",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",

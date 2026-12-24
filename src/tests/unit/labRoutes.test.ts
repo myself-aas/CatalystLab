@@ -7,6 +7,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { createLabRouter, validateProjectFiles, type LabRouterDependencies } from '../../../server/core/labRoutes';
 import { getDb } from '../../../server/db';
+import { labProjectRevisions } from '../../../server/db/schema';
 import type { LabFiles } from '../../pages/labTemplates';
 
 interface ProjectRow {
@@ -20,7 +21,19 @@ interface ProjectRow {
   updatedAt: Date;
 }
 
+interface RevisionRow {
+  id: string;
+  projectId: string;
+  ownerId: string;
+  revision: number;
+  name: string;
+  files: LabFiles;
+  source: 'manual' | 'ai' | 'restore' | 'import';
+  createdAt: Date;
+}
+
 const storedProjects = new Map<string, ProjectRow>();
+const storedRevisions = new Map<string, RevisionRow>();
 let activeUserId = 'owner-one';
 let transactionTail = Promise.resolve();
 const dialect = new PgDialect();
@@ -36,6 +49,17 @@ function matches(project: ProjectRow, condition?: SQL): boolean {
   return true;
 }
 
+function matchesRevision(revision: RevisionRow, condition?: SQL): boolean {
+  if (!condition) return true;
+  const query = dialect.sqlToQuery(condition);
+  const fields = { id: 'id', project_id: 'projectId', owner_id: 'ownerId', revision: 'revision' } as const;
+  for (const match of query.sql.matchAll(/"lab_project_revisions"\."(id|project_id|owner_id|revision)"\s*=\s*\$(\d+)/g)) {
+    const field = fields[match[1] as keyof typeof fields];
+    if (revision[field] !== query.params[Number(match[2]) - 1]) return false;
+  }
+  return true;
+}
+
 function fakeDatabase() {
   const database = {
     execute: async () => undefined,
@@ -45,8 +69,17 @@ function fakeDatabase() {
       return operation;
     },
     select: (selection?: Record<string, unknown>) => ({
-      from: () => ({
+      from: (table: unknown) => ({
         where: (condition?: SQL) => {
+          if (table === labProjectRevisions) {
+            const revisions = [...storedRevisions.values()].filter((revision) => matchesRevision(revision, condition));
+            return {
+              orderBy: () => ({
+                limit: async (limit: number) => revisions.sort((left, right) => right.revision - left.revision).slice(0, limit),
+              }),
+              limit: async (limit: number) => revisions.slice(0, limit),
+            };
+          }
           if (selection && Object.hasOwn(selection, 'total')) {
             const total = [...storedProjects.values()].filter((project) => matches(project, condition)).length;
             return Promise.resolve([{ total }]);
@@ -62,15 +95,22 @@ function fakeDatabase() {
         },
       }),
     }),
-    insert: () => ({
-      values: (project: Omit<ProjectRow, 'revision' | 'createdAt' | 'updatedAt'>) => ({
-        returning: async () => {
-          const now = new Date();
-          const row: ProjectRow = { ...project, revision: 1, createdAt: now, updatedAt: now };
-          storedProjects.set(row.id, row);
-          return [row];
-        },
-      }),
+    insert: (table: unknown) => ({
+      values: (row: Record<string, unknown>) => {
+        if (table === labProjectRevisions) {
+          const revision = { ...row, createdAt: new Date() } as unknown as RevisionRow;
+          storedRevisions.set(revision.id, revision);
+          return Promise.resolve();
+        }
+        return {
+          returning: async () => {
+            const now = new Date();
+            const project = { ...row, revision: 1, createdAt: now, updatedAt: now } as unknown as ProjectRow;
+            storedProjects.set(project.id, project);
+            return [project];
+          },
+        };
+      },
     }),
     query: {
       labProjects: {
@@ -96,6 +136,7 @@ function fakeDatabase() {
           const row = [...storedProjects.values()].find((project) => matches(project, condition));
           if (!row) return [];
           storedProjects.delete(row.id);
+          for (const [id, revision] of storedRevisions) if (revision.projectId === row.id) storedRevisions.delete(id);
           return [{ id: row.id }];
         },
       }),
@@ -103,7 +144,6 @@ function fakeDatabase() {
   };
   return database;
 }
-
 const fakeDb = fakeDatabase() as unknown as ReturnType<typeof getDb>;
 
 let server: Server;
@@ -132,6 +172,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   storedProjects.clear();
+  storedRevisions.clear();
   activeUserId = 'owner-one';
 });
 
@@ -278,6 +319,74 @@ describe('owner-scoped project API', () => {
     const results = await Promise.all([1, 2].map((index) => fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `Concurrent ${index}`, framework: 'react-vite', files: { '/App.js': 'x' } }) })));
     expect(results.map((response) => response.status).sort()).toEqual([201, 429]);
     expect(storedProjects.size).toBe(25);
+  });
+
+  it('stores owner-scoped checkpoints on autosave and restores code as a new revision', async () => {
+    const createResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'History project', framework: 'react-vite', files: { '/App.js': 'original' } }),
+    });
+    const created = (await createResponse.json()).project as ProjectRow;
+
+    const saveResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'History project', files: { '/App.js': 'edited' }, revision: 1, source: 'ai' }),
+    });
+    expect(saveResponse.status).toBe(200);
+
+    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions`);
+    expect(historyResponse.status).toBe(200);
+    const history = await historyResponse.json();
+    expect(history.revisions.map((revision: { revision: number; source: string; userId?: string }) => ({ revision: revision.revision, source: revision.source, userId: revision.userId }))).toEqual([
+      { revision: 2, source: 'ai', userId: undefined },
+      { revision: 1, source: 'manual', userId: undefined },
+    ]);
+
+    const restoreResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[1].id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 2 }),
+    });
+    expect(restoreResponse.status).toBe(200);
+    const restored = (await restoreResponse.json()).project as ProjectRow;
+    expect(restored.revision).toBe(3);
+    expect(restored.files['/App.js']).toBe('original');
+    expect(restored.userId).toBeUndefined();
+    expect(storedRevisions.size).toBe(3);
+
+    const staleRestore = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[0].id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: 2 }),
+    });
+    expect(staleRestore.status).toBe(409);
+  });
+
+  it('labels imported projects as import checkpoints', async () => {
+    const response = await fetch(`${baseUrl}/api/lab/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Imported copy', framework: 'react-vite', files: { '/App.js': 'imported' }, source: 'import' }),
+    });
+    expect(response.status).toBe(201);
+    const project = (await response.json()).project as ProjectRow;
+    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions`);
+    const history = await historyResponse.json();
+    expect(history.revisions[0].source).toBe('import');
+  });
+
+  it('does not expose or restore another owner’s revisions', async () => {
+    const project = { id: 'private-project', userId: 'owner-one', name: 'Private', framework: 'react-vite' as const, files: { '/App.js': 'private' }, revision: 1, createdAt: new Date(), updatedAt: new Date() };
+    storedProjects.set(project.id, project);
+    storedRevisions.set('checkpoint', { id: 'checkpoint', projectId: project.id, ownerId: 'owner-one', revision: 1, name: project.name, files: project.files, source: 'manual', createdAt: new Date() });
+    activeUserId = 'owner-two';
+
+    expect((await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions`)).status).toBe(404);
+    const restore = await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions/checkpoint/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 1 }) });
+    expect(restore.status).toBe(404);
+    expect(storedProjects.get(project.id)?.files['/App.js']).toBe('private');
   });
 
   it('does not expose another owner’s project', async () => {

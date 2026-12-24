@@ -23,11 +23,11 @@ Use Node 24 (the repository’s `.nvmrc`). Copy `.env.example` to `.env.developm
 
 ```bash
 npm ci
-npm run db:migrate    # applies server/db/001_lab_platform.sql; safe to rerun
+npm run db:migrate    # applies numbered server/db migrations; safe to rerun
 npm run dev           # http://localhost:3000
 ```
 
-For a local Postgres instance, run `docker compose --profile workspace up -d workspace-db` and set `DATABASE_URL=postgresql://catalystlab:catalystlab@localhost:5432/catalystlab` in `.env.development.local`. The port is bound to localhost; set `WORKSPACE_DB_PORT` if 5432 is occupied. Alternatively, use a Neon connection string with SSL. The migration creates the project table and index; legacy auth tables in the same migration are not used by the Firebase-only API.
+For a local Postgres instance, run `docker compose --profile workspace up -d workspace-db` and set `DATABASE_URL=postgresql://catalystlab:catalystlab@localhost:5432/catalystlab` in `.env.development.local`. The port is bound to localhost; set `WORKSPACE_DB_PORT` if 5432 is occupied. Alternatively, use a Neon connection string with SSL. The migrations create the project and revision tables and indexes; legacy auth tables in the first migration are not used by the Firebase-only API.
 
 To run the root app in Docker as well: `docker compose --profile workspace up --build -d workspace`, then `docker compose --profile workspace exec workspace npm run db:migrate`. The assessment service remains separate and is not started by the `workspace` profile.
 
