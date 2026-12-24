@@ -6,13 +6,15 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createApp } from './server/app';
 import { logger } from './server/core/logger';
+import { htmlMetadataFor } from './src/config/site';
+import { htmlResponseHeaders, navigationTarget } from './server/publicRoutes';
 import dotenv from 'dotenv';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env.development.local'), quiet: true });
 dotenv.config({ quiet: true });
 
 function resolveDistDir(): string {
-  return typeof __dirname !== 'undefined' ? path.resolve(__dirname) : path.join(process.cwd(), 'dist');
+  return typeof __dirname !== 'undefined' ? path.join(__dirname, 'client') : path.join(process.cwd(), 'dist', 'client');
 }
 
 async function startServer(): Promise<void> {
@@ -24,7 +26,24 @@ async function startServer(): Promise<void> {
 
   if (process.env.NODE_ENV === 'production') {
     const distPath = resolveDistDir();
-    const indexHtml = path.join(distPath, 'index.html');
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') { next(); return; }
+      const target = navigationTarget(req.path);
+      if (target.kind === 'redirect') {
+        const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+        res.redirect(308, `${target.location}${query}`);
+        return;
+      }
+      if (target.kind === 'asset') { next(); return; }
+      const route = target.route;
+      const file = path.join(distPath, route.file);
+      if (!existsSync(file)) {
+        res.status(500).json({ ok: false, error: 'Application shell is unavailable.' });
+        return;
+      }
+      for (const [key, value] of Object.entries(htmlResponseHeaders(route, target.status))) res.setHeader(key, value);
+      res.status(target.status).sendFile(file);
+    });
 
     app.use(express.static(distPath, {
       index: false,
@@ -35,20 +54,6 @@ async function startServer(): Promise<void> {
         }
       },
     }));
-
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.includes('.')) {
-        next();
-        return;
-      }
-      if (!existsSync(indexHtml)) {
-        res.status(500).json({ ok: false, error: 'Application shell is unavailable.' });
-        return;
-      }
-      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-      res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
-      res.sendFile(indexHtml);
-    });
 
     app.use((_req, res) => res.status(404).json({ ok: false, error: 'Not found.' }));
   } else {
@@ -64,13 +69,22 @@ async function startServer(): Promise<void> {
     app.use(vite.middlewares);
     app.use(async (req: Request, res: Response, next: NextFunction) => {
       try {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { next(); return; }
+        const target = navigationTarget(req.path);
+        if (target.kind === 'redirect') {
+          const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+          res.redirect(308, `${target.location}${query}`);
+          return;
+        }
+        if (target.kind === 'asset') { res.status(404).end(); return; }
         const rawTemplate = await readFile(path.resolve(process.cwd(), 'index.html'), 'utf8');
-        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, htmlMetadataFor(rawTemplate, target.route));
         const withoutHmrClient = transformed.replace(
           /<script\b[^>]*\bsrc=["'][^"']*\/@vite\/client(?:\?[^"']*)?["'][^>]*><\/script>/gi,
           '',
         );
-        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(withoutHmrClient);
+        for (const [key, value] of Object.entries(htmlResponseHeaders(target.route, target.status))) res.setHeader(key, value);
+        res.status(target.status).setHeader('Content-Type', 'text/html; charset=utf-8').end(withoutHmrClient);
       } catch (error) {
         next(error);
       }

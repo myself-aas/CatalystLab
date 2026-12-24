@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link } from 'react-router';
 import { MODELS, type ModelId } from '../models';
 import { readWorkersAiStream } from '../stream';
-import type { ChatMessage } from '../worker';
+import { chatRequestMessages, type ChatMessage } from '../chatHistory';
 
 const STARTERS = [
   'Explain a difficult idea in simple terms',
@@ -38,7 +38,7 @@ export function ChatPage() {
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages: nextMessages }),
+        body: JSON.stringify({ model, messages: chatRequestMessages(nextMessages) }),
       });
 
       if (!response.ok) {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Phase 3 (item 18): bundle budget gate. Parses dist/ after `vite build`,
+// Phase 3 (item 18): bundle budget gate. Parses dist/client/ after `vite build`,
 // measures raw + gzip sizes, and fails when any budget is exceeded.
 //
 // Budgets are a regression RATCHET set ~5-10% above current reality (see
@@ -9,16 +9,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const dist = path.join(process.cwd(), 'dist');
+const dist = path.join(process.cwd(), 'dist', 'client');
 const assetsDir = path.join(dist, 'assets');
 
 if (!fs.existsSync(assetsDir)) {
-  console.error('✗ dist/assets not found — run `npm run build` first.');
+  console.error('✗ dist/client/assets not found — run `npm run build` first.');
   process.exit(1);
 }
 
 /**
- * Budgets in kilobytes. `initial` = scripts referenced by dist/index.html
+ * Budgets in kilobytes. `initial` = scripts referenced by dist/client/index.html
  * (loaded before first paint); everything else is a lazy route chunk.
  */
 const BUDGETS = {

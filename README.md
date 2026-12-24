@@ -1,15 +1,15 @@
 # CatalystLab Build Space
 
-CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route and `/lab` open the same workspace.
+CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/lab` is the account workspace. Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
 
 ## Framework support
 
-- **React + Vite:** live via CodeSandbox Sandpack.
+- **React:** live via CodeSandbox Sandpack’s React (Create React App-style) preview runtime. The `react-vite` project identifier is retained for compatibility; Vite builds the CatalystLab host, not the preview sandbox.
 - **Next.js and Angular:** adapter slots are visible in the UI but are not runnable yet.
 
 An optional, separately deployed Cloudflare Workers AI chat app is maintained in [`apps/cloudflare-ai-chat`](apps/cloudflare-ai-chat/README.md). It has its own React Router 8 runtime, Worker entrypoint, dependency lockfile, and CI workflow; it does not change the CatalystLab workspace runtime.
 
-For the CatalystLab Workers deployment, configure SPA fallback through Workers asset settings. Workers do not accept absolute destinations in `_redirects`, and a catch-all rewrite to `/index.html` can loop; configure apex-to-`www` redirects with a Cloudflare Redirect Rule instead.
+The CatalystLab Worker serves the static client and proxies `/api/*` to the Express API. It maps public and private HTML routes explicitly, returns a real 404 for unknown pages, and leaves static assets to Workers Assets. Public HTML, `/sitemap.xml` and `/robots.txt` are generated from the route registry during build; private workspace routes remain noindex and no-store. Configure apex-to-`www` redirects with a Cloudflare Redirect Rule instead of a catch-all rewrite. No ad scripts are installed. If AdSense is enabled later, set the real public `ADSENSE_PUBLISHER_ID` (`pub-` plus 16 digits) in the Cloudflare Workers build environment, GitHub production environment variable, Docker build argument or `.env.production.local`. The build generates `/ads.txt` from that ID and the deployment smoke verifies the seller line when configured; no placeholder is published when it is absent. Configure applicable consent before serving ads.
 
 The visual inspector targets marked starter elements. Supported style edits patch CSS source and save as a new project revision. Projects are private to the signed-in owner.
 
@@ -19,12 +19,17 @@ An isolated, local-first DevOps assessment deliverable is documented in [`docs/D
 
 ## Development
 
+Use Node 24 (the repository’s `.nvmrc`). Copy `.env.example` to `.env.development.local`, then set `DATABASE_URL` and the Firebase values described below. The Express launcher loads that file automatically; never commit it or expose server secrets to Vite.
+
 ```bash
 npm ci
+npm run db:migrate    # applies numbered server/db migrations; safe to rerun
 npm run dev           # http://localhost:3000
 ```
 
-The Express launcher loads injected `DATABASE_URL` from `.env.development.local`. Production environments must provide these through the project environment; never commit environment files or expose secrets to the browser.
+For a local Postgres instance, run `docker compose --profile workspace up -d workspace-db` and set `DATABASE_URL=postgresql://catalystlab:catalystlab@localhost:5432/catalystlab` in `.env.development.local`. The port is bound to localhost; set `WORKSPACE_DB_PORT` if 5432 is occupied. Alternatively, use a Neon connection string with SSL. The migrations create the project and revision tables and indexes; legacy auth tables in the first migration are not used by the Firebase-only API.
+
+To run the root app in Docker as well: `docker compose --profile workspace up --build -d workspace`, then `docker compose --profile workspace exec workspace npm run db:migrate`. The assessment service remains separate and is not started by the `workspace` profile.
 
 ## Firebase Auth (optional Google sign-in)
 
@@ -33,7 +38,14 @@ Firebase Authentication is the workspace's only identity provider. Email/passwor
 - `VITE_FIREBASE_*` (see `.env.example`) — Firebase web app configuration. When present at build time, email/password authentication is enabled, the Google button is shown, and API requests carry the Firebase ID token as a Bearer header. Without configuration, the sign-in form remains visible but reports that sign-in is unavailable; Firebase auth code is not loaded.
 - `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_SERVICE_ACCOUNT_PATH` — the service account the server uses to verify ID tokens (Firebase console → Project settings → Service accounts). Verification fails closed with 401 when it is missing. CI sets the path to `.github/fixtures/ci-service-account.json`, a deliberate non-credential stand-in.
 
-In the Firebase console, enable the desired sign-in methods and add every deployment origin (localhost, staging, www) under Authentication → Settings → Authorized domains. Verified Firebase users own projects under the `firebase:<uid>` owner key, keeping Firebase identities namespaced in the project store.
+In the Firebase console, enable the desired sign-in methods and add every deployment origin (localhost, staging, www) under Authentication → Settings → Authorized domains. Verified Firebase users own projects under the `firebase:<uid>` owner key, keeping Firebase identities namespaced in the project store. Set all four required public values (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`) together; production builds reject partial configuration.
+
+## Deployment
+
+- **Express/Docker:** deploy the root `Dockerfile` with runtime `DATABASE_URL`, `FIREBASE_SERVICE_ACCOUNT_JSON` (or `FIREBASE_SERVICE_ACCOUNT_PATH`), and `APP_ORIGIN` set to the browser-facing origin. Apply `npm run db:migrate` before serving traffic. Public `VITE_FIREBASE_*` values and `VITE_APP_ORIGIN` are Docker build arguments; they must be supplied at build time, not at runtime.
+- **Cloudflare Workers:** run `npm run build`, then `npx wrangler deploy` only when ready. The Worker publishes `dist/client` and forwards `/api/*` to the Express host. Set the Worker secret `API_ORIGIN` to the HTTPS Express origin (for example, `npx wrangler secret put API_ORIGIN`); do not include a path. Keep `APP_ORIGIN` on Express aligned with the public Cloudflare origin so browser mutations pass the origin check. Without `API_ORIGIN`, API requests return JSON 503 rather than the SPA shell. The separate AI chat Worker is independent.
+- **GitHub Actions:** the manual Deploy workflow builds, verifies and uploads an artifact; it does not deploy. Configure public `VITE_FIREBASE_*` and origin values as GitHub environment variables for `staging`/`production`. Runtime database and service-account credentials belong in the Express host’s secret store, not in the workflow or client bundle.
+- The production server bundle and source map live outside `dist/client` and are never published as static assets.
 
 ## 21st.dev CLI
 
@@ -55,12 +67,13 @@ Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Express 5 + Vite development server |
-| `npm run build` | Vite production assets and Express server bundle |
+| `npm run db:migrate` | Apply the idempotent workspace schema to `DATABASE_URL` |
+| `npm run build` | Vite assets, prerendered public HTML/sitemap and Express server bundle |
 | `npm start` | Start the production server from `dist/server.cjs` |
 | `npm test` | Vitest unit and server suites |
 | `npm run typecheck` | TypeScript strict check |
 | `npm run lint` | ESLint |
-| `npm run ci` | Environment, lint, typecheck, tests, build, bundle and runtime dependency gates |
+| `npm run ci` | Environment, lint, typecheck, tests, build, bundle, Cloudflare dry-run and runtime dependency gates |
 | `npm run verify:deploy` | Smoke-check the running platform and security headers |
 | `npm run sec:secrets` | Scan the working tree for secrets |
 

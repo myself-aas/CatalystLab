@@ -1,2 +1,21 @@
 User-agent: *
-Disallow: /
+Allow: /
+Disallow: /lab$
+Disallow: /lab/
+Disallow: /login
+Disallow: /signup
+Disallow: /chat
+Disallow: /api
+Disallow: /404
+
+User-agent: Mediapartners-Google
+Allow: /
+Disallow: /lab$
+Disallow: /lab/
+Disallow: /login
+Disallow: /signup
+Disallow: /chat
+Disallow: /api
+Disallow: /404
+
+Sitemap: https://www.catalystlab.tech/sitemap.xml

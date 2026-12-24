@@ -4,7 +4,7 @@
 
 **Core loop:** sign in → create/open a project → edit source or select a supported element → see the isolated preview update → autosave a revision → return to the project later.
 
-**Live framework:** React + Vite through CodeSandbox Sandpack. Next.js and Angular are planned adapters only; they are not runnable yet.
+**Live framework:** React through CodeSandbox Sandpack’s Create React App-style preview runtime; Vite builds the CatalystLab host. The stored `react-vite` identifier is retained for compatibility. Next.js and Angular are planned adapters only; they are not runnable yet.
 
 **Identity and persistence:** Firebase Authentication handles email/password and optional Google sign-in; Neon Postgres stores workspace project data. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
 

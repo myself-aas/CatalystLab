@@ -69,6 +69,18 @@ if (isCi && !process.env.FIREBASE_SERVICE_ACCOUNT_JSON && !process.env.FIREBASE_
   }
 }
 
+const adsensePublisherId = process.env.ADSENSE_PUBLISHER_ID?.trim();
+if (adsensePublisherId && !/^pub-\d{16}$/.test(adsensePublisherId)) {
+  failures.push('ADSENSE_PUBLISHER_ID must be a real public pub- ID with 16 digits; leave it empty until supplied.');
+}
+
+const firebaseKeys = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_AUTH_DOMAIN', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID'];
+if (firebaseKeys.some((key) => process.env[key]) && !firebaseKeys.every((key) => process.env[key])) {
+  const message = 'Partial Firebase web configuration: set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID and VITE_FIREBASE_APP_ID together.';
+  if (isProd || isCi) failures.push(message);
+  else warnings.push(message);
+}
+
 if (!process.env.APP_ORIGIN && !process.env.VITE_APP_ORIGIN) {
   const message = 'Missing APP_ORIGIN or VITE_APP_ORIGIN.';
   if (isCi) {

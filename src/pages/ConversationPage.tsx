@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { SEOHead } from '../components/common/SEOHead';
 import {
   Chatbot,
   type ChatbotChat,
@@ -163,6 +164,7 @@ export function ConversationPage() {
 
   return (
     <div className="dark h-dvh bg-chatcn-bg text-chatcn-fg">
+      <SEOHead title="Conversation demo" description="Local conversation demo; replies are echoes and no model is connected." canonicalPath="/chat" robots="noindex, nofollow" />
       <Chatbot
         chat={chat}
         fullHeight

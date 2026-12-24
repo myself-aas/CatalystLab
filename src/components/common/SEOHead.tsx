@@ -6,6 +6,7 @@ interface SEOProps {
   description: string;
   canonicalPath: string;
   robots?: string;
+  pageTitle?: string;
 }
 
 function setMeta(selector: string, attribute: 'name' | 'property', key: string, content: string) {
@@ -18,9 +19,9 @@ function setMeta(selector: string, attribute: 'name' | 'property', key: string, 
   element.setAttribute('content', content);
 }
 
-export function SEOHead({ title, description, canonicalPath, robots }: SEOProps) {
+export function usePageSEO({ title, description, canonicalPath, robots, pageTitle }: SEOProps) {
   useEffect(() => {
-    const fullTitle = `${title} | clab Build Space`;
+    const fullTitle = pageTitle ?? `${title} | clab Build Space`;
     const canonical = canonicalUrlFor(canonicalPath);
     const image = `${SITE_ORIGIN}/icon-512.png`;
 
@@ -32,6 +33,8 @@ export function SEOHead({ title, description, canonicalPath, robots }: SEOProps)
     setMeta('meta[property="og:type"]', 'property', 'og:type', 'website');
     setMeta('meta[property="og:image"]', 'property', 'og:image', image);
     setMeta('meta[property="og:site_name"]', 'property', 'og:site_name', 'clab Build Space');
+    setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', fullTitle);
+    setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', description);
     setMeta('meta[name="robots"]', 'name', 'robots', robots ?? robotsDirectiveFor(canonicalPath));
 
     let canonicalLink = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -41,7 +44,10 @@ export function SEOHead({ title, description, canonicalPath, robots }: SEOProps)
       document.head.appendChild(canonicalLink);
     }
     canonicalLink.href = canonical;
-  }, [title, description, canonicalPath, robots]);
+  }, [title, description, canonicalPath, robots, pageTitle]);
+}
 
+export function SEOHead(props: SEOProps) {
+  usePageSEO(props);
   return null;
 }

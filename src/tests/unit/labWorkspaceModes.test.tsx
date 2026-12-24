@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LabWorkspace } from '@/pages/LabWorkspace';
 import type { LabProject } from '@/pages/labTypes';
@@ -29,6 +29,25 @@ describe('LabWorkspace builder modes', () => {
     expect(onProjectChange).toHaveBeenCalledTimes(initialSaveCalls);
     fireEvent.click(within(modeGroup).getByRole('button', { name: 'Build' }));
     expect(onProjectChange).toHaveBeenCalledTimes(initialSaveCalls);
+  });
+
+  it('flushes pending saves and restores with the latest autosave revision', async () => {
+    const revision = { id: 'revision-1', projectId: project.id, revision: 1, name: project.name, files: project.files, source: 'manual', createdAt: '2026-12-17T00:00:00.000Z' };
+    const restored = { ...project, revision: 4, name: 'Restored canvas', files: { '/App.js': 'restored', '/styles.css': 'body {}' } };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => new Response(JSON.stringify(init?.method === 'POST' ? { project: restored } : { revisions: [revision] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const beforeRestore = vi.fn().mockResolvedValue(true);
+    const onProjectChange = vi.fn();
+    try {
+      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} beforeRestore={beforeRestore} getRevision={() => 3} onClose={() => undefined} />);
+      fireEvent.click(screen.getByRole('button', { name: /history/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /restore a small starter/i }));
+      await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(restored.files, restored.name, restored.revision));
+      expect(beforeRestore).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(`/api/lab/projects/${project.id}/revisions/${revision.id}/restore`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 3 }) }));
+      expect(onProjectChange.mock.calls.filter((call) => call.length === 2)).toHaveLength(0);
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 
   it('loads revision history from the owner-scoped project endpoint when opened', async () => {

@@ -12,9 +12,11 @@ afterEach(async () => {
 describe('lab project revisions migration', () => {
   it('applies idempotently and enforces revision, ownership, JSON, source, uniqueness and cascade rules', async () => {
     database = new PGlite();
-    await database.exec('CREATE TABLE public.lab_projects (id text PRIMARY KEY);');
+    const base = await readFile(path.join(process.cwd(), 'server/db/001_lab_platform.sql'), 'utf8');
     const migration = await readFile(path.join(process.cwd(), 'server/db/002_lab_project_revisions.sql'), 'utf8');
+    await database.exec(base);
     await database.exec(migration);
+    await database.exec(base);
     await database.exec(migration);
 
     const table = await database.query<{ table_name: string }>(
@@ -22,7 +24,7 @@ describe('lab project revisions migration', () => {
     );
     expect(table.rows).toHaveLength(1);
 
-    await database.query("INSERT INTO public.lab_projects (id) VALUES ('project-1')");
+    await database.query("INSERT INTO public.lab_projects (id, user_id, name, framework, files) VALUES ('project-1', 'owner-1', 'Starter', 'react-vite', '{}')");
     await database.query(`INSERT INTO public.lab_project_revisions
       (id, project_id, owner_id, revision, name, files, source)
       VALUES ('revision-1', 'project-1', 'owner-1', 1, 'Starter', '{"/App.js":"source"}', 'manual')`);

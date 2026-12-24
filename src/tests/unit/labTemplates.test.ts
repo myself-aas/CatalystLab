@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cssWithVariable, REACT_STARTER_FILES } from '../../pages/labTemplates';
+import { cssVariableValue, cssWithVariable, REACT_STARTER_FILES } from '../../pages/labTemplates';
+import { LAB_STARTER_TEMPLATES, starterFilesForTemplate } from '../../pages/labStarterTemplates';
 import { starterFilesFor } from '../../pages/labFrameworks';
 
 describe('CSS-backed visual edits', () => {
@@ -16,6 +17,33 @@ describe('CSS-backed visual edits', () => {
   it('ignores unknown token names', () => {
     const source = ':root { color: black; }';
     expect(cssWithVariable(source, '--lab-arbitrary-background', 'url(https://example.com)')).toBe(source);
+  });
+
+  it('reads and edits minified CSS declarations without losing adjacent tokens', () => {
+    const source = ':root{color:black;--lab-hero-padding:0px;--lab-hero-radius:15px}';
+    expect(cssVariableValue(source, '--lab-hero-padding')).toBe('0px');
+    expect(cssWithVariable(source, '--lab-hero-padding', '48px')).toBe(':root{color:black;--lab-hero-padding:48px;--lab-hero-radius:15px}');
+  });
+
+  it('wires every inspector token into each starter and preserves its defaults', () => {
+    for (const template of LAB_STARTER_TEMPLATES) {
+      const css = starterFilesForTemplate(template.id)['/styles.css'];
+      for (const node of ['hero', 'feature-card', 'call-to-action']) {
+        for (const property of ['surface', 'padding', 'radius']) {
+          const name = `--lab-${node}-${property}`;
+          expect(cssVariableValue(css, name), `${template.id}: ${name}`).toBeTruthy();
+          expect(css, `${template.id}: ${name}`).toContain(`var(${name})`);
+          expect(cssVariableValue(cssWithVariable(css, name, 'changed'), name)).toBe('changed');
+        }
+      }
+    }
+  });
+
+  it('marks only one dashboard metric and one coffee CTA as independently selectable', () => {
+    const dashboard = starterFilesForTemplate('team-dashboard')['/App.js'];
+    expect(dashboard).toContain("data-lab-node={index === 0 ? 'feature-card' : undefined}");
+    const coffee = starterFilesForTemplate('coffee-launch')['/App.js'];
+    expect(coffee.match(/data-lab-node="call-to-action"/g)).toHaveLength(1);
   });
 });
 

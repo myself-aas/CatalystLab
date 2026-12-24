@@ -95,6 +95,15 @@ describe('workspace authorization', () => {
     const response = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', body: 'not-json' });
     expect(response.status).toBe(415);
   });
+
+  it('returns client errors for malformed and oversized project JSON', async () => {
+    const malformed = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid' });
+    expect(malformed.status).toBe(400);
+    expect((await malformed.json()).error).toContain('valid JSON');
+    const oversized = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: 'x'.repeat(256 * 1024) }) });
+    expect(oversized.status).toBe(413);
+    expect((await oversized.json()).error).toContain('too large');
+  });
 });
 
 describe('unknown API routes', () => {

@@ -130,7 +130,7 @@ jobs:
       # Emit JSON into the checked-out workspace so the next step and the
       # artifact uploader can reliably read it, including after a gate failure.
       - name: Install Trivy for multi-platform report
-        uses: aquasecurity/setup-trivy@e6c2c5e321ed9123bda567646e2f96565e34abe1 # v0.2.4
+        uses: aquasecurity/setup-trivy@a0e5e8d8f5936915ac0292775f38a64d6fabe7a7 # v0.2.4
         with:
           version: v0.69.3
       - name: Report multi-platform CRITICAL findings (non-gating)

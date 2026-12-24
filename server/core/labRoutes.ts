@@ -1,6 +1,6 @@
 import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
@@ -85,6 +85,10 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
   const router = Router();
   const resolveUser = dependencies.resolveUser ?? requireUser;
   const database = dependencies.getDb ?? getDb;
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    next();
+  });
   router.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
       next();
@@ -92,14 +96,17 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     }
     const origin = req.get('origin');
     if (origin) {
-      let originHost = '';
+      let allowed = false;
       try {
-        originHost = new URL(origin).host;
+        const parsed = new URL(origin);
+        const configured = process.env.APP_ORIGIN ? new URL(process.env.APP_ORIGIN).origin : '';
+        const forwardedHost = req.get('x-forwarded-host');
+        const host = forwardedHost && req.app.get('trust proxy') ? forwardedHost : req.get('host');
+        allowed = parsed.origin === configured || parsed.host === host;
       } catch {
-        res.status(403).json({ ok: false, error: 'Cross-origin workspace changes are not allowed.' });
-        return;
+        allowed = false;
       }
-      if (originHost !== req.get('host')) {
+      if (!allowed) {
         res.status(403).json({ ok: false, error: 'Cross-origin workspace changes are not allowed.' });
         return;
       }
@@ -143,15 +150,16 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     }
 
     try {
-      const db = database();
-      const result = await db.transaction(async (tx) => {
+      const project = await database().transaction(async (tx) => {
+        // Serialize the quota check and insert for each owner, including concurrent requests.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
         const [ownerProjects] = await tx
           .select({ total: count() })
           .from(labProjects)
           .where(eq(labProjects.userId, userId));
         if (ownerProjects.total >= MAX_PROJECTS_PER_USER) return null;
 
-        const [project] = await tx
+        const [created] = await tx
           .insert(labProjects)
           .values({
             id: randomUUID(),
@@ -163,20 +171,20 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
           .returning();
         await tx.insert(labProjectRevisions).values({
           id: randomUUID(),
-          projectId: project.id,
+          projectId: created.id,
           ownerId: userId,
-          revision: project.revision,
-          name: project.name,
-          files: project.files,
+          revision: created.revision,
+          name: created.name,
+          files: created.files,
           source: parsed.data.source ?? 'manual',
         });
-        return project;
+        return created;
       });
-      if (!result) {
+      if (!project) {
         res.status(429).json({ ok: false, error: 'This account has reached its project limit.' });
         return;
       }
-      res.status(201).json({ ok: true, project: projectPayload(result) });
+      res.status(201).json({ ok: true, project: projectPayload(project) });
     } catch (error) {
       logger.error({ error }, '[lab] project creation failed');
       res.status(500).json({ ok: false, error: 'Project could not be created.' });
@@ -249,7 +257,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
         res.status(409).json({ ok: false, error: 'This project changed elsewhere. Reload the latest revision before saving.' });
         return;
       }
-      res.json({ ok: true, project: updated });
+      res.json({ ok: true, project: projectPayload(updated) });
     } catch (error) {
       logger.error({ error }, '[lab] project save failed');
       res.status(500).json({ ok: false, error: 'Project could not be saved.' });
@@ -342,7 +350,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
         res.status(409).json({ ok: false, error: 'This project changed elsewhere. Reload the latest revision before restoring.' });
         return;
       }
-      res.json({ ok: true, project: outcome.project });
+      res.json({ ok: true, project: projectPayload(outcome.project) });
     } catch (error) {
       logger.error({ error }, '[lab] project revision restore failed');
       res.status(500).json({ ok: false, error: 'Project revision could not be restored.' });
