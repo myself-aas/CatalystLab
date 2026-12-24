@@ -1,6 +1,6 @@
 # CatalystLab Build Space
 
-CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route and `/lab` open the same workspace.
+CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/lab` is the account workspace. Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
 
 ## Framework support
 
@@ -9,7 +9,7 @@ CatalystLab is a private vibe-coding workspace for creating and refining web pro
 
 An optional, separately deployed Cloudflare Workers AI chat app is maintained in [`apps/cloudflare-ai-chat`](apps/cloudflare-ai-chat/README.md). It has its own React Router 8 runtime, Worker entrypoint, dependency lockfile, and CI workflow; it does not change the CatalystLab workspace runtime.
 
-The CatalystLab Worker serves the static client and proxies `/api/*` to the Express API. Configure SPA fallback through Workers asset settings; Workers do not accept absolute destinations in `_redirects`, and a catch-all rewrite to `/index.html` can loop. Configure apex-to-`www` redirects with a Cloudflare Redirect Rule instead.
+The CatalystLab Worker serves the static client and proxies `/api/*` to the Express API. It maps public and private HTML routes explicitly, returns a real 404 for unknown pages, and leaves static assets to Workers Assets. Public HTML, `/sitemap.xml` and `/robots.txt` are generated from the route registry during build; private workspace routes remain noindex and no-store. Configure apex-to-`www` redirects with a Cloudflare Redirect Rule instead of a catch-all rewrite. No ad scripts are installed. If AdSense is enabled later, set the real public `ADSENSE_PUBLISHER_ID` at build time to generate `/ads.txt`, then configure applicable consent before serving ads; no placeholder is published when the ID is absent.
 
 The visual inspector targets marked starter elements. Supported style edits patch CSS source and save as a new project revision. Projects are private to the signed-in owner.
 
@@ -68,7 +68,7 @@ Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); 
 | --- | --- |
 | `npm run dev` | Express 5 + Vite development server |
 | `npm run db:migrate` | Apply the idempotent workspace schema to `DATABASE_URL` |
-| `npm run build` | Vite production assets and Express server bundle |
+| `npm run build` | Vite assets, prerendered public HTML/sitemap and Express server bundle |
 | `npm start` | Start the production server from `dist/server.cjs` |
 | `npm test` | Vitest unit and server suites |
 | `npm run typecheck` | TypeScript strict check |

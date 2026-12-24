@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
+import { SEOHead } from '../components/common/SEOHead';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labDestination } from './labNavigation';
 
@@ -28,5 +29,5 @@ export function AuthPage() {
     };
   }, [destination, firebaseEnabled, navigate]);
 
-  return <LabAuthPanel initialMode={pathname === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} />;
+  return <><SEOHead title={pathname === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={pathname} robots="noindex, nofollow" /><LabAuthPanel initialMode={pathname === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} /></>;
 }

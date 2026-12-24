@@ -1,8 +1,10 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { LabIcon } from '../components/LabIcon';
+import { usePageSEO } from '../components/common/SEOHead';
+import { PUBLIC_ROUTES } from '../config/site';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
@@ -19,6 +21,7 @@ const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ def
 
 export function LabPage() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { projectId } = useParams();
   const firebaseEnabled = isFirebaseConfigured();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
@@ -63,17 +66,14 @@ export function LabPage() {
     owner && projectId ? [`/api/lab/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
     ([url]) => labFetcher<ProjectResponse>(url),
   );
-  useEffect(() => {
-    const previousTitle = document.title;
-    const robotsMeta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
-    const previousRobots = robotsMeta?.content;
-    document.title = 'clab Lab — Build Space';
-    if (robotsMeta) robotsMeta.content = 'noindex, nofollow';
-    return () => {
-      document.title = previousTitle;
-      if (robotsMeta && previousRobots) robotsMeta.content = previousRobots;
-    };
-  }, []);
+  const publicHome = pathname === '/' && !signedIn;
+  usePageSEO({
+    title: publicHome ? PUBLIC_ROUTES[0].title : 'Workspace',
+    pageTitle: publicHome ? PUBLIC_ROUTES[0].title : undefined,
+    description: publicHome ? PUBLIC_ROUTES[0].description : 'Private account workspace for CatalystLab projects.',
+    canonicalPath: publicHome ? '/' : '/lab',
+    robots: publicHome ? 'index, follow' : 'noindex, nofollow',
+  });
 
   const [pageError, setPageError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -260,7 +260,7 @@ export function LabPage() {
         <p className="lab-home-note">
           Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation view</Link>
         </p>
-        <p className="lab-home-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+        <p className="lab-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </main>
   );

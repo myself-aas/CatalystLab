@@ -119,6 +119,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         <nav className="lab-landing-nav" aria-label="Main navigation">
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
+          <Link to="/blog">Guides</Link>
         </nav>
         <div className="lab-auth-header-actions">
           <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>Sign in</Link>
@@ -214,13 +215,18 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
       </section>
 
+      <section className="lab-landing-guides" aria-labelledby="landing-guides-title">
+        <div><p className="lab-landing-eyebrow">A little help when you need it</p><h2 id="landing-guides-title">Learn the workbench as you go.</h2><p>Read practical guides for choosing a starter, understanding visual edits and recovering unsaved work. They explain what the current workspace can do and where its limits are.</p></div>
+        <div><Link to="/blog/first-react-project">Build your first React project <LabIcon name="arrow_forward" /></Link><Link to="/blog/visual-inspector">Edit styles without losing your CSS <LabIcon name="arrow_forward" /></Link><Link to="/blog">Browse all guides <LabIcon name="arrow_forward" /></Link></div>
+      </section>
+
       <footer className="lab-landing-footer">
         <a className="lab-brand" href="/" aria-label="clab Build Space home">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
           <span><strong>clab</strong><small>BUILD SPACE</small></span>
         </a>
         <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
-        <div><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
+        <div><Link to="/blog">Guides</Link><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
       </footer>
 
       {authOpen && (

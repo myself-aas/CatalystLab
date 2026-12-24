@@ -1,11 +1,12 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   define: {
     'process.env.SANDPACK_CLIENT_VERSION': JSON.stringify('2.19.8'),
+    __CATALYST_APP_ORIGIN__: JSON.stringify(loadEnv(mode, process.cwd(), 'VITE_').VITE_APP_ORIGIN || process.env.APP_ORIGIN || ''),
   },
   plugins: [
     react(),
@@ -57,4 +58,4 @@ export default defineConfig({
     cssCodeSplit: true,
     assetsInlineLimit: 4096,
   },
-});
+}));

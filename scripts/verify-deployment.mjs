@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Smoke-check the private coding platform and its production response headers.
+ * Smoke-check public content, private routes and production response headers.
  * Usage: node scripts/verify-deployment.mjs http://127.0.0.1:3000
  */
 const baseUrl = (process.argv[2] || process.env.VERIFY_BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
@@ -23,7 +23,8 @@ async function run() {
   check(home.status === 200, 'GET / serves the application shell');
   check(homeHtml.includes('clab — Build Space'), 'Application shell identifies the coding workspace');
   check((home.headers.get('content-encoding') || '').includes('gzip'), 'GET / is gzip-compressed');
-  check((home.headers.get('x-robots-tag') || '').includes('noindex'), 'Workspace responses are marked noindex');
+  check((home.headers.get('x-robots-tag') || '').includes('index'), 'Public home is indexable');
+  check(homeHtml.includes('id="landing-title"'), 'Public home content is present in raw HTML');
 
   const csp = home.headers.get('content-security-policy') || '';
   check(csp.includes("script-src 'self'"), 'CSP restricts scripts to the application origin');
@@ -35,6 +36,30 @@ async function run() {
   const lab = await fetch(`${baseUrl}/lab`);
   check(lab.status === 200, 'GET /lab serves the application shell');
   check((lab.headers.get('x-robots-tag') || '').includes('noindex'), 'Lab route is not indexable');
+  check((lab.headers.get('cache-control') || '').includes('no-store'), 'Lab route is not cached');
+
+  const blog = await fetch(`${baseUrl}/blog`);
+  const blogHtml = await blog.text();
+  check(blog.status === 200 && blogHtml.includes('Make the next version better.'), 'GET /blog serves prerendered public guides');
+  check((blog.headers.get('x-robots-tag') || '').includes('index'), 'Guide index is indexable');
+  const article = await fetch(`${baseUrl}/blog/first-react-project`);
+  const articleHtml = await article.text();
+  check(article.status === 200 && articleHtml.includes('Start with a useful brief'), 'Guide detail serves substantive raw HTML');
+  check(articleHtml.includes('https://www.catalystlab.tech/blog/first-react-project'), 'Guide detail has a route-specific canonical');
+  const privacy = await fetch(`${baseUrl}/privacy`);
+  check(privacy.status === 200 && (await privacy.text()).includes('web beacons'), 'Public privacy policy includes advertising disclosure');
+
+  const robots = await fetch(`${baseUrl}/robots.txt`);
+  const robotsText = await robots.text();
+  check(robots.status === 200 && robotsText.includes('Mediapartners-Google') && robotsText.includes('Allow: /'), 'Robots allows the AdSense crawler on public content');
+  const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
+  const sitemapText = await sitemap.text();
+  check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/lab<'), 'Sitemap includes public guides and excludes private workspace');
+
+  const missing = await fetch(`${baseUrl}/blog/missing`);
+  check(missing.status === 404 && (missing.headers.get('x-robots-tag') || '').includes('noindex'), 'Unknown public pages return a real noindex 404');
+  const duplicate = await fetch(`${baseUrl}/blog/?ref=check`, { redirect: 'manual' });
+  check(duplicate.status === 308 && duplicate.headers.get('location') === '/blog?ref=check', 'Duplicate trailing slash redirects once and preserves query');
 
   const health = await fetch(`${baseUrl}/api/health`);
   const healthBody = await health.json();

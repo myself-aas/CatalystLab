@@ -1,3 +1,5 @@
+import { htmlResponseHeaders, navigationTarget } from './publicRoutes';
+
 interface WorkerEnv {
   API_ORIGIN?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -41,6 +43,19 @@ export default {
         return unavailable('Workspace API is temporarily unavailable.');
       }
     }
-    return env.ASSETS.fetch(request);
+    if (request.method !== 'GET' && request.method !== 'HEAD') return env.ASSETS.fetch(request);
+    const target = navigationTarget(url.pathname);
+    if (target.kind === 'asset') return env.ASSETS.fetch(request);
+    if (target.kind === 'redirect') {
+      return new Response(null, { status: 308, headers: { Location: `${target.location}${url.search}`, 'X-Robots-Tag': 'noindex, nofollow' } });
+    }
+    const assetUrl = new URL(`/${target.route.file}`, url);
+    const assetRequest = new Request(assetUrl, { method: request.method, headers: request.headers });
+    const asset = await env.ASSETS.fetch(assetRequest);
+    const status = target.status === 404 ? 404 : asset.status;
+    const headers = new Headers(asset.headers);
+    for (const [key, value] of Object.entries(htmlResponseHeaders(target.route, status))) headers.set(key, value);
+    if (target.kind === 'not-found') headers.set('Content-Type', 'text/html; charset=utf-8');
+    return new Response(asset.body, { status, headers });
   },
 };

@@ -12,7 +12,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 export const PrivacyPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-    <SEOHead title="Privacy Policy" description="How CatalystLab Build Space handles account, project and preview data." canonicalPath="/privacy" robots="noindex, nofollow" />
+    <SEOHead title="Privacy Policy" description="How CatalystLab Build Space handles account, project, preview and browser data, and its current advertising disclosure." canonicalPath="/privacy" />
     <p className="kicker kicker--amber">Build Space · Effective 2026-12-24</p>
     <h1 className="h-1 mt-2">Privacy policy</h1>
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
@@ -33,8 +33,13 @@ export const PrivacyPage: React.FC = () => (
       <p>Browser session storage holds a pending project brief and starter choice during sign-in. Local browser storage may retain unsaved project names and source for recovery, scoped to your account and project; these drafts are removed after a successful save, when you discard them, or when you delete the project. Clearing site data also removes local copies. The workspace does not use advertising cookies or cross-site tracking pixels.</p>
     </Section>
 
+    <Section title="Advertising and third-party data">
+      <p>We do not currently load Google AdSense or other advertising scripts, and we do not use advertising cookies or cross-site tracking pixels. If advertising is enabled in the future, Google and other third-party vendors may place or read cookies, web beacons or similar identifiers on your browser and may receive IP addresses and page URLs to deliver and measure ads and help prevent fraud. Google may use advertising cookies, including the DoubleClick cookie, to serve ads based on prior visits to this or other websites. Other vendors may use similar technologies according to their own policies.</p>
+      <p>We will update this policy before enabling advertising and implement applicable consent requirements. Learn more about <a href="https://www.google.com/policies/privacy/partners/" className="font-semibold underline underline-offset-2">how Google uses information from sites that use its services</a> and <a href="https://adssettings.google.com/" className="font-semibold underline underline-offset-2">Google ad settings</a>, including controls for personalized advertising. The current Google sign-in option is separate from advertising; any Google-managed sign-in cookies are described above.</p>
+    </Section>
+
     <Section title="Your rights and contact">
-      <p>Depending on where you live, you may request access, correction, export or deletion of personal data under applicable privacy laws. Contact <a href={`mailto:${LEGAL_MAILBOX}`} className="font-semibold underline underline-offset-2">{LEGAL_MAILBOX}</a>. General questions: <a href={`mailto:${SUPPORT_MAILBOX}`} className="font-semibold underline underline-offset-2">{SUPPORT_MAILBOX}</a>.</p>
+      <p>Depending on where you live, you may request access, correction, export or deletion of personal data under applicable privacy laws. Contact <a href={`mailto:${LEGAL_MAILBOX}`} className="font-semibold underline underline-offset-2">{LEGAL_MAILBOX}</a>. General questions: <a href={`mailto:${SUPPORT_MAILBOX}`} className="font-semibold underline underline-offset-2">{SUPPORT_MAILBOX}</a>. More information is available on our <Link to="/contact" className="font-semibold underline underline-offset-2">contact page</Link>.</p>
     </Section>
 
     <Section title="Children and changes">
