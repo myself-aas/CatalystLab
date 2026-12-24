@@ -1,14 +1,19 @@
 import React, { Suspense, useEffect } from 'react';
-import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MaterialWebLoader } from './components/MaterialWebLoader';
 import { BrandSplashMark } from './components/BrandSplashMark';
+import { PublicFooter, PublicHeader } from './components/PublicChrome';
 import { LabPage } from './pages/LabPage';
 import { AuthPage } from './pages/AuthPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
 const PrivacyPage = React.lazy(() => import('./pages/PrivacyPage').then((module) => ({ default: module.PrivacyPage })));
 const TermsPage = React.lazy(() => import('./pages/TermsPage').then((module) => ({ default: module.TermsPage })));
+const BlogPage = React.lazy(() => import('./pages/PublicPages').then((module) => ({ default: module.BlogPage })));
+const BlogArticlePage = React.lazy(() => import('./pages/PublicPages').then((module) => ({ default: module.BlogArticlePage })));
+const AboutPage = React.lazy(() => import('./pages/PublicPages').then((module) => ({ default: module.AboutPage })));
+const ContactPage = React.lazy(() => import('./pages/PublicPages').then((module) => ({ default: module.ContactPage })));
 const ConversationPage = React.lazy(() =>
   import('./pages/ConversationPage').then((module) => ({ default: module.ConversationPage })),
 );
@@ -45,15 +50,7 @@ export const App: React.FC = () => {
       </a>
       <ScrollToTop />
       <MaterialWebLoader />
-      {!isWorkspace && (
-        <header className="lab-legal-header">
-          <Link to="/" className="lab-brand" aria-label="clab Build Space home">
-            <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-            <span><strong>clab</strong><small>BUILD SPACE</small></span>
-          </Link>
-          <Link to="/" className="lab-legal-back">Back to workspace</Link>
-        </header>
-      )}
+      {!isWorkspace && <PublicHeader />}
 
       <main id="main-content" className={`flex-1 w-full ${isWorkspace ? 'lab-route-main' : ''}`}>
         <ErrorBoundary variant="route">
@@ -65,6 +62,10 @@ export const App: React.FC = () => {
               <Route path="/login" element={<AuthPage />} />
               <Route path="/signup" element={<AuthPage />} />
               <Route path="/chat" element={<ConversationPage />} />
+              <Route path="/blog" element={<BlogPage />} />
+              <Route path="/blog/:slug" element={<BlogArticlePage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/contact" element={<ContactPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route path="*" element={<NotFoundPage />} />
@@ -72,6 +73,7 @@ export const App: React.FC = () => {
           </Suspense>
         </ErrorBoundary>
       </main>
+      {!isWorkspace && <PublicFooter />}
     </div>
   );
 };

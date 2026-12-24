@@ -20,7 +20,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "db:migrate": "node scripts/migrate-db.mjs",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "test": "vitest run --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
