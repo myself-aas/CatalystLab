@@ -12,7 +12,7 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env.development.local'), qui
 dotenv.config({ quiet: true });
 
 function resolveDistDir(): string {
-  return typeof __dirname !== 'undefined' ? path.resolve(__dirname) : path.join(process.cwd(), 'dist');
+  return typeof __dirname !== 'undefined' ? path.join(__dirname, 'client') : path.join(process.cwd(), 'dist', 'client');
 }
 
 async function startServer(): Promise<void> {

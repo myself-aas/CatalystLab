@@ -1,0 +1,75 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { User } from 'firebase/auth';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthPage } from '../../pages/AuthPage';
+import { signInWithEmail, signInWithGoogle, signUpWithEmail, subscribeFirebaseAuth } from '../../lib/firebase';
+
+vi.mock('../../lib/firebaseConfig', () => ({ isFirebaseConfigured: () => true }));
+vi.mock('../../lib/firebase', () => ({
+  subscribeFirebaseAuth: vi.fn(), signInWithEmail: vi.fn(), signUpWithEmail: vi.fn(), signInWithGoogle: vi.fn(),
+  describeFirebaseAuthError: () => 'Sign-in failed',
+}));
+
+const subscribe = vi.mocked(subscribeFirebaseAuth);
+const email = vi.mocked(signInWithEmail);
+const signup = vi.mocked(signUpWithEmail);
+const google = vi.mocked(signInWithGoogle);
+
+function renderAuth(path = '/login') {
+  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /><Route path="/lab" element={<p>Workspace destination</p>} /></Routes></MemoryRouter>);
+}
+
+function input(name: string, value: string) {
+  const field = document.querySelector(`[name="${name}"]`)!;
+  Object.defineProperty(field, 'value', { configurable: true, writable: true, value });
+  fireEvent.input(field);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  subscribe.mockImplementation((listener) => { listener(null); return () => undefined; });
+  email.mockResolvedValue(undefined);
+  signup.mockResolvedValue(undefined);
+  google.mockResolvedValue(undefined);
+  vi.stubGlobal('scrollTo', vi.fn());
+});
+
+describe('authentication routing', () => {
+  it('redirects successful email sign-in to the workspace', async () => {
+    renderAuth();
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+    expect(email).toHaveBeenCalledWith('person@example.com', 'password123');
+  });
+
+  it('redirects successful account creation and Google sign-in', async () => {
+    const first = renderAuth('/signup');
+    input('name', 'Person');
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+    expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', 'Person');
+    first.unmount();
+
+    renderAuth();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+    expect(google).toHaveBeenCalledOnce();
+  });
+
+  it('preserves a safe project deep link after authentication', async () => {
+    subscribe.mockImplementation((listener) => { listener({ uid: 'owner' } as User); return () => undefined; });
+    render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
+  });
+
+  it('redirects already-authenticated visitors away from the sign-in page', async () => {
+    subscribe.mockImplementation((listener) => { listener({ uid: 'owner' } as User); return () => undefined; });
+    renderAuth();
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+  });
+});

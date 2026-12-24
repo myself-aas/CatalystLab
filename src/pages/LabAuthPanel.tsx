@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
+import { labDestination } from './labNavigation';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean }) {
-  const [mode] = useState<'sign-in' | 'sign-up'>(initialMode);
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string }) {
+  const mode = initialMode;
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -17,6 +18,11 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const [error, setError] = useState('');
   const navigate = useNavigate();
   const firebaseEnabled = isFirebaseConfigured();
+  const destination = labDestination(returnTo);
+
+  useEffect(() => {
+    if (openOnMount) setAuthOpen(true);
+  }, [initialMode, openOnMount]);
 
   useEffect(() => {
     if (!authOpen) return;
@@ -70,6 +76,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       } else {
         await firebaseModule.signInWithEmail(email, password);
       }
+      navigate(destination, { replace: true });
     } catch (error) {
       setError(firebaseModule.describeFirebaseAuthError(error, 'Email/Password'));
     } finally {
@@ -94,6 +101,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
     try {
       await firebaseModule.signInWithGoogle();
+      navigate(destination, { replace: true });
     } catch (googleError) {
       setError(firebaseModule.describeFirebaseAuthError(googleError));
     } finally {
@@ -113,8 +121,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           <a href="#starting-points">Starting points</a>
         </nav>
         <div className="lab-auth-header-actions">
-          <Link className="lab-landing-signin" to="/login">Sign in</Link>
-          <Link className="lab-landing-signin lab-landing-signup" to="/signup">Create account <LabIcon name="arrow_forward" /></Link>
+          <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>Sign in</Link>
+          <Link className="lab-landing-signin lab-landing-signup" to="/signup" state={{ returnTo: destination }}>Create account <LabIcon name="arrow_forward" /></Link>
         </div>
       </header>
 
@@ -137,7 +145,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             rows={3}
           />
           <div className="lab-brief-footer">
-            <span><LabIcon name="code" /> React + Vite workspace</span>
+            <span><LabIcon name="code" /> React workspace</span>
             <button className="lab-brief-submit" type="submit">Start a project <LabIcon name="arrow_forward" /></button>
           </div>
         </form>
@@ -146,7 +154,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         <div className="lab-landing-preview" aria-label="Preview of the code and live preview workspace">
           <div className="lab-preview-topbar">
             <div className="lab-preview-dots" aria-hidden="true"><i /><i /><i /></div>
-            <span>untitled-project <b>·</b> React + Vite</span>
+            <span>untitled-project <b>·</b> React / Sandpack</span>
             <span className="lab-preview-saved"><i /> Saved</span>
           </div>
           <div className="lab-preview-body">
@@ -285,7 +293,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
 
             <p className="lab-auth-switch">
               {mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}
-              <Link to={mode === 'sign-in' ? '/signup' : '/login'}>
+              <Link to={mode === 'sign-in' ? '/signup' : '/login'} state={{ returnTo: destination }}>
                 {mode === 'sign-in' ? 'Create an account' : 'Sign in'}
               </Link>
             </p>

@@ -1,9 +1,7 @@
+import { CHAT_LIMITS, type ChatMessage } from './chatHistory';
 import { isModelId, type ModelId } from './models';
 
-export interface ChatMessage {
-  role: 'user' | 'assistant';
-  content: string;
-}
+export type { ChatMessage } from './chatHistory';
 
 interface ChatInput {
   model: ModelId;
@@ -23,9 +21,9 @@ export interface WorkerBindings {
 }
 
 const MAX_BODY_BYTES = 24 * 1024;
-const MAX_MESSAGES = 20;
-const MAX_MESSAGE_LENGTH = 4_000;
-const MAX_TOTAL_LENGTH = 16_000;
+const MAX_MESSAGES = CHAT_LIMITS.messages;
+const MAX_MESSAGE_LENGTH = CHAT_LIMITS.messageLength;
+const MAX_TOTAL_LENGTH = CHAT_LIMITS.totalLength;
 const MAX_OUTPUT_TOKENS = 1_024;
 
 function jsonError(message: string, status: number): Response {

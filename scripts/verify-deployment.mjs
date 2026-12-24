@@ -55,6 +55,11 @@ async function run() {
   const api404Body = await api404.json().catch(() => null);
   check(api404.status === 404 && api404Body?.ok === false, 'Unknown API routes return JSON 404s');
 
+  for (const artifact of ['/server.cjs', '/server.cjs.map', '/client/server.cjs', '/client/server.cjs.map']) {
+    const response = await fetch(`${baseUrl}${artifact}`);
+    check(response.status === 404, `${artifact} is not publicly served`);
+  }
+
   if (failures.length) {
     console.error(`\n[verify-deploy] FAILED (${failures.length} check(s) failed).`);
     process.exit(1);

@@ -139,7 +139,7 @@ body[data-lab-selecting='true'] [data-lab-hover='true'] { outline: 2px solid rgb
 @media (max-width: 680px) {
   .portfolio-shell { padding: 0 18px; }
   .preview-nav nav { gap: 13px; font-size: 11px; }
-  .hero { padding: 38px 26px; min-height: 430px; }
+  .hero { padding: max(0px, calc(var(--lab-hero-padding) - 34px)) 26px; min-height: 430px; }
   .hero-art { width: 120px; position: absolute; opacity: .35; right: 20px; top: 160px; }
   .hero { position: relative; }
   .feature-card { grid-template-columns: 1fr; gap: 10px; }
@@ -150,9 +150,17 @@ body[data-lab-selecting='true'] [data-lab-hover='true'] { outline: 2px solid rgb
 `,
 };
 
+const INSPECTOR_VARIABLE = /^--lab-(?:hero|feature-card|call-to-action)-(?:surface|padding|radius)$/;
+
+export function cssVariableValue(source: string, name: string): string | undefined {
+  if (!INSPECTOR_VARIABLE.test(name)) return undefined;
+  return source.match(new RegExp(`(?:^|[;{])\\s*${name}\\s*:\\s*([^;}]+)`))?.[1].trim();
+}
+
 export function cssWithVariable(source: string, name: string, value: string): string {
-  if (!/^--lab-(?:hero|feature-card|call-to-action)-(?:surface|padding|radius)$/.test(name)) return source;
-  const declaration = new RegExp(`(^\\s*${name}\\s*:\\s*)[^;]+;`, 'm');
-  if (declaration.test(source)) return source.replace(declaration, `$1${value};`);
-  return source.replace(/:root\s*\{/, (root) => `${root}\n  ${name}: ${value};`);
+  if (!INSPECTOR_VARIABLE.test(name)) return source;
+  const declaration = new RegExp(`(^|[;{])(\\s*${name}\\s*:\\s*)[^;}]+`);
+  if (declaration.test(source)) return source.replace(declaration, (_match, prefix: string, property: string) => `${prefix}${property}${value}`);
+  if (/:root\s*\{/.test(source)) return source.replace(/:root\s*\{/, (root) => `${root}\n  ${name}: ${value};`);
+  return `${source}\n:root { ${name}: ${value}; }\n`;
 }

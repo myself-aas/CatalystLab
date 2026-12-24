@@ -7,15 +7,13 @@ import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labFetcher, labMutation } from './labApi';
-import type { LabFiles } from './labTemplates';
 import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
 import type { LabProject, LabProjectSummary } from './labTypes';
+import { clearProjectDraft, useProjectAutosave } from './useProjectAutosave';
 import './lab.css';
 
 interface ProjectsResponse { projects: LabProjectSummary[] }
 interface ProjectResponse { project: LabProject }
-
-type SaveStatus = 'saved' | 'saving' | 'error';
 
 const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ default: module.LabWorkspace })));
 
@@ -56,13 +54,14 @@ export function LabPage() {
     };
   }, [firebaseEnabled]);
   const signedIn = firebaseUser !== null;
+  const owner = firebaseUser?.uid;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
-    signedIn ? '/api/lab/projects' : null,
-    labFetcher,
+    owner ? ['/api/lab/projects', owner] as const : null,
+    ([url]) => labFetcher<ProjectsResponse>(url),
   );
-  const { data: selectedResponse, error: projectError, isLoading: projectLoading } = useSWR<ProjectResponse>(
-    signedIn && projectId ? `/api/lab/projects/${encodeURIComponent(projectId)}` : null,
-    labFetcher,
+  const { data: selectedResponse, error: projectError, isLoading: projectLoading, mutate: mutateProject } = useSWR<ProjectResponse>(
+    owner && projectId ? [`/api/lab/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
+    ([url]) => labFetcher<ProjectResponse>(url),
   );
   useEffect(() => {
     const previousTitle = document.title;
@@ -76,10 +75,10 @@ export function LabPage() {
     };
   }, []);
 
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>('saved');
-  const [saveError, setSaveError] = useState('');
   const [pageError, setPageError] = useState('');
   const [creating, setCreating] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [pendingBrief, setPendingBrief] = useState(() => {
     try {
       return window.sessionStorage.getItem('clab.pendingBrief')?.trim() ?? '';
@@ -96,56 +95,7 @@ export function LabPage() {
     }
   });
   const pendingBriefAutoStarted = useRef(false);
-  const revisionRef = useRef(0);
-  const pendingSave = useRef<{ files: LabFiles; name: string } | null>(null);
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saving = useRef(false);
   const project = selectedResponse?.project;
-
-  useEffect(() => {
-    if (project) revisionRef.current = project.revision;
-  }, [project?.id, project?.revision]);
-
-  const persistChanges = useCallback((files: LabFiles, name: string) => {
-    if (!projectId) return;
-    pendingSave.current = { files, name };
-    setSaveStatus('saving');
-    setSaveError('');
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-
-    saveTimer.current = setTimeout(async () => {
-      if (saving.current) return;
-      const snapshot = pendingSave.current;
-      if (!snapshot) return;
-      pendingSave.current = null;
-      saving.current = true;
-
-      try {
-        const result = await labMutation<ProjectResponse>(`/api/lab/projects/${encodeURIComponent(projectId)}`, 'PUT', {
-          ...snapshot,
-          revision: revisionRef.current,
-        });
-        revisionRef.current = result.project.revision;
-        setSaveStatus('saved');
-        void mutateList();
-      } catch (error) {
-        setSaveStatus('error');
-        setSaveError(error instanceof Error ? error.message : 'Changes could not be saved.');
-      } finally {
-        saving.current = false;
-        if (pendingSave.current) {
-          saveTimer.current = setTimeout(() => {
-            const next = pendingSave.current;
-            if (next) persistChanges(next.files, next.name);
-          }, 0);
-        }
-      }
-    }, 700);
-  }, [mutateList, projectId]);
-
-  useEffect(() => () => {
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-  }, []);
 
   const createProject = useCallback(async (brief = '') => {
     setCreating(true);
@@ -187,6 +137,21 @@ export function LabPage() {
     void createProject(pendingBrief);
   }, [creating, createProject, pendingBrief, projectId, signedIn]);
 
+  async function deleteProject(id: string) {
+    setDeletingId(id);
+    setPageError('');
+    try {
+      await labMutation<void>(`/api/lab/projects/${encodeURIComponent(id)}`, 'DELETE');
+      if (owner) clearProjectDraft(owner, id);
+      await mutateList();
+      setConfirmDeleteId(null);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Project could not be deleted.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   function handleSignOut() {
     // Keep Firebase unloaded when the deployment lacks required config.
     if (firebaseEnabled && firebaseUser) {
@@ -200,7 +165,7 @@ export function LabPage() {
     return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
   }
 
-  if (!firebaseUser) return <LabAuthPanel />;
+  if (!firebaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
 
   if (projectId) {
     if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
@@ -214,11 +179,12 @@ export function LabPage() {
     }
     return (
       <Suspense fallback={<main className="lab-loading"><p>Opening the editor…</p></main>}>
-        <LabWorkspace
+        <ProjectEditor
+          key={`${owner}:${project.id}`}
+          owner={firebaseUser.uid}
           project={project}
-          saveStatus={saveStatus}
-          saveError={saveError}
-          onProjectChange={persistChanges}
+          onSaved={() => void mutateList()}
+          onReload={() => void mutateProject()}
           onClose={() => navigate('/lab')}
         />
       </Suspense>
@@ -263,10 +229,19 @@ export function LabPage() {
         ) : projects.length ? (
           <div className="lab-project-grid">
             {projects.map((item) => (
-              <button key={item.id} className="lab-project-card" type="button" onClick={() => navigate(`/lab/${item.id}`)}>
-                <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / VITE</span></span>
-                <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
-              </button>
+              <div key={item.id} className="lab-project-card-wrap">
+                <button className="lab-project-card" type="button" onClick={() => navigate(`/lab/${item.id}`)}>
+                  <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / SANDPACK</span></span>
+                  <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
+                </button>
+                <button type="button" className="lab-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><LabIcon name="delete" /></button>
+                {confirmDeleteId === item.id && (
+                  <div className="lab-project-delete-confirm" role="group" aria-label={`Confirm deletion of ${item.name}`}>
+                    <span>Delete this project permanently?</span>
+                    <div><button type="button" onClick={() => setConfirmDeleteId(null)}>Cancel</button><button type="button" disabled={deletingId === item.id} onClick={() => void deleteProject(item.id)}>{deletingId === item.id ? 'Deleting…' : 'Delete project'}</button></div>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         ) : (
@@ -279,7 +254,7 @@ export function LabPage() {
         )}
 
         <section className="lab-roadmap" aria-label="Framework support">
-          <div><span className="lab-roadmap-icon"><LabIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React + Vite is live first; Next.js and Angular adapters are planned next.</p></div></div>
+          <div><span className="lab-roadmap-icon"><LabIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React is live in Sandpack; Next.js and Angular adapters are planned next.</p></div></div>
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
         <p className="lab-home-note">
@@ -288,5 +263,46 @@ export function LabPage() {
         <p className="lab-home-legal"><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </main>
+  );
+}
+
+function ProjectEditor({ owner, project, onSaved, onReload, onClose }: {
+  owner: string;
+  project: LabProject;
+  onSaved: () => void;
+  onReload: () => void;
+  onClose: () => void;
+}) {
+  const autosave = useProjectAutosave(owner, project, onSaved);
+  const [editorKey, setEditorKey] = useState(0);
+  const [latestProject, setLatestProject] = useState<LabProject | null>(null);
+
+  async function close() {
+    if (await autosave.flush()) onClose();
+  }
+
+  async function discard() {
+    const latest = await autosave.discard();
+    if (!latest) return;
+    setLatestProject(latest);
+    setEditorKey((value) => value + 1);
+    onReload();
+  }
+
+  return (
+    <LabWorkspace
+      key={editorKey}
+      project={latestProject ?? project}
+      initialSnapshot={editorKey ? null : autosave.initialSnapshot}
+      saveStatus={autosave.status}
+      saveError={autosave.error}
+      conflict={autosave.conflict}
+      onProjectChange={autosave.enqueue}
+      onRetry={() => void autosave.retry()}
+      onOverwrite={() => void autosave.overwrite()}
+      onDiscard={() => void discard()}
+      onLeave={onClose}
+      onClose={() => void close()}
+    />
   );
 }

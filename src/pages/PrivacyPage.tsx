@@ -13,7 +13,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 export const PrivacyPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
     <SEOHead title="Privacy Policy" description="How CatalystLab Build Space handles account, project and preview data." canonicalPath="/privacy" robots="noindex, nofollow" />
-    <p className="kicker kicker--amber">Build Space · Effective 2026-12-14</p>
+    <p className="kicker kicker--amber">Build Space · Effective 2026-12-24</p>
     <h1 className="h-1 mt-2">Privacy policy</h1>
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
 
@@ -29,7 +29,8 @@ export const PrivacyPage: React.FC = () => (
     </Section>
 
     <Section title="Cookies and browser storage">
-      <p>Secure session cookies are required to sign in and authorize private project operations. The workspace does not use advertising cookies or cross-site tracking pixels.</p>
+      <p>Firebase Authentication manages browser sign-in persistence. The workspace sends a Firebase ID token in the Authorization header for private project operations; it does not use a CatalystLab session cookie. The Google sign-in popup may use Google-managed cookies according to Google’s policies.</p>
+      <p>Browser session storage holds a pending project brief and starter choice during sign-in. Local browser storage may retain unsaved project names and source for recovery, scoped to your account and project; these drafts are removed after a successful save, when you discard them, or when you delete the project. Clearing site data also removes local copies. The workspace does not use advertising cookies or cross-site tracking pixels.</p>
     </Section>
 
     <Section title="Your rights and contact">
