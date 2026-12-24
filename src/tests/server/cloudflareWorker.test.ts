@@ -28,6 +28,9 @@ describe('Cloudflare workspace routing', () => {
     const sitemap = new Request('https://www.example.com/sitemap.xml');
     await worker.fetch(sitemap, env());
     expect(assetFetch).toHaveBeenLastCalledWith(sitemap);
+    const ads = new Request('https://www.example.com/ads.txt');
+    await worker.fetch(ads, env());
+    expect(assetFetch).toHaveBeenLastCalledWith(ads);
   });
 
   it('returns a real 404 for missing pages and redirects duplicate HTML once', async () => {

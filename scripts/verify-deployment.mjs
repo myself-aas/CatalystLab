@@ -3,6 +3,13 @@
  * Smoke-check public content, private routes and production response headers.
  * Usage: node scripts/verify-deployment.mjs http://127.0.0.1:3000
  */
+import path from 'node:path';
+import dotenv from 'dotenv';
+
+for (const file of ['.env.production.local', '.env.production', '.env.local', '.env']) {
+  dotenv.config({ path: path.resolve(file), quiet: true });
+}
+
 const baseUrl = (process.argv[2] || process.env.VERIFY_BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 const failures = [];
 
@@ -55,6 +62,17 @@ async function run() {
   const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
   const sitemapText = await sitemap.text();
   check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/lab<'), 'Sitemap includes public guides and excludes private workspace');
+
+  const publisherId = process.env.ADSENSE_PUBLISHER_ID?.trim();
+  if (publisherId) {
+    const ads = await fetch(`${baseUrl}/ads.txt`);
+    const adsText = await ads.text();
+    check(/^pub-\d{16}$/.test(publisherId), 'Configured AdSense publisher ID has the expected format');
+    check(ads.status === 200 && (ads.headers.get('content-type') || '').includes('text/plain'), 'ads.txt is served as plain text');
+    check(adsText.trim() === `google.com, ${publisherId}, DIRECT, f08c47fec0942fa0`, 'ads.txt authorizes the configured Google seller');
+  } else {
+    console.log('  [SKIP] ads.txt is optional until the real AdSense publisher ID is configured');
+  }
 
   const missing = await fetch(`${baseUrl}/blog/missing`);
   check(missing.status === 404 && (missing.headers.get('x-robots-tag') || '').includes('noindex'), 'Unknown public pages return a real noindex 404');
