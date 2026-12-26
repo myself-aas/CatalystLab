@@ -1,4 +1,4 @@
-# CLAB — Phase 0 budget and free-tier gates
+# CLAB — Budget and free-tier gates
 
 - Decision: `ASSET_STORE=supabase`
 - Scope: published free-tier ceilings and the connected Supabase project were checked; the Cloudflare account plan, R2 activation, DNS, and SSL were not accessible. No payment method was supplied or requested.
@@ -39,6 +39,13 @@ Assumptions, not measured traffic: 10 page views/tenant/day; 4 Worker requests/p
 | 1,000 | 40,000 | 1,000 | 3,000 | Workers requests at 2,500 tenants; no modeled ceiling reached |
 
 At 200 files/deploy, R2 would consume 200 Class A operations per deploy (60,000 / 600,000 / 6,000,000 per 30 days at 10 / 100 / 1,000 tenants), so its 1M monthly ceiling would bind at about 167 tenants if every tenant deployed daily. R2 is not selected. Supabase Storage has 1 GB and 5 GB egress; asset size, retained versions and cache misses can bind sooner than Worker requests. The dashboard must measure these separately; no usage is claimed here.
+
+## Phase 1 — routing foundation
+
+- Implementation budget: **0** additional production requests; no DNS, Worker, or certificate was changed. Wrangler dry runs are local and do not validate cloud entitlements.
+- The four edge Workers and existing marketing Worker expose `GET/HEAD /__health`. The default published Worker Free ceiling is 100,000 requests/day; actual account usage is not available and is reported as `null` until a non-secret UTC usage snapshot is supplied as `REQUESTS_USED_TODAY`. The health response identifies that source instead of presenting an invented balance.
+- Production Wrangler configurations disable `workers.dev` and preview URLs. The existing root default remains unchanged; explicit production routing is opt-in. See [`docs/routing.md`](docs/routing.md) for ownership checks, precedence, rollback and live acceptance.
+- R2 remains unverified and unselected; `ASSET_STORE=supabase` remains unchanged. No D1 database, R2 bucket, Queue, or asset binding was added in this phase.
 
 ## Verification
 

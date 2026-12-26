@@ -1,0 +1,10 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "deploy-api",
+  "main": "../../src/workers/deploy-api.ts",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "api.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
+  "observability": { "enabled": true }
+}

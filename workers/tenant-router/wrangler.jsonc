@@ -1,0 +1,11 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tenant-router",
+  "main": "../../src/workers/tenant-router.ts",
+  "compatibility_date": "2026-12-08",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
+  "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
+  "observability": { "enabled": true }
+}

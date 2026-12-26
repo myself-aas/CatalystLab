@@ -57,7 +57,7 @@ Both IDs must be independently verified; never accept a mapping from an untruste
 ## Deployment
 
 - **Express/Docker:** deploy the root `Dockerfile` with runtime `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`), and `APP_ORIGIN` set to the browser-facing origin. Apply `npm run db:migrate` before serving traffic. Public `VITE_SUPABASE_*` values and `VITE_APP_ORIGIN` are Docker build arguments; they must be supplied at build time, not at runtime.
-- **Cloudflare Workers:** run `npm run build`, then `npx wrangler deploy` only when ready. The Worker publishes `dist/client` and forwards `/api/*` to the Express host. Set the Worker secret `API_ORIGIN` to the HTTPS Express origin (for example, `npx wrangler secret put API_ORIGIN`); do not include a path. Keep `APP_ORIGIN` on Express aligned with the public Cloudflare origin so browser mutations pass the origin check. Without `API_ORIGIN`, API requests return JSON 503 rather than the SPA shell. The separate AI chat Worker is independent.
+- **Cloudflare Workers:** run `npm run build`, then `npx wrangler deploy --env=""` for the existing default configuration only when ready. The Worker publishes `dist/client` and forwards `/api/*` to the Express host. Set the Worker secret `API_ORIGIN` to the HTTPS Express origin (for example, `npx wrangler secret put API_ORIGIN`); do not include a path. Keep `APP_ORIGIN` on Express aligned with the public Cloudflare origin so browser mutations pass the origin check. Without `API_ORIGIN`, API requests return JSON 503 rather than the SPA shell. The separate AI chat Worker is independent. Phase 1 edge Worker configurations and live routing gates are documented in [`docs/routing.md`](docs/routing.md); production routing is opt-in and was not published here.
 - **GitHub Actions:** the manual Deploy workflow builds, verifies and uploads an artifact; it does not deploy. Configure public `VITE_SUPABASE_*` and origin values as repository or `staging`/`production` environment Actions secrets or variables; secrets take precedence. The workflow also accepts `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or anon-key equivalents) as build fallbacks and fails rather than publishing an unconfigured artifact. Set the runtime Supabase values and `DATABASE_URL` on the Express host itself; GitHub Actions secrets do not configure that host.
 - The production server bundle and source map live outside `dist/client` and are never published as static assets.
 
@@ -87,7 +87,8 @@ Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); 
 | `npm test` | Vitest unit and server suites |
 | `npm run typecheck` | TypeScript strict check |
 | `npm run lint` | ESLint |
-| `npm run ci` | Environment, lint, typecheck, tests, build, bundle, Cloudflare dry-run and runtime dependency gates |
+| `npm run ci` | Environment, lint, typecheck, tests, build, bundle, Cloudflare dry-runs and runtime dependency gates |
+| `npm run check:cloudflare:edge` | Dry-run the production marketing route and all four Phase 1 edge Worker configurations without deploying |
 | `npm run verify:deploy` | Smoke-check the running platform and security headers |
 | `npm run sec:secrets` | Scan the working tree for secrets |
 

@@ -4,8 +4,9 @@
 
 - Local Phase 0 deliverables: `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, this document, and a local baseline audit/export utility.
 - Decision: `ASSET_STORE=supabase`. R2 was not activated; this is a conservative fallback, not a claim that the account requires a card.
-- External Phase 0 steps remain open: Cloudflare account/plan and D1, authoritative DNS, Universal SSL, a separate Supabase Free project if required, GitHub App registration, OAuth client registration, and Discord application creation. Phase 1 has not started.
-- No cloud resources or production configuration were changed. No credentials were requested, stored, or echoed.
+- External Phase 0 steps remain open: Cloudflare account/plan and D1, authoritative DNS, Universal SSL, a separate Supabase Free project if required, GitHub App registration, OAuth client registration, and Discord application creation. The formal budget/asset-store acceptance is locally satisfied; production verification remains blocked.
+- Phase 1 local Worker handlers, production-only route configurations, tests and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
+- No credentials were requested, stored, or echoed.
 
 ## 1. R2 activation — attempted, blocked
 
@@ -60,7 +61,7 @@ No Cloudflare account access means the certificate status and exact coverage cou
 |---|---|
 | Google | Arena connector returned `unsupported`; no platform OAuth client registration or verification-cap check was possible. Existing Supabase Google sign-in is not evidence of a new platform OAuth client. |
 | Notion | Arena connector is `disconnected`; no registration or verification review was performed. |
-| Vercel | Arena connector is `disconnected`; no registration or verification review was performed. |
+| Vercel | Arena connector is enabled and `validate_credential` succeeded; `list_projects` filtered to `catalystlab` returned no accessible project. No platform OAuth client registration or verification review was performed. |
 | Supabase | Arena connector is connected for the existing project; that does not register a separate platform OAuth client or establish its scopes/verification requirements. |
 
 Record public client IDs and verification requirements when registration is completed; keep client secrets outside Git and chat. The plan’s Google unverified-user cap remains an assumption until the provider’s current policy is checked.
@@ -83,4 +84,4 @@ The Arena Discord connector returned `unsupported`; no application ID, public ke
 
 ## Next gate
 
-Complete the external prerequisites above, especially Cloudflare account authentication, D1 creation, DNS export and SSL verification. Do not start Phase 1 routing changes until those facts are reconciled and Phase 0 acceptance is explicitly complete. The local budget/asset-store gate can pass independently; that is not proof that external feasibility is complete.
+Complete the external prerequisites above, especially Cloudflare account authentication, D1 creation, DNS export and SSL verification. Do not publish Phase 1 routing changes until those facts are reconciled and Phase 0 external acceptance is explicitly complete. The local budget/asset-store gate and Phase 1 code can pass independently; that is not proof that external feasibility or live routing is complete. See [`docs/routing.md`](routing.md) for the remaining checks and rollback.
