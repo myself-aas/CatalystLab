@@ -13,7 +13,10 @@ describe('PreviewToolbar', () => {
   it('switches among fixed viewport presets accessibly', () => {
     const onViewportChange = vi.fn();
     render(<PreviewToolbar viewport="desktop" onViewportChange={onViewportChange} selectedNode="hero" onComment={vi.fn()} annotations={[]} />);
-    fireEvent.click(screen.getByRole('button', { name: /phone.*390.*844/i }));
+    expect(screen.getByRole('button', { name: 'Phone 390×844' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Tablet 768×1024' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Desktop 1440×900' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Phone 390×844' }));
     expect(onViewportChange).toHaveBeenCalledWith('phone');
   });
   it('captures an anchored comment for the selected preview node', () => {

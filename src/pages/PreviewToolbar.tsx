@@ -34,7 +34,7 @@ export function PreviewToolbar({ viewport, onViewportChange, selectedNode, onCom
       <div className="lab-preview-presets" role="group" aria-label="Preview viewport">
         {(Object.keys(PREVIEW_VIEWPORTS) as PreviewViewport[]).map((key) => {
           const preset = PREVIEW_VIEWPORTS[key];
-          return <button key={key} type="button" aria-pressed={viewport === key} aria-label={`${preset.label} ${preset.width} by ${preset.height}`} onClick={() => onViewportChange(key)}>{preset.label}<span>{preset.width}×{preset.height}</span></button>;
+          return <button key={key} type="button" aria-pressed={viewport === key} onClick={() => onViewportChange(key)}>{preset.label}{' '}<span>{preset.width}×{preset.height}</span></button>;
         })}
       </div>
       <form className="lab-preview-comment-form" onSubmit={submitComment}>

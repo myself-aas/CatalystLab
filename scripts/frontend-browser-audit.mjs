@@ -215,7 +215,7 @@ if (gate) {
     if (result.name === 'workspace' && (!result.promptError?.text?.includes('Unsupported attachment type') || result.promptError.role !== 'status' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
     for (const violation of result.accessibility?.violations || []) {
       if (violation.id === 'label-content-name-mismatch') {
-        for (const node of violation.nodes) if (node.target.some((target) => target.includes('.lab-brand') || target.includes('.lab-example-card') || (result.name === 'standalone-chat' && target === 'a'))) failures.push(`${result.name} ${result.width}: brand label mismatch ${node.target.join(', ')}`);
+        for (const node of violation.nodes) if (result.name === 'workspace' || result.name === 'history' || node.target.some((target) => target.includes('.lab-brand') || target.includes('.lab-example-card') || (result.name === 'standalone-chat' && target === 'a'))) failures.push(`${result.name} ${result.width}: visible label mismatch ${node.target.join(', ')}`);
       }
       if (violation.id !== 'color-contrast') continue;
       for (const node of violation.nodes) {
