@@ -5,7 +5,7 @@ import { ENTITY_NAME, LEGAL_MAILBOX, SUPPORT_MAILBOX } from '../config/site';
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="mt-8">
-    <h2 className="h-3">{title}</h2>
+    <h2 className="type-heading-3">{title}</h2>
     <div className="mt-2 space-y-3 text-[0.92rem] leading-relaxed text-[var(--color-ink-soft)]">{children}</div>
   </section>
 );

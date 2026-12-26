@@ -160,7 +160,7 @@ if (gate) {
   const failures = [];
   for (const result of results) {
     for (const heading of result.headings || []) {
-      if (heading.tag !== 'H1' && !(heading.tag === 'H2' && heading.classes.some((name) => name === 'type-heading-2' || name === 'h-2'))) continue;
+      if (heading.classes.some((name) => /^h-[123]$/.test(name))) failures.push(`${result.name} ${result.width}: ${heading.text} uses a Tailwind height utility as typography`);
       const lineHeight = Number.parseFloat(heading.lineHeight);
       if (Number.isFinite(lineHeight) && heading.height + 0.5 < lineHeight) failures.push(`${result.name} ${result.width}: ${heading.text} height ${heading.height} < line ${lineHeight}`);
       if (heading.next?.tag === 'P' && heading.next.gap < -0.5) failures.push(`${result.name} ${result.width}: ${heading.text} overlaps following copy by ${-heading.next.gap}px`);
