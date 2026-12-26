@@ -82,6 +82,7 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.5",
     "jsdom": "^31.3.0",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
