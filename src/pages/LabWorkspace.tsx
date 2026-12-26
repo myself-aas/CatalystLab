@@ -138,7 +138,28 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   const [historyError, setHistoryError] = useState('');
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<ComponentRef<typeof SandpackPreview> | null>(null);
+  const previewStageRef = useRef<HTMLDivElement>(null);
+  const [previewAvailableWidth, setPreviewAvailableWidth] = useState<number>();
   const lastFiles = useRef(JSON.stringify(sourceFiles(sandpack.files, paths)));
+
+  useEffect(() => {
+    const stage = previewStageRef.current;
+    if (!stage) return;
+    function measure() {
+      if (!stage) return;
+      const style = getComputedStyle(stage);
+      const width = stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
+      if (Number.isFinite(width) && width > 0) setPreviewAvailableWidth(width);
+    }
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(stage);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
 
   useEffect(() => {
     const files = sourceFiles(sandpack.files, filePathsRef.current);
@@ -366,9 +387,9 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           </section>
           <section className="lab-preview-panel" data-viewport={viewport} aria-label="Live preview">
             <div className="lab-panel-heading"><span><LabIcon name="visibility" /> Live preview</span><span className="lab-preview-ready"><span className="lab-status-dot" /> Live</span></div>
-            <PreviewToolbar viewport={viewport} onViewportChange={setViewport} selectedNode={selectedNode} onComment={addAnnotation} annotations={annotations} editDraft={visualEditDraft ? { files: visualEditDraft.files, property: visualEditDraft.input.property, value: visualEditDraft.input.value } : null} onApplyEdit={applyVisualDraft} onDiscardEdit={() => setVisualEditDraft(null)} />
+            <PreviewToolbar viewport={viewport} onViewportChange={setViewport} availableWidth={previewAvailableWidth} selectedNode={selectedNode} onComment={addAnnotation} annotations={annotations} editDraft={visualEditDraft ? { files: visualEditDraft.files, property: visualEditDraft.input.property, value: visualEditDraft.input.value } : null} onApplyEdit={applyVisualDraft} onDiscardEdit={() => setVisualEditDraft(null)} />
             {visualEditError && <p className="lab-preview-error" role="alert">{visualEditError}</p>}
-            <div className="lab-preview-stage">
+            <div ref={previewStageRef} className="lab-preview-stage">
               <SandpackPreview ref={previewRef} />
             </div>
           </section>

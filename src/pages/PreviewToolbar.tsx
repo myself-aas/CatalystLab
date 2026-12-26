@@ -9,9 +9,15 @@ export const PREVIEW_VIEWPORTS: Record<PreviewViewport, { label: string; width: 
 };
 export interface PreviewAnnotation { id: string; nodeId: string; text: string; createdAt: string }
 
+export function previewFit(presetWidth: number, availableWidth: number) {
+  const width = Math.max(0, Math.min(presetWidth, Math.floor(availableWidth)));
+  return { mode: width < presetWidth ? 'fitted' as const : 'actual' as const, width };
+}
+
 interface PreviewToolbarProps {
   viewport: PreviewViewport;
   onViewportChange: (viewport: PreviewViewport) => void;
+  availableWidth?: number;
   selectedNode: string | null;
   onComment: (comment: { nodeId: string; text: string }) => void;
   annotations: PreviewAnnotation[];
@@ -20,8 +26,10 @@ interface PreviewToolbarProps {
   onDiscardEdit?: () => void;
 }
 
-export function PreviewToolbar({ viewport, onViewportChange, selectedNode, onComment, annotations, editDraft, onApplyEdit, onDiscardEdit }: PreviewToolbarProps) {
+export function PreviewToolbar({ viewport, onViewportChange, availableWidth, selectedNode, onComment, annotations, editDraft, onApplyEdit, onDiscardEdit }: PreviewToolbarProps) {
   const [comment, setComment] = useState('');
+  const preset = PREVIEW_VIEWPORTS[viewport];
+  const fit = availableWidth && availableWidth > 0 ? previewFit(preset.width, availableWidth) : null;
   function submitComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = comment.trim();
@@ -42,6 +50,9 @@ export function PreviewToolbar({ viewport, onViewportChange, selectedNode, onCom
         <input id="lab-preview-comment" value={comment} maxLength={500} onChange={(event) => setComment(event.target.value)} placeholder={selectedNode ? `Comment on ${selectedNode}…` : 'Select an element first'} />
         <button type="submit" disabled={!selectedNode || !comment.trim()}>Add comment</button>
       </form>
+      <p className="lab-preview-fit" role="status" aria-live="polite" data-mode={fit?.mode} data-rendered-width={fit?.width}>
+        {fit ? fit.mode === 'actual' ? `Actual size · ${preset.width}×${preset.height}` : `Fitted to panel · ${fit.width} px wide (preset ${preset.width}×${preset.height})` : 'Checking preview fit…'}
+      </p>
       {editDraft && <div className="lab-preview-edit-review" role="group" aria-label="Review visual edit"><p>Unapplied {editDraft.property} edit. Review the change, then approve or discard.</p><button type="button" onClick={onDiscardEdit}>Discard edit</button><button type="button" onClick={onApplyEdit}>Apply edit</button></div>}
       {annotations.length > 0 && <ul className="lab-preview-annotations" aria-label="Preview comments">{annotations.map((item) => <li key={item.id}><strong>{item.nodeId}</strong><span>{item.text}</span></li>)}</ul>}
     </section>

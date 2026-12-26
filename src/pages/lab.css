@@ -720,8 +720,10 @@
 .lab-preview-annotations li strong { color: var(--color-amber); }
 .lab-preview-annotations li span { overflow-wrap: anywhere; }
 .lab-preview-error { margin: 0; padding: 0.35rem 0.7rem; color: var(--color-warn); font-size: 0.65rem; }
+.lab-preview-fit { flex: 1 0 100%; margin: 0; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.4; }
 .lab-preview-panel[data-viewport] .lab-preview-stage { align-items: flex-start; }
-.lab-preview-panel[data-viewport] .lab-preview-stage iframe { flex: 0 0 auto; width: min(100%, var(--lab-viewport-width)); height: var(--lab-viewport-height); min-height: 0; }
+.lab-preview-panel[data-viewport] .lab-preview-stage .sp-preview { flex: 0 1 auto; width: min(100%, var(--lab-viewport-width)); min-width: 0; }
+.lab-preview-panel[data-viewport] .lab-preview-stage iframe { flex: 0 0 auto; width: 100%; height: var(--lab-viewport-height); min-height: 0; }
 .lab-preview-panel[data-viewport="phone"] { --lab-viewport-width: 390px; --lab-viewport-height: 844px; }
 .lab-preview-panel[data-viewport="tablet"] { --lab-viewport-width: 768px; --lab-viewport-height: 1024px; }
 .lab-preview-panel[data-viewport="desktop"] { --lab-viewport-width: 1440px; --lab-viewport-height: 900px; }

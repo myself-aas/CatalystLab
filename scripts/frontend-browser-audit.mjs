@@ -89,7 +89,10 @@ async function collect(page, state) {
   else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
   else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
-  if (state.name === 'workspace' || state.name === 'history') await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
+  if (state.name === 'workspace' || state.name === 'history') {
+    await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
+    await page.locator('.lab-preview-stage iframe').waitFor({ state: 'attached', timeout: 15000 });
+  }
   let historyFocus;
   if (state.name === 'history') {
     await page.getByRole('button', { name: 'History' }).click();
@@ -154,7 +157,12 @@ async function collect(page, state) {
     const composer = document.querySelector('.lab-prompt-composer');
     const editor = document.querySelector('.lab-editor-panel');
     const composerGeometry = composer && editor ? { height: round(composer.getBoundingClientRect().height), editorTop: round(editor.getBoundingClientRect().top), contextOpen: Boolean(document.querySelector('.lab-prompt-context-toggle')?.getAttribute('aria-expanded') === 'true'), contextVisible: Boolean(document.querySelector('.lab-prompt-context') && visible(document.querySelector('.lab-prompt-context'))) } : undefined;
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry };
+    const stage = document.querySelector('.lab-preview-stage');
+    const frame = stage?.querySelector('iframe');
+    const wrapper = stage?.querySelector('.sp-preview');
+    const fit = document.querySelector('.lab-preview-fit');
+    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height) } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -195,6 +203,7 @@ async function collect(page, state) {
   }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   let promptError;
+  let previewFits;
   if (state.name === 'workspace') {
     await page.getByRole('textbox', { name: 'What should we work on?' }).fill('Review this change');
     const contextToggle = page.getByRole('button', { name: /context & attachments/i });
@@ -205,8 +214,14 @@ async function collect(page, state) {
     await page.getByRole('button', { name: 'Review context' }).click();
     await page.locator('.lab-prompt-error').waitFor();
     promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
+    previewFits = [];
+    for (const [viewport, label] of [['phone', 'Phone 390×844'], ['tablet', 'Tablet 768×1024'], ['desktop', 'Desktop 1440×900']]) {
+      await page.getByRole('button', { name: label }).click();
+      await page.waitForFunction((key) => document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') === key && document.querySelector('.lab-preview-fit')?.getAttribute('data-mode'), viewport);
+      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
+    }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, errors };
 }
 
 async function run(state) {
@@ -266,6 +281,18 @@ if (gate) {
       if (!result.composerGeometry || result.composerGeometry.contextOpen || result.composerGeometry.contextVisible || (result.name === 'workspace' && result.composerGeometry.editorTop > (result.width < 700 ? 750 : 450))) failures.push(`${result.name} ${result.width}: default composer is not collapsed or editor starts too low`);
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
+      const preview = result.previewGeometry;
+      if (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame`);
+      if (result.name === 'workspace') {
+        const presets = { phone: [390, 844], tablet: [768, 1024], desktop: [1440, 900] };
+        if (result.previewFits?.length !== 3) failures.push(`${result.name} ${result.width}: preview presets could not be checked`);
+        for (const fit of result.previewFits || []) {
+          const [width, height] = presets[fit.viewport];
+          const expected = Math.min(width, fit.content);
+          const mode = fit.content >= width ? 'actual' : 'fitted';
+          if (fit.mode !== mode || fit.rendered !== expected || Math.abs(fit.frame - expected) > 1 || fit.height !== height || !fit.text.includes(mode === 'actual' ? 'Actual size' : 'Fitted to panel')) failures.push(`${result.name} ${result.width}: ${fit.viewport} preview fit does not match its frame`);
+        }
+      }
     }
     for (const heading of result.headings || []) {
       if (heading.classes.some((name) => /^h-[123]$/.test(name))) failures.push(`${result.name} ${result.width}: ${heading.text} uses a Tailwind height utility as typography`);
