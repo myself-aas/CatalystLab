@@ -39,6 +39,12 @@ export function authCallbackUrl(destination: unknown = '/lab', popupFlow?: strin
   return url.toString();
 }
 
+function signupCallbackUrl(destination: unknown): string {
+  const url = new URL(authCallbackUrl(destination));
+  url.searchParams.set('authAction', 'signup');
+  return url.toString();
+}
+
 function callbackParameters(): URLSearchParams {
   const url = new URL(window.location.href);
   const params = new URLSearchParams(url.hash.slice(1));
@@ -66,8 +72,8 @@ function cleanAuthCallback(): void {
   if (changed) window.history.replaceState(window.history.state, '', url.toString());
 }
 
-function emailVerificationType(value: string | null): 'signup' | 'email' | 'invite' | 'magiclink' | null {
-  return value === 'signup' || value === 'email' || value === 'invite' || value === 'magiclink' ? value : null;
+function emailVerificationType(value: string | null): 'signup' | 'email' | 'invite' | 'magiclink' | 'recovery' | null {
+  return value === 'signup' || value === 'email' || value === 'invite' || value === 'magiclink' || value === 'recovery' ? value : null;
 }
 
 /** Completes PKCE or email verification once, including when React remounts or a popup is used. */
@@ -142,14 +148,32 @@ export async function signInWithEmail(email: string, password: string): Promise<
 }
 
 /** Supabase returns a user without a session when email confirmation is required. */
-export async function signUpWithEmail(email: string, password: string, name: string, destination: unknown = '/lab'): Promise<EmailSignUpResult> {
+export async function signUpWithEmail(email: string, password: string, name = '', destination: unknown = '/lab'): Promise<EmailSignUpResult> {
   const displayName = name.trim();
   const { data, error } = await requireClient().signUp({
     email: email.trim(), password,
-    options: { emailRedirectTo: authCallbackUrl(destination), data: displayName ? { full_name: displayName, name: displayName } : {} },
+    options: { emailRedirectTo: signupCallbackUrl(destination), data: displayName ? { full_name: displayName, name: displayName } : {} },
   });
   if (error) throw error;
   return data.session?.user && !data.session.user.is_anonymous ? 'signed-in' : 'confirmation-required';
+}
+
+export async function resendSignupConfirmation(email: string, destination: unknown = '/lab'): Promise<void> {
+  const { error } = await requireClient().resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: signupCallbackUrl(destination) } });
+  if (error) throw error;
+}
+
+export async function requestPasswordReset(email: string, destination: unknown = '/lab'): Promise<void> {
+  const redirect = new URL(authCallbackUrl(destination));
+  redirect.searchParams.set('authAction', 'recovery');
+  const { error } = await requireClient().resetPasswordForEmail(email.trim(), { redirectTo: redirect.toString() });
+  if (error) throw error;
+}
+
+export async function updatePassword(password: string): Promise<void> {
+  const { data, error } = await requireClient().updateUser({ password });
+  if (error) throw error;
+  if (!data.user || data.user.is_anonymous) throw authFailure('session_missing', 'Password recovery did not create a session.');
 }
 
 /** Uses Supabase OAuth; Google is reached through Supabase's provider redirect. */
@@ -249,7 +273,7 @@ export async function signOutSupabase(): Promise<void> {
   try { await requireClient().signOut({ scope: 'local' }); } catch { /* The API still rejects stale tokens. */ }
 }
 
-export function describeSupabaseAuthError(error: unknown, provider: 'Google' | 'Email/Password' = 'Google'): string {
+export function describeSupabaseAuthError(error: unknown, provider: 'Google' | 'Email/Password' | 'Password reset' | 'Email confirmation' | 'Password update' = 'Google'): string {
   const code = errorCode(error);
   switch (code) {
     case 'popup_closed_by_user':
@@ -262,9 +286,9 @@ export function describeSupabaseAuthError(error: unknown, provider: 'Google' | '
     case 'web_storage_unsupported':
       return 'Google sign-in needs browser storage. Allow site data or open this page in a regular browser tab and try again.';
     case 'provider_disabled':
-      return 'Google sign-in is not enabled for this Supabase project.';
+      return 'Google sign-in is unavailable right now. Try email instead or try again later.';
     case 'validation_failed':
-      return 'Supabase could not validate this sign-in request. Check the configured redirect URL and try again.';
+      return 'We couldn’t complete sign-in. Please try again, or use email instead.';
     case 'provider_email_needs_verification':
       return 'Verify your email with Google before signing in.';
     case 'invalid_credentials':
@@ -292,7 +316,7 @@ export function describeSupabaseAuthError(error: unknown, provider: 'Google' | '
     case 'otp_expired':
       return 'This sign-in link expired or was opened in a different browser. Start again from the sign-in page.';
     case 'not_configured':
-      return 'Sign-in is not configured for this deployment.';
+      return 'Account services are temporarily unavailable. Please try again shortly.';
     case 'session_missing':
       return 'Sign-in did not finish. Please try again.';
     case 'popup_timeout':
@@ -301,6 +325,9 @@ export function describeSupabaseAuthError(error: unknown, provider: 'Google' | '
       return 'This sign-in link could not be completed. Please start again.';
     default:
       if (error instanceof TypeError || (error instanceof Error && /fetch|network/i.test(error.message))) return 'The network could not be reached. Check your connection and try again.';
-      return `${provider} sign-in failed. Please try again.`;
+      if (provider === 'Password reset') return 'We couldn’t send the reset email. Please try again.';
+      if (provider === 'Email confirmation') return 'We couldn’t resend the confirmation email. Please try again.';
+      if (provider === 'Password update') return 'We couldn’t update your password. Please try again.';
+      return `${provider === 'Email/Password' ? 'Email' : provider} sign-in failed. Please try again.`;
   }
 }

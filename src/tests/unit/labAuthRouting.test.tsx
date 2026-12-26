@@ -6,12 +6,13 @@ import { AuthPage } from '../../pages/AuthPage';
 import { LabAuthPanel } from '../../pages/LabAuthPanel';
 import { googleRedirectDestination, rememberGoogleRedirectDestination } from '../../pages/labNavigation';
 import { prefersGoogleRedirect } from '../../lib/supabaseConfig';
-import { completeAuthRedirect, notifyAuthPopup, redirectToGoogle, signInWithEmail, signInWithGoogle, signUpWithEmail, subscribeSupabaseAuth } from '../../lib/supabase';
+import { completeAuthRedirect, notifyAuthPopup, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '../../lib/supabase';
 
 vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => true, prefersGoogleRedirect: vi.fn() }));
 vi.mock('../../lib/supabase', () => ({
   subscribeSupabaseAuth: vi.fn(), signInWithEmail: vi.fn(), signUpWithEmail: vi.fn(), signInWithGoogle: vi.fn(),
   redirectToGoogle: vi.fn(), completeAuthRedirect: vi.fn(), notifyAuthPopup: vi.fn(),
+  requestPasswordReset: vi.fn(), resendSignupConfirmation: vi.fn(), updatePassword: vi.fn(), signOutSupabase: vi.fn(),
   shouldRedirectGoogleSignIn: (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && ['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'].includes(String(error.code)),
   describeSupabaseAuthError: () => 'Sign-in failed',
 }));
@@ -49,6 +50,10 @@ beforeEach(() => {
   google.mockResolvedValue(undefined);
   redirect.mockResolvedValue(undefined);
   redirectResult.mockResolvedValue(null);
+  vi.mocked(requestPasswordReset).mockResolvedValue(undefined);
+  vi.mocked(resendSignupConfirmation).mockResolvedValue(undefined);
+  vi.mocked(updatePassword).mockResolvedValue(undefined);
+  vi.mocked(signOutSupabase).mockResolvedValue(undefined);
   prefersRedirect.mockReturnValue(false);
   vi.spyOn(window, 'open').mockReturnValue(popup);
   vi.stubGlobal('scrollTo', vi.fn());
@@ -67,12 +72,169 @@ describe('authentication routing', () => {
   it('keeps signup open when Supabase requires email confirmation', async () => {
     signup.mockResolvedValue('confirmation-required');
     renderAuth('/signup');
-    input('name', 'Person');
+    expect(document.querySelector('[name="name"]')).not.toBeInTheDocument();
     input('email', 'person@example.com');
     input('password', 'password123');
     fireEvent.submit(document.querySelector('form.lab-auth-form')!);
-    expect(await screen.findByRole('status')).toHaveTextContent('Check your email to confirm your account');
+    expect(await screen.findByRole('heading', { name: 'Check your email.' })).toHaveFocus();
+    expect(screen.getByText('person@example.com')).toBeInTheDocument();
+    expect(screen.getByText(/spam or junk folder/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend confirmation email' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Use a different email' })).toBeEnabled();
     expect(screen.queryByText('Workspace destination')).not.toBeInTheDocument();
+  });
+
+  it('validates only essential fields, focuses the first error and keeps typed values', async () => {
+    renderAuth('/signup');
+    const emailField = document.querySelector<HTMLElement>('[name="email"]')!;
+    const passwordField = document.querySelector<HTMLElement>('[name="password"]')!;
+    const focus = vi.spyOn(emailField, 'focus');
+    expect(document.querySelectorAll('.lab-auth-form md-outlined-text-field')).toHaveLength(2);
+    expect(emailField).toHaveAttribute('autocomplete', 'email');
+    expect(emailField).toHaveAttribute('inputmode', 'email');
+    expect(passwordField).toHaveAttribute('autocomplete', 'new-password');
+    expect(passwordField).toHaveAttribute('minlength', '8');
+    expect(passwordField).toHaveAttribute('supporting-text', 'At least 8 characters. A passphrase works well.');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    expect(focus).toHaveBeenCalled();
+    expect(emailField).toHaveAttribute('error-text', 'Enter your email address.');
+    expect(passwordField).toHaveAttribute('error-text', 'Enter your password.');
+    expect(signup).not.toHaveBeenCalled();
+    input('email', 'wrong');
+    input('password', 'short');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    expect(emailField).toHaveAttribute('error-text', 'Enter a valid email address, like name@example.com.');
+    expect(passwordField).toHaveAttribute('error-text', 'Use at least 8 characters for your password.');
+    expect((passwordField as HTMLElement & { value: string }).value).toBe('short');
+  });
+
+  it('suggests a common email typo without silently changing it', () => {
+    renderAuth('/signup');
+    const field = document.querySelector<HTMLElement>('[name="email"]')!;
+    input('email', 'person@gmial.com');
+    fireEvent.focusOut(field);
+    const suggestion = screen.getByRole('button', { name: 'Use person@gmail.com' });
+    expect((field as HTMLElement & { value: string }).value).toBe('person@gmial.com');
+    fireEvent.click(suggestion);
+    expect((field as HTMLElement & { value: string }).value).toBe('person@gmail.com');
+    expect(screen.queryByRole('button', { name: 'Use person@gmail.com' })).not.toBeInTheDocument();
+  });
+
+  it('reveals and hides the password without changing its value', () => {
+    renderAuth('/login');
+    const field = document.querySelector<HTMLElement>('[name="password"]')!;
+    expect(field).toHaveAttribute('autocomplete', 'current-password');
+    expect(field).not.toHaveAttribute('minlength');
+    input('password', 'short');
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }));
+    expect(field).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
+    expect((field as HTMLElement & { value: string }).value).toBe('short');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }));
+    expect(field).toHaveAttribute('type', 'password');
+  });
+
+  it('shows Google before email and keeps email when switching to sign in after a duplicate', async () => {
+    signup.mockRejectedValue({ code: 'user_already_exists' });
+    renderAuth('/signup');
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    const form = document.querySelector('form.lab-auth-form')!;
+    expect(google.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(form);
+    const link = await screen.findByRole('link', { name: 'Sign in instead' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Sign-in failed');
+    expect((document.querySelector('[name="password"]') as HTMLElement & { value: string }).value).toBe('password123');
+    fireEvent.click(link);
+    expect(await screen.findByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
+    expect((document.querySelector('[name="email"]') as HTMLElement & { value: string }).value).toBe('person@example.com');
+    expect((document.querySelector('[name="password"]') as HTMLElement & { value: string }).value).toBe('');
+  });
+
+  it('offers resend and preserves the email and password when an address needs correcting', async () => {
+    signup.mockResolvedValue('confirmation-required');
+    renderAuth('/signup');
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    await screen.findByRole('heading', { name: 'Check your email.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+    expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
+    expect(document.querySelector('[name="email"]')).toHaveAttribute('value', 'person@example.com');
+    expect(document.querySelector('[name="password"]')).toHaveAttribute('value', 'password123');
+  });
+
+  it('takes a signup confirmation back to sign-in without losing the email', async () => {
+    signup.mockResolvedValue('confirmation-required');
+    renderAuth('/signup');
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    await screen.findByRole('heading', { name: 'Check your email.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
+    expect(await screen.findByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
+    expect(document.querySelector('[name="email"]')).toHaveAttribute('value', 'person@example.com');
+    expect(document.querySelector('[name="password"]')).toHaveAttribute('value', '');
+  });
+
+  it('lets an unconfirmed existing account resend immediately', async () => {
+    email.mockRejectedValue({ code: 'email_not_confirmed' });
+    renderAuth('/login');
+    input('email', 'person@example.com');
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    await screen.findByRole('heading', { name: 'Check your email.' });
+    const resend = screen.getByRole('button', { name: 'Resend confirmation email' });
+    expect(resend).toBeEnabled();
+    fireEvent.click(resend);
+    expect(await screen.findByRole('status')).toHaveTextContent('A new confirmation email has been sent');
+    expect(resendSignupConfirmation).toHaveBeenCalledWith('person@example.com', '/lab');
+  });
+
+  it('offers an email-only password reset and a clear sent state', async () => {
+    renderAuth('/login');
+    input('email', 'person@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+    expect(screen.getByRole('heading', { name: 'Reset your password.' })).toBeInTheDocument();
+    expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
+    expect((document.querySelector('[name="email"]') as HTMLElement & { value: string }).value).toBe('person@example.com');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    expect(await screen.findByRole('heading', { name: 'Check your email.' })).toBeInTheDocument();
+    expect(screen.getByText(/if an account exists/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend reset email' })).toBeDisabled();
+    expect(requestPasswordReset).toHaveBeenCalledWith('person@example.com', '/lab');
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
+    expect(screen.getByRole('heading', { name: 'Reset your password.' })).toBeInTheDocument();
+  });
+
+  it('keeps a recovery callback on the password form until an update succeeds', async () => {
+    redirectResult.mockResolvedValue({ id: 'recovery-user' } as User);
+    render(<MemoryRouter initialEntries={['/login?code=recovery&authAction=recovery&returnTo=%2Flab%2Fproject-one']}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Recovered project</p>} /></Routes></MemoryRouter>);
+    expect(await screen.findByRole('heading', { name: 'Choose a new password.' })).toBeInTheDocument();
+    expect(screen.queryByText('Recovered project')).not.toBeInTheDocument();
+    input('password', 'password123');
+    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    expect(await screen.findByText('Recovered project')).toBeInTheDocument();
+    expect(updatePassword).toHaveBeenCalledWith('password123');
+  });
+
+  it('does not expose password update for an invalid recovery link even when a user is observed', async () => {
+    subscribe.mockImplementation((listener) => { listener({ id: 'existing-user' } as User); return () => undefined; });
+    redirectResult.mockRejectedValue({ code: 'otp_expired' });
+    renderAuth('/login?code=invalid&authAction=recovery');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This reset link expired');
+    expect(screen.queryByRole('heading', { name: 'Choose a new password.' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Forgot password?' })).toBeInTheDocument();
+  });
+
+  it('signs out a recovery session when the user closes without updating', async () => {
+    redirectResult.mockResolvedValue({ id: 'recovery-user' } as User);
+    renderAuth('/login?code=recovery&authAction=recovery');
+    await screen.findByRole('heading', { name: 'Choose a new password.' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close sign in' }));
+    await waitFor(() => expect(signOutSupabase).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
   });
 
   it('does not navigate if email sign-in did not create a session', async () => {
@@ -87,12 +249,11 @@ describe('authentication routing', () => {
 
   it('redirects successful account creation and Google sign-in', async () => {
     const first = renderAuth('/signup');
-    input('name', 'Person');
     input('email', 'person@example.com');
     input('password', 'password123');
     fireEvent.submit(document.querySelector('form.lab-auth-form')!);
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', 'Person', '/lab');
+    expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', '', '/lab');
     first.unmount();
 
     renderAuth();
