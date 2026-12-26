@@ -24,7 +24,7 @@ describe('public workspace landing', () => {
 
   it('starts sign-up with a selected ready-to-use template', () => {
     renderLanding();
-    fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard.*use this starter/i }));
     expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A calm analytics dashboard for a small team');
     expect(sessionStorage.getItem('clab.pendingTemplateId')).toBe('team-dashboard');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

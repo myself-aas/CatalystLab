@@ -200,7 +200,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
         <div className="lab-example-grid">
           {LAB_STARTER_TEMPLATES.map((template, index) => (
-            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)} aria-label={`Use ${template.title} starter`}>
+            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
               <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
                 <span className="starter-preview-window">
                   <span className="starter-preview-top"><i /><i /><i /><b>{template.id === 'designer-portfolio' ? 'FIELDNOTES.STUDIO' : template.id === 'team-dashboard' ? 'MONDAY / OVERVIEW' : 'COMMON GROUND'}</b></span>
@@ -209,7 +209,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                   {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
                 </span>
               </span>
-              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-description">{template.description}</span><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="lab-example-description">{template.description}</span>{' '}<span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
