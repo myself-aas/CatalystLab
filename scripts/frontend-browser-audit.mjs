@@ -139,7 +139,15 @@ async function collect(page, state) {
     };
   }, axeTags);
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, errors };
+  let promptError;
+  if (state.name === 'workspace') {
+    await page.getByRole('textbox', { name: 'What should we work on?' }).fill('Review this change');
+    await page.locator('#lab-prompt-attachments').setInputFiles({ name: 'unsupported.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+    await page.getByRole('button', { name: 'Review context' }).click();
+    await page.locator('.lab-prompt-error').waitFor();
+    promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
+  }
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, promptError, errors };
 }
 
 async function run(state) {
@@ -191,10 +199,11 @@ if (gate) {
       if (input?.maxLength !== 80 || !counter?.text?.endsWith('/ 80')) failures.push(`${result.name} ${result.width}: Material project name or counter missing`);
       for (const item of [input, counter]) if (item && (contrastRatio(item.color, item.background) ?? 0) < 4.5) failures.push(`${result.name} ${result.width}: Material ${item.selector} contrast below 4.5`);
     }
+    if (result.name === 'workspace' && (!result.promptError?.text?.includes('Unsupported attachment type') || result.promptError.role !== 'status' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
     for (const violation of result.accessibility?.violations || []) {
       if (violation.id !== 'color-contrast') continue;
       for (const node of violation.nodes) {
-        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider') || target.includes('.counter'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
+        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider') || target.includes('.counter') || target.includes('.lab-history-disclaimer'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
       }
     }
   }

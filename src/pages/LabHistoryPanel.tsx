@@ -44,7 +44,7 @@ export function LabHistoryPanel({ revisions, currentFiles, onRestore, open, erro
           );
         })}
       </div>
-      <p className="lab-history-disclaimer">Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
+      <p className="lab-history-disclaimer"><strong>Note:</strong> Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
     </section>
   );
 }

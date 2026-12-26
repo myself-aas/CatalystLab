@@ -81,7 +81,7 @@
 .lab-prompt-submit:disabled { border-color: var(--color-bench-line); color: var(--color-mist-dim); background: var(--color-bench-raise); cursor: not-allowed; }
 .lab-prompt-note, .lab-prompt-error { grid-column: 1 / -1; margin: 0; font-size: 0.64rem; line-height: 1.5; }
 .lab-prompt-note { color: var(--color-mist-dim); }
-.lab-prompt-error { color: var(--color-fail); }
+.lab-prompt-error { color: var(--color-fail-bench); }
 @media (max-width: 700px) {
   .lab-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.75rem; }
   .lab-prompt-composer-heading { align-items: flex-start; flex-direction: column; }

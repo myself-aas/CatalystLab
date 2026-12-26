@@ -27,7 +27,9 @@
   --color-signal: #2563EB;
   --color-signal-deep: #1D4ED8;
   --color-warn: #B54708;
+  --color-warn-bench: #FFB86B;
   --color-fail: #B42318;
+  --color-fail-bench: #FFB4AB;
   --color-on-amber: #1A1300;
   --color-signal-soft: #EAF0FE;
   --color-capability-violet: #6941C6;
