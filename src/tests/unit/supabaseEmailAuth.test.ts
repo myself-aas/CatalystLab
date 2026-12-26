@@ -9,11 +9,12 @@ vi.hoisted(() => {
 const sdk = vi.hoisted(() => ({
   GoTrueClient: vi.fn(), signInWithPassword: vi.fn(), signUp: vi.fn(), signInWithOAuth: vi.fn(),
   exchangeCodeForSession: vi.fn(), verifyOtp: vi.fn(), setSession: vi.fn(), getSession: vi.fn(),
+  resend: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(),
   onAuthStateChange: vi.fn(), signOut: vi.fn(), unsubscribe: vi.fn(),
 }));
 vi.mock('@supabase/auth-js', () => ({ GoTrueClient: sdk.GoTrueClient }));
 
-import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGoogle, shouldRedirectGoogleSignIn, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth } from '@/lib/supabase';
+import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, shouldRedirectGoogleSignIn, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
 
 const user = { id: 'supabase-user', email: 'person@example.test', user_metadata: {} };
 const session = { access_token: 'access-token', user };
@@ -29,6 +30,9 @@ beforeEach(() => {
   sdk.verifyOtp.mockResolvedValue({ data: { user, session }, error: null });
   sdk.setSession.mockResolvedValue({ data: { user, session }, error: null });
   sdk.getSession.mockResolvedValue({ data: { session }, error: null });
+  sdk.resend.mockResolvedValue({ data: {}, error: null });
+  sdk.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+  sdk.updateUser.mockResolvedValue({ data: { user }, error: null });
   sdk.onAuthStateChange.mockReturnValue({ data: { subscription: { unsubscribe: sdk.unsubscribe } } });
   sdk.signOut.mockResolvedValue({ error: null });
 });
@@ -41,13 +45,13 @@ describe('Supabase email/password', () => {
 
   it('signs up with display metadata and a safe email confirmation callback', async () => {
     await expect(signUpWithEmail('  person@example.test ', 'password123', '  Ada  ', '/lab/project-one')).resolves.toBe('signed-in');
-    expect(sdk.signUp).toHaveBeenCalledWith({ email: 'person@example.test', password: 'password123', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`, data: { full_name: 'Ada', name: 'Ada' } } });
+    expect(sdk.signUp).toHaveBeenCalledWith({ email: 'person@example.test', password: 'password123', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup`, data: { full_name: 'Ada', name: 'Ada' } } });
   });
 
   it('reports when Supabase requires email confirmation without pretending to be signed in', async () => {
     sdk.signUp.mockResolvedValue({ data: { user, session: null }, error: null });
     await expect(signUpWithEmail('person@example.test', 'password123', '   ')).resolves.toBe('confirmation-required');
-    expect(sdk.signUp).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ data: {}, emailRedirectTo: `${window.location.origin}/login` }) }));
+    expect(sdk.signUp).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ data: {}, emailRedirectTo: `${window.location.origin}/login?authAction=signup` }) }));
   });
 
   it('does not report sign-in success when Supabase returns no session', async () => {
@@ -64,6 +68,31 @@ describe('Supabase email/password', () => {
     const failure = Object.assign(new Error('bad credentials'), { code: 'invalid_credentials' });
     sdk.signInWithPassword.mockResolvedValue({ data: { user: null, session: null }, error: failure });
     await expect(signInWithEmail('person@example.test', 'wrong')).rejects.toBe(failure);
+  });
+
+  it('resends signup confirmation with a safe, attributable callback', async () => {
+    await resendSignupConfirmation('  person@example.test ', '/lab/project-one');
+    expect(sdk.resend).toHaveBeenCalledWith({ type: 'signup', email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup` } });
+  });
+
+  it('sends password recovery to a same-origin callback marked for recovery', async () => {
+    await requestPasswordReset('  person@example.test ', '/lab/project-one');
+    expect(sdk.resetPasswordForEmail).toHaveBeenCalledWith('person@example.test', { redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=recovery` });
+  });
+
+  it('updates the recovered user password and rejects anonymous sessions', async () => {
+    await updatePassword('password123');
+    expect(sdk.updateUser).toHaveBeenCalledWith({ password: 'password123' });
+    sdk.updateUser.mockResolvedValue({ data: { user: { ...user, is_anonymous: true } }, error: null });
+    await expect(updatePassword('password123')).rejects.toMatchObject({ code: 'session_missing' });
+  });
+
+  it('propagates resend and recovery errors', async () => {
+    const failure = { code: 'over_email_send_rate_limit' };
+    sdk.resend.mockResolvedValue({ data: {}, error: failure });
+    sdk.resetPasswordForEmail.mockResolvedValue({ data: {}, error: failure });
+    await expect(resendSignupConfirmation('person@example.test')).rejects.toBe(failure);
+    await expect(requestPasswordReset('person@example.test')).rejects.toBe(failure);
   });
 });
 
@@ -121,6 +150,13 @@ describe('Supabase callback completion', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('supports direct password recovery tokens', async () => {
+    window.history.replaceState({}, '', '/login?token_hash=recovery-one&type=recovery&authAction=recovery');
+    await expect(completeAuthRedirect()).resolves.toEqual(user);
+    expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'recovery-one', type: 'recovery' });
+    expect(window.location.search).toBe('?authAction=recovery');
+  });
+
   it('supports implicit email tokens when Supabase returns them in a fragment', async () => {
     window.history.replaceState({}, '', '/login#access_token=fragment-one&refresh_token=refresh-one');
     await expect(completeAuthRedirect()).resolves.toEqual(user);
@@ -170,12 +206,15 @@ describe('Supabase sessions and errors', () => {
 
   it.each([
     ['invalid_credentials', 'not recognized'], ['email_not_confirmed', 'Confirm your email'], ['user_already_exists', 'already exists'],
-    ['weak_password', 'stronger password'], ['over_email_send_rate_limit', 'Too many attempts'], ['provider_disabled', 'not enabled'],
+    ['weak_password', 'stronger password'], ['over_email_send_rate_limit', 'Too many attempts'], ['provider_disabled', 'Try email instead'],
     ['pkce_code_verifier_not_found', 'different browser'], ['access_denied', 'cancelled'], ['session_missing', 'did not finish'],
   ])('maps %s to actionable copy', (code, message) => expect(describeSupabaseAuthError({ code })).toContain(message));
 
   it('keeps a safe fallback and provider-specific copy', () => {
     expect(describeSupabaseAuthError(new Error('boom'))).toBe('Google sign-in failed. Please try again.');
-    expect(describeSupabaseAuthError(new Error('boom'), 'Email/Password')).toBe('Email/Password sign-in failed. Please try again.');
+    expect(describeSupabaseAuthError(new Error('boom'), 'Email/Password')).toBe('Email sign-in failed. Please try again.');
+    expect(describeSupabaseAuthError(new Error('boom'), 'Password reset')).toBe('We couldn’t send the reset email. Please try again.');
+    expect(describeSupabaseAuthError(new Error('boom'), 'Email confirmation')).toBe('We couldn’t resend the confirmation email. Please try again.');
+    expect(describeSupabaseAuthError(new Error('boom'), 'Password update')).toBe('We couldn’t update your password. Please try again.');
   });
 });

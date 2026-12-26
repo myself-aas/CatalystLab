@@ -5,6 +5,7 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 import './index.css';
+import './components/mobile-menu.css';
 import { installGlobalErrorReporting } from './lib/logger';
 
 installGlobalErrorReporting();

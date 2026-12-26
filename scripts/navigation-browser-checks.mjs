@@ -30,8 +30,14 @@ async function fragment(page, id) {
   }));
 }
 
+async function openHeaderMenu(page, selector) {
+  const button = page.locator(`${selector} .lab-mobile-menu-toggle`);
+  if (await button.isVisible() && await button.getAttribute('aria-expanded') === 'false') await button.click();
+}
+
 async function publicNavigation(page, base) {
   await page.getByRole('heading', { name: landing }).waitFor();
+  await openHeaderMenu(page, '.lab-landing-header');
   await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: guides }).waitFor();
   const guidesFocus = await headingFocus(page);
@@ -39,6 +45,7 @@ async function publicNavigation(page, base) {
   await page.evaluate(() => window.scrollTo({ top: 250, behavior: 'instant' }));
   await page.waitForFunction(() => scrollY === 250);
   const scrollBefore = await page.evaluate(() => scrollY);
+  await openHeaderMenu(page, '.lab-legal-header');
   await page.locator('.lab-public-nav').getByRole('link', { name: 'About' }).click();
   await page.getByRole('heading', { name: about }).waitFor();
   const aboutFocus = await headingFocus(page);
@@ -72,6 +79,7 @@ async function landingNavigation(page, base) {
   await go(page, 'about:blank', '');
   await go(page, base, '/');
   await page.getByRole('heading', { name: landing }).waitFor();
+  await openHeaderMenu(page, '.lab-landing-header');
   await page.locator('.lab-landing-nav').getByRole('link', { name: 'How it works' }).click();
   fragments.clicked = await fragment(page, 'workflow');
   await page.goBack();
@@ -203,6 +211,7 @@ async function routeRecovery(context, base) {
   await go(page, base, '/');
   await page.getByRole('heading', { name: landing }).waitFor();
   await page.route(/\/src\/pages\/PublicPages\.tsx(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'throw new Error("navigation audit simulated route failure"); export const BlogPage=()=>null; export const BlogArticlePage=()=>null; export const AboutPage=()=>null; export const ContactPage=()=>null;' }));
+  await openHeaderMenu(page, '.lab-landing-header');
   await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: 'This page hit a snag' }).waitFor();
   await page.getByRole('link', { name: 'Back to Build Space' }).click();

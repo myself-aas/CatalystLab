@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
+import { trackAuthEvent } from '../lib/authForm';
 import { SEOHead } from '../components/common/SEOHead';
 import { canonicalRoutePath } from '../config/site';
 import { LabAuthPanel } from './LabAuthPanel';
-import { clearGoogleRedirectDestination, googleRedirectDestination, labCloseDestination, labDestination } from './labNavigation';
+import { clearGoogleRedirectDestination, googleRedirectDestination, googleRedirectMode, labCloseDestination, labDestination } from './labNavigation';
 
 /** Dedicated, linkable entry points for account creation and sign-in. */
 export function AuthPage() {
@@ -18,15 +19,17 @@ export function AuthPage() {
   const destination = labDestination(state?.returnTo ?? queryDestination ?? storedDestination);
   const closeDestination = labCloseDestination(state?.returnTo ?? queryDestination ?? storedDestination);
   const [redirectError, setRedirectError] = useState('');
+  const [recoveryReady, setRecoveryReady] = useState(false);
   const redirectCheck = useRef<{ key: string; promise: Promise<User | null> } | null>(null);
-  const callbackInRoute = (() => {
-    const params = new URLSearchParams(hash.slice(1));
-    new URLSearchParams(search).forEach((value, key) => params.set(key, value));
-    return ['code', 'error', 'error_code', 'error_description', 'token_hash', 'access_token'].some((key) => params.has(key));
-  })();
+  const params = new URLSearchParams(hash.slice(1));
+  new URLSearchParams(search).forEach((value, key) => params.set(key, value));
+  const callbackInRoute = ['code', 'error', 'error_code', 'error_description', 'token_hash', 'access_token'].some((key) => params.has(key));
+  const recoveryFlow = params.get('authAction') === 'recovery' || params.get('type') === 'recovery';
+  const signupFlow = params.get('authAction') === 'signup' || params.get('type') === 'signup';
   const popupFlow = new URLSearchParams(search).get('authPopup');
 
   useEffect(() => {
+    if (!recoveryFlow) setRecoveryReady(false);
     if (!supabaseEnabled) return;
     let active = true;
     let handled = false;
@@ -35,9 +38,12 @@ export function AuthPage() {
     let callbackSettled = false;
     let unsubscribe: (() => void) | undefined;
     const pending = googleRedirectDestination();
+    const googleMode = googleRedirectMode();
     const finish = (target: string) => {
       if (!active || handled) return;
       handled = true;
+      if (pending && !popupFlow) trackAuthEvent({ event: 'auth_google_complete', mode: googleMode ?? (signupFlow ? 'sign-up' : 'sign-in'), method: 'google' });
+      else if (callbackInRoute && !popupFlow) trackAuthEvent({ event: 'auth_complete', mode: signupFlow ? 'sign-up' : 'sign-in', method: 'email' });
       clearGoogleRedirectDestination();
       navigate(target, { replace: true });
     };
@@ -51,7 +57,8 @@ export function AuthPage() {
         observedState = true;
         if (user) {
           observedUser = true;
-          if (callbackSettled && !callbackInRoute && !popupFlow) finish(destination);
+          if (recoveryFlow && (!callbackInRoute || callbackSettled)) setRecoveryReady(true);
+          else if (!recoveryFlow && callbackSettled && !callbackInRoute && !popupFlow) finish(destination);
         } else if (callbackSettled && pending && !callbackInRoute && !popupFlow) {
           handled = true;
           clearGoogleRedirectDestination();
@@ -65,14 +72,16 @@ export function AuthPage() {
         callbackSettled = true;
         if (user) {
           if (popupFlow && window.opener) supabase.notifyAuthPopup(popupFlow);
-          finish(destination);
+          if (recoveryFlow) setRecoveryReady(true);
+          else finish(destination);
         } else if (observedUser && !callbackInRoute && !popupFlow) {
-          finish(destination);
+          if (recoveryFlow) setRecoveryReady(true);
+          else finish(destination);
         } else if (callbackInRoute) {
           handled = true;
           clearGoogleRedirectDestination();
           if (popupFlow && window.opener) supabase.notifyAuthPopup(popupFlow, { code: 'invalid_callback' });
-          setRedirectError('Sign-in did not finish. Please try again.');
+          setRedirectError(recoveryFlow ? 'This reset link could not be completed. Request a new link below.' : 'Sign-in did not finish. Please try again.');
         } else if (pending && !popupFlow && observedState && !observedUser) {
           handled = true;
           clearGoogleRedirectDestination();
@@ -81,9 +90,12 @@ export function AuthPage() {
       }).catch((error) => {
         if (!active || handled) return;
         handled = true;
+        if (recoveryFlow) setRecoveryReady(false);
         clearGoogleRedirectDestination();
         if (popupFlow && window.opener) supabase.notifyAuthPopup(popupFlow, error);
-        setRedirectError(supabase.describeSupabaseAuthError(error));
+        if (recoveryFlow && typeof error === 'object' && error !== null && 'code' in error && ['otp_expired', 'pkce_code_verifier_not_found', 'bad_code_verifier', 'invalid_callback'].includes(String(error.code))) {
+          setRedirectError('This reset link expired or was opened in a different browser. Request a new link below.');
+        } else setRedirectError(supabase.describeSupabaseAuthError(error));
       });
     }).catch(() => {
       if (active && (pending || callbackInRoute)) {
@@ -95,7 +107,7 @@ export function AuthPage() {
       active = false;
       unsubscribe?.();
     };
-  }, [callbackInRoute, destination, hash, navigate, popupFlow, search, supabaseEnabled]);
+  }, [callbackInRoute, destination, hash, navigate, popupFlow, recoveryFlow, search, signupFlow, supabaseEnabled]);
 
-  return <><SEOHead title={canonical === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={canonical} robots="noindex, nofollow" /><LabAuthPanel initialMode={canonical === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} initialError={redirectError} /></>;
+  return <><SEOHead title={canonical === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={canonical} robots="noindex, nofollow" /><LabAuthPanel initialMode={canonical === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} initialError={redirectError} recoveryReady={recoveryReady} /></>;
 }

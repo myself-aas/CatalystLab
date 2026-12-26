@@ -38,6 +38,15 @@ describe('public workspace landing', () => {
     expect(header.queryByRole('link', { name: 'Create account' })).not.toBeInTheDocument();
   });
 
+  it('provides a mobile disclosure tied to the landing navigation', () => {
+    renderLanding();
+    const button = screen.getByRole('button', { name: 'Open menu' });
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(button).toHaveAttribute('aria-controls', nav.id);
+    expect(nav).toHaveAttribute('data-open', 'false');
+  });
+
   it('starts sign-up with a selected ready-to-use template', () => {
     renderLanding();
     fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard.*use this starter/i }));
@@ -88,10 +97,14 @@ describe('public workspace landing', () => {
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
   });
 
-  it.each(['/login', '/signup'])('explains missing Supabase configuration when Google is clicked on %s', (path) => {
+  it.each(['/login', '/signup'])('explains unavailable account services without exposing configuration details on %s', (path) => {
     render(<MemoryRouter initialEntries={[path]}><AuthPage /></MemoryRouter>);
-    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in is not configured on this deployment yet');
-    expect(screen.getByText('Google sign-in needs Supabase project configuration and an enabled Google provider.')).toBeInTheDocument();
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    expect(google).toBeDisabled();
+    expect(google).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
+    expect(screen.getByRole('status')).toHaveTextContent('Account services are temporarily unavailable');
+    expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/contact');
+    expect(document.querySelector('md-filled-button')).toHaveAttribute('disabled');
+    expect(screen.queryByText(/Supabase project configuration/i)).not.toBeInTheDocument();
   });
 });

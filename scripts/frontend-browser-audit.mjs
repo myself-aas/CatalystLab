@@ -35,7 +35,7 @@ const revision = {
   id: 'audit-revision', projectId: project.id, name: 'Initial canvas', revision: 1, source: 'manual',
   createdAt: '2026-12-23T08:00:00.000Z', files: { '/App.js': 'export default function App() { return <h1>Before</h1>; }', '/styles.css': 'body {}' },
 };
-const supabaseMock = (guest = false, googleMode = 'popup') => `let user=${guest ? 'null' : "{id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'}"}; const listeners=new Set(); export function subscribeSupabaseAuth(callback){listeners.add(callback);callback(user);return ()=>{listeners.delete(callback)}}; export function signOutSupabase(){user=null;for(const callback of listeners) callback(user)}; export async function getSupabaseAccessToken(){return null}; function login(){user={id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'};for(const callback of listeners) callback(user);return user}; export async function signInWithEmail(){return login()}; export async function signUpWithEmail(){login();return 'signed-in'}; export async function signInWithGoogle(destination,popup){if('${googleMode}'==='popup-blocked'){popup?.close();throw {code:'popup_blocked'}};popup?.close();return login()}; export async function redirectToGoogle(){const target=new URL(location.href);target.searchParams.set('auditGoogleReturn','1');location.assign(target.href)}; export async function completeAuthRedirect(){return new URLSearchParams(location.search).get('auditGoogleReturn')==='1'?login():null}; export function notifyAuthPopup(){}; export function shouldRedirectGoogleSignIn(error){return ['popup_blocked','operation_not_supported','web_storage_unsupported'].includes(error?.code)}; export function describeSupabaseAuthError(error){return String(error)};`;
+const supabaseMock = (guest = false, googleMode = 'popup') => `let user=${guest ? 'null' : "{id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'}"}; const listeners=new Set(); export function subscribeSupabaseAuth(callback){listeners.add(callback);callback(user);return ()=>{listeners.delete(callback)}}; export function signOutSupabase(){user=null;for(const callback of listeners) callback(user)}; export async function getSupabaseAccessToken(){return null}; function login(){user={id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'};for(const callback of listeners) callback(user);return user}; export async function signInWithEmail(){return login()}; export async function signUpWithEmail(){login();return 'signed-in'}; export async function resendSignupConfirmation(){}; export async function requestPasswordReset(){}; export async function updatePassword(){return login()}; export async function signInWithGoogle(destination,popup){if('${googleMode}'==='popup-blocked'){popup?.close();throw {code:'popup_blocked'}};popup?.close();return login()}; export async function redirectToGoogle(){const target=new URL(location.href);target.searchParams.set('auditGoogleReturn','1');location.assign(target.href)}; export async function completeAuthRedirect(){return new URLSearchParams(location.search).get('auditGoogleReturn')==='1'?login():null}; export function notifyAuthPopup(){}; export function shouldRedirectGoogleSignIn(error){return ['popup_blocked','operation_not_supported','web_storage_unsupported'].includes(error?.code)}; export function describeSupabaseAuthError(error){return String(error)};`;
 const selectors = [
   '.lab-landing-copy h1', '.lab-landing-eyebrow', '.lab-landing-lede', '.lab-brief-disclosure', '.lab-landing-nav a', '.lab-landing-signin',
   '.lab-brief-submit', '.lab-workflow-grid p', '.lab-example-copy strong', '.lab-example-copy .lab-example-description', '.lab-example-copy .lab-example-action',
@@ -115,6 +115,35 @@ async function newContext(state) {
 async function simulateSandpackAutoHeight(page) {
   // Sandpack writes the bundled page's reported height inline, overriding normal CSS.
   await page.locator('.lab-preview-stage iframe').evaluate((frame) => { frame.style.height = '80px'; });
+}
+
+async function mobileMenu(page, selector, navSelector) {
+  const button = page.locator(`${selector} .lab-mobile-menu-toggle`);
+  const nav = page.locator(navSelector);
+  if (!await button.isVisible()) return { desktop: true, navVisible: await nav.isVisible() };
+  const state = () => nav.evaluate((element) => ({ visible: getComputedStyle(element).visibility === 'visible', inert: element.inert }));
+  const closed = { expanded: await button.getAttribute('aria-expanded'), ...(await state()) };
+  const controls = await button.getAttribute('aria-controls');
+  const id = await nav.getAttribute('id');
+  const geometry = await button.evaluate((element) => { const rect = element.getBoundingClientRect(); return { width: rect.width, height: rect.height }; });
+  await button.click();
+  await page.waitForFunction((target) => document.querySelector(target)?.getAttribute('data-open') === 'true' && getComputedStyle(document.querySelector(target)).visibility === 'visible' && document.activeElement === document.querySelector(target).querySelector('a'), navSelector);
+  const opened = { expanded: await button.getAttribute('aria-expanded'), ...(await state()), firstFocused: await nav.locator('a').first().evaluate((element) => document.activeElement === element), links: await nav.locator('a').evaluateAll((elements) => elements.map((element) => { const rect = element.getBoundingClientRect(); return { top: rect.top, bottom: rect.bottom, height: rect.height, left: rect.left }; })) };
+  await button.focus();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction((target) => getComputedStyle(document.querySelector(target)).visibility === 'hidden', navSelector);
+  const escaped = { expanded: await button.getAttribute('aria-expanded'), focused: await button.evaluate((element) => document.activeElement === element), ...(await state()) };
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const focus = await button.evaluate((element) => { const style = getComputedStyle(element); return { visible: element.matches(':focus-visible'), outline: style.outlineStyle, width: Number.parseFloat(style.outlineWidth), color: style.outlineColor, background: getComputedStyle(element.closest('header')).backgroundColor }; });
+  await button.click();
+  await page.mouse.click(page.viewportSize().width - 4, 500);
+  await page.waitForFunction((target) => getComputedStyle(document.querySelector(target)).visibility === 'hidden', navSelector);
+  const outside = { expanded: await button.getAttribute('aria-expanded'), ...(await state()) };
+  await button.click();
+  await button.click();
+  const toggled = await button.getAttribute('aria-expanded');
+  return { desktop: false, closed, controls, id, geometry, opened, escaped, focus, outside, toggled };
 }
 
 async function collect(page, state) {
@@ -238,6 +267,7 @@ async function collect(page, state) {
       passes: result.passes.length, incomplete: result.incomplete.map((item) => ({ id: item.id, count: item.nodes.length })),
     };
   }, axeTags);
+  const menu = state.name === 'home' ? await mobileMenu(page, '.lab-landing-header', '.lab-landing-nav') : state.name === 'blog' ? await mobileMenu(page, '.lab-legal-header', '.lab-public-nav') : undefined;
   let authFocus;
   if (state.name === 'login' || state.name === 'signup') {
     const active = () => page.evaluate(() => { const element = document.activeElement; return { tag: element?.tagName, name: element?.getAttribute('name'), href: element?.getAttribute('href'), close: element?.classList.contains('lab-auth-close'), inside: Boolean(element?.closest('.lab-auth-dialog')) }; });
@@ -320,7 +350,7 @@ async function collect(page, state) {
     }
   }
   const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, navigation, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, menu, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, navigation, errors };
 }
 
 async function run(state) {
@@ -383,13 +413,18 @@ if (gate) {
       if (readability?.authLabels.length !== 1 || readability.authLabels.some((label) => label.text !== 'Try now' || label.href !== '/login' || label.lines !== 1 || label.whiteSpace !== 'nowrap' || (contrastRatio(label.color, label.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: landing needs one readable, unwrapped account action`);
       const header = readability?.header;
       if (!header?.box || !header.brand || !header.action || !header.nav || header.links.length !== 3 || header.brand.height < 44 || header.action.height < 44 || header.brand.left < 0 || header.action.right > result.width || header.brand.right + 8 > header.action.left || Math.abs(header.brand.top + header.brand.height / 2 - (header.action.top + header.action.height / 2)) > 2) failures.push(`${result.name} ${result.width}: landing brand and account action overlap, are misaligned or lack 44px targets`);
-      if (header?.links.length === 3 && (header.links.some((link) => Math.abs(link.top - header.links[0].top) > 2) || header.links.some((link, index) => index > 0 && link.left < header.links[index - 1].right + 8))) failures.push(`${result.name} ${result.width}: landing navigation wraps or overlaps`);
+      if (result.width > 900 && header?.links.length === 3 && (header.links.some((link) => Math.abs(link.top - header.links[0].top) > 2) || header.links.some((link, index) => index > 0 && link.left < header.links[index - 1].right + 8))) failures.push(`${result.name} ${result.width}: landing navigation wraps or overlaps`);
       if (header?.box && header.action && header.nav) {
-        if (result.width <= 900 && (header.nav.top < header.action.bottom - 1 || header.box.height > 120)) failures.push(`${result.name} ${result.width}: landing navigation is not compact below the account action`);
+        if (result.width <= 900 && (header.nav.top < header.action.bottom - 1 || header.box.height > 85)) failures.push(`${result.name} ${result.width}: landing mobile header is not compact`);
         if (result.width > 900 && header.brand && (header.nav.left < header.brand.right || header.nav.right > header.action.left || Math.abs(header.nav.top + header.nav.height / 2 - (header.action.top + header.action.height / 2)) > 2)) failures.push(`${result.name} ${result.width}: landing desktop navigation is not centered between brand and account action`);
       }
       if (!readability?.briefInForm || readability.briefGap > 24) failures.push(`${result.name} ${result.width}: brief limitation is not next to the CTA`);
       if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
+    }
+    if (result.name === 'home' || result.name === 'blog') {
+      const menu = result.menu;
+      if (result.width > 900 && (!menu?.desktop || !menu.navVisible)) failures.push(`${result.name} ${result.width}: desktop navigation is not visible`);
+      if (result.width <= 900 && (!menu || menu.desktop || menu.closed?.expanded !== 'false' || menu.closed.visible || !menu.closed.inert || menu.controls !== menu.id || menu.geometry?.width < 44 || menu.geometry?.height < 44 || menu.opened?.expanded !== 'true' || !menu.opened.visible || menu.opened.inert || !menu.opened.firstFocused || menu.opened.links?.length !== 3 || menu.opened.links.some((link) => link.height < 44) || menu.opened.links.some((link, index) => index > 0 && (link.top < menu.opened.links[index - 1].bottom - 1 || Math.abs(link.left - menu.opened.links[0].left) > 1)) || menu.escaped?.expanded !== 'false' || !menu.escaped.focused || menu.escaped.visible || !menu.escaped.inert || !menu.focus?.visible || menu.focus.outline !== 'solid' || menu.focus.width < 2 || (contrastRatio(menu.focus.color, menu.focus.background) ?? 0) < 3 || menu.outside?.expanded !== 'false' || menu.outside.visible || menu.toggled !== 'false')) failures.push(`${result.name} ${result.width}: mobile menu disclosure, focus or touch targets regressed`);
     }
     if (result.name === 'chat' && (result.chatBoundary?.title !== 1 || result.chatBoundary?.standalone !== 1)) failures.push(`${result.name} ${result.width}: root chat does not identify the demo boundary`);
     if (result.name === 'navigation') {
