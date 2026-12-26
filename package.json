@@ -27,6 +27,7 @@
     "audit:frontend": "node scripts/frontend-browser-audit.mjs",
     "audit:frontend:ci": "node scripts/frontend-browser-audit.mjs --ci",
     "audit:auth": "node scripts/auth-browser-checks.mjs",
+    "audit:phase0": "tsx scripts/phase0-baseline.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "ci": "npm run check:env && npm run check:colors && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:deps",
