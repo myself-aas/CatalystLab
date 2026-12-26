@@ -170,7 +170,7 @@ if (gate) {
     for (const violation of result.accessibility?.violations || []) {
       if (violation.id !== 'color-contrast') continue;
       for (const node of violation.nodes) {
-        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))))) failures.push(`${result.name} ${result.width}: public text contrast ${node.target.join(', ')}`);
+        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
       }
     }
   }
