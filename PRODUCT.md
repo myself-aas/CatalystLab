@@ -6,7 +6,7 @@
 
 **Live framework:** React through CodeSandbox Sandpack’s Create React App-style preview runtime; Vite builds the CatalystLab host. The stored `react-vite` identifier is retained for compatibility. Next.js and Angular are planned adapters only; they are not runnable yet.
 
-**Identity and persistence:** Firebase Authentication handles email/password and optional Google sign-in; Neon Postgres stores workspace project data. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
+**Identity and persistence:** Supabase Authentication handles email/password and Google sign-in; Neon Postgres stores workspace project data. Project data is private to the signed-in user. Every read and mutation is authorized on the server, and project saves use revision checks.
 
 **Execution boundary:** Project source is sent to Sandpack when a live preview is opened. It never runs in the CatalystLab origin or Express process. Users must not add secrets to project files.
 

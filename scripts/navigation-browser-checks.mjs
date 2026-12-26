@@ -105,7 +105,7 @@ async function casing(page, base) {
 async function guestProject(page, base) {
   await go(page, base, '/lab/audit-project');
   await page.getByRole('heading', { name: landing }).waitFor();
-  const account = page.locator('.lab-landing-header').getByRole('link', { name: 'Sign in / Sign up' });
+  const account = page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' });
   await account.focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
@@ -138,6 +138,34 @@ async function guestProject(page, base) {
   await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
   await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
   return { header: { focus: headerFocus, login: headerLogin, signup: headerSignup, signin: headerSignin, close: headerClose }, start, close, authenticated: new URL(page.url()).pathname };
+}
+
+async function googleAuth(state, base, newContext) {
+  const results = {};
+  for (const [mode, deepLink] of [['popup', false], ['mobile', true], ['popup-blocked', true]]) {
+    results[mode] = {};
+    for (const [name, route] of [['login', '/login'], ['signup', '/signup']]) {
+      const context = await newContext({ ...state, mock: 'guest', googleMode: mode });
+      try {
+        const page = await context.newPage();
+        if (deepLink) {
+          await go(page, base, '/lab/audit-project');
+          await page.getByRole('heading', { name: landing }).waitFor();
+          await page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' }).click();
+          await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
+          if (name === 'signup') await page.getByRole('dialog').getByRole('link', { name: 'Create an account' }).click();
+          await page.getByRole('dialog').waitFor();
+        } else {
+          await go(page, base, route);
+        }
+        await page.getByRole('button', { name: 'Continue with Google' }).click();
+        if (deepLink) await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
+        else await page.locator('.lab-template-gallery').waitFor({ timeout: 15000 });
+        results[mode][name] = new URL(page.url()).pathname;
+      } finally { await context.close(); }
+    }
+  }
+  return results;
 }
 
 async function projectHistory(context, base) {
@@ -189,6 +217,7 @@ export async function collectNavigation(page, state, base, newContext) {
   result.landing = await landingNavigation(page, base);
   result.casing = await casing(page, base);
   result.guest = await guestProject(page, base);
+  result.google = await googleAuth(state, base, newContext);
   const signed = await newContext({ ...state, mock: true });
   try { result.projects = await projectHistory(signed, base); } finally { await signed.close(); }
   const failure = await newContext({ ...state, mock: false });

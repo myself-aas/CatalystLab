@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import zlib from 'node:zlib';
 import { createLabRouter } from './core/labRoutes';
 import { requestLoggingMiddleware, logger } from './core/logger';
+import { supabaseProjectUrl } from '../src/lib/supabaseShared';
 
 const COMPRESSIBLE_CONTENT_TYPE_RE =
   /\b(text\/html|text\/css|text\/plain|text\/xml|text\/javascript|application\/javascript|application\/ecmascript|application\/json|application\/xml|application\/rss\+xml|image\/svg\+xml|application\/ld\+json)\b/i;
@@ -95,6 +96,7 @@ export function createApp(): Promise<express.Express> {
   app.disable('x-powered-by');
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 
+  const supabaseUrl = supabaseProjectUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
   app.use(helmet({
     contentSecurityPolicy: {
       useDefaults: false,
@@ -104,14 +106,14 @@ export function createApp(): Promise<express.Express> {
         'style-src': ["'self'"],
         'img-src': ["'self'", 'data:'],
         'font-src': ["'self'"],
-        // Firebase Auth (optional Google sign-in) calls these Google endpoints
-        // directly from the browser; everything else stays same-origin.
-        'connect-src': ["'self'", 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://accounts.google.com'],
+        // Supabase Auth calls its project origin directly; Google is reached by
+        // top-level OAuth navigation. A custom Supabase domain is allowed explicitly.
+        'connect-src': ["'self'", 'https://*.supabase.co', ...(supabaseUrl ? [supabaseUrl] : [])],
         'object-src': ["'none'"],
         'frame-ancestors': ["'none'"],
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
-        'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app', 'https://accounts.google.com', 'https://*.firebaseapp.com', 'https://*.web.app'],
+        'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app'],
         'upgrade-insecure-requests': [],
       },
     },
@@ -135,9 +137,8 @@ export function createApp(): Promise<express.Express> {
   app.use(requestLoggingMiddleware);
   app.use(gzipCompressionMiddleware);
 
-  // Authentication is entirely Firebase: the browser holds the session and
-  // sends its ID token as a Bearer header (see labApi.ts). The retired
-  // better-auth /api/auth endpoints now answer 404 like any unknown route.
+  // Supabase holds the browser session; project requests send its access token
+  // as a Bearer header (see labApi.ts). The retired /api/auth routes stay 404.
   app.use('/api/lab', createLabRouter());
   app.use(express.json({ limit: '24kb' }));
 

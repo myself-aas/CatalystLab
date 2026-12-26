@@ -5,15 +5,13 @@ export class LabApiError extends Error {
   }
 }
 
-// Bearer attachment for Firebase sessions. The static env guard means builds
-// without VITE_FIREBASE_API_KEY never reference the Firebase chunk at all —
-// keep the `import.meta.env` check literal at this call site so the bundler
-// can drop the branch.
-async function firebaseAuthorizationHeader(): Promise<Record<string, string>> {
-  if (!import.meta.env.VITE_FIREBASE_API_KEY) return {};
+// Only configured deployments load the Supabase chunk. Tokens are attached to
+// same-origin project requests; no session cookie or client-supplied owner is used.
+async function supabaseAuthorizationHeader(): Promise<Record<string, string>> {
+  if (!import.meta.env.VITE_SUPABASE_URL || !(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY)) return {};
   try {
-    const { getFirebaseIdToken } = await import('../lib/firebase');
-    const token = await getFirebaseIdToken();
+    const { getSupabaseAccessToken } = await import('../lib/supabase');
+    const token = await getSupabaseAccessToken();
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch {
     return {};
@@ -23,7 +21,7 @@ async function firebaseAuthorizationHeader(): Promise<Record<string, string>> {
 export async function labFetcher<T>(url: string): Promise<T> {
   const response = await fetch(url, {
     credentials: 'same-origin',
-    headers: await firebaseAuthorizationHeader(),
+    headers: await supabaseAuthorizationHeader(),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -36,7 +34,7 @@ export async function labMutation<T>(url: string, method: 'POST' | 'PUT' | 'DELE
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json', ...(await firebaseAuthorizationHeader()) },
+    headers: { 'Content-Type': 'application/json', ...(await supabaseAuthorizationHeader()) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {

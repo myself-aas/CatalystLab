@@ -4,8 +4,8 @@ import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
-import { labProjectRevisions, labProjects, type LabProjectRevisionSource } from '../db/schema';
-import { firebaseOwnerId, verifyFirebaseIdToken } from '../../src/lib/serverAuth';
+import { labAuthOwnerAliases, labProjectRevisions, labProjects, type LabProjectRevisionSource } from '../db/schema';
+import { supabaseOwnerId, verifySupabaseAccessToken } from '../../src/lib/serverAuth';
 import { validateProjectFiles } from '../../src/lib/projectFileValidation';
 
 export { validateProjectFiles };
@@ -36,23 +36,33 @@ const saveSchema = z
   })
   .strict();
 
-async function requireUser(req: Request, res: Response): Promise<string | null> {
+async function requireUser(req: Request, res: Response, database: typeof getDb): Promise<string | null> {
   if (!process.env.DATABASE_URL) {
     res.status(503).json({ ok: false, error: 'Workspace storage is not configured.' });
     return null;
   }
 
-  // Firebase sessions arrive as a Bearer ID token. Verification fails closed:
-  // an unverifiable token answers 401 instead of falling back to any identity.
+  // Supabase sessions arrive as a Bearer access token. The API never trusts a
+  // client-supplied owner or falls back to an identity when verification fails.
   const authorization = req.get('authorization');
   if (authorization?.startsWith('Bearer ')) {
-    const identity = await verifyFirebaseIdToken(authorization.slice('Bearer '.length).trim());
+    const identity = await verifySupabaseAccessToken(authorization.slice('Bearer '.length).trim());
     if (identity) {
       (req as Request & { verifiedIdentity?: { plan: string; uid: string } }).verifiedIdentity = {
-        plan: 'firebase',
-        uid: identity.uid,
+        plan: 'supabase', uid: identity.uid,
       };
-      return firebaseOwnerId(identity.uid);
+      try {
+        const [alias] = await database().select({ legacyOwnerId: labAuthOwnerAliases.legacyOwnerId })
+          .from(labAuthOwnerAliases).where(eq(labAuthOwnerAliases.supabaseUserId, identity.uid)).limit(1);
+        return alias?.legacyOwnerId ?? supabaseOwnerId(identity.uid);
+      } catch (error) {
+        const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+        const causeCode = typeof error === 'object' && error !== null && 'cause' in error && typeof error.cause === 'object' && error.cause !== null && 'code' in error.cause ? error.cause.code : undefined;
+        if (code === '42P01' || causeCode === '42P01') return supabaseOwnerId(identity.uid); // New installs can run before the optional compatibility migration.
+        logger.error({ error }, '[lab] project owner lookup failed');
+        res.status(503).json({ ok: false, error: 'Workspace storage is temporarily unavailable.' });
+        return null;
+      }
     }
     res.status(401).json({ ok: false, error: 'Your session could not be verified. Sign in again.' });
     return null;
@@ -83,8 +93,8 @@ export interface LabRouterDependencies {
 
 export function createLabRouter(dependencies: LabRouterDependencies = {}): Router {
   const router = Router();
-  const resolveUser = dependencies.resolveUser ?? requireUser;
   const database = dependencies.getDb ?? getDb;
+  const resolveUser = dependencies.resolveUser ?? ((req: Request, res: Response) => requireUser(req, res, database));
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'private, no-store');
     next();

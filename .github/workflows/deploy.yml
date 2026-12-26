@@ -2,7 +2,7 @@ name: Deploy
 
 # Manual-only deployment for the authenticated CatalystLab coding workspace.
 # The Express host requires the project environment's Neon DATABASE_URL and
-# Firebase service-account credentials at runtime. This workflow only builds and
+# Supabase project URL/public key at runtime. This workflow only builds and
 # verifies an artifact; it does not deploy. Nothing runs without manual dispatch.
 
 on:
@@ -30,6 +30,14 @@ jobs:
       name: ${{ inputs.target_environment }}
     env:
       ADSENSE_PUBLISHER_ID: ${{ vars.ADSENSE_PUBLISHER_ID }}
+      # Repository/environment Actions secrets take precedence; variables remain supported.
+      # Vite embeds public project values; never use a Supabase secret/service-role key.
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL || secrets.SUPABASE_URL || vars.SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY || secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL || vars.SUPABASE_URL || secrets.VITE_SUPABASE_URL || vars.VITE_SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY || vars.SUPABASE_ANON_KEY || secrets.VITE_SUPABASE_ANON_KEY || vars.VITE_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,18 +55,14 @@ jobs:
         env:
           CI: 'true'
           NODE_ENV: production
-          APP_ORIGIN: ${{ vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
+          APP_ORIGIN: ${{ secrets.APP_ORIGIN || vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
           # Vite embeds public values in the client bundle; these are not runtime bindings.
-          VITE_APP_ORIGIN: ${{ vars.VITE_APP_ORIGIN || vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
-          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
-          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
-          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
-          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
-          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
-          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
-          VITE_FIREBASE_MEASUREMENT_ID: ${{ vars.VITE_FIREBASE_MEASUREMENT_ID }}
-          FIREBASE_SERVICE_ACCOUNT_PATH: ./.github/fixtures/ci-service-account.json
+          VITE_APP_ORIGIN: ${{ secrets.VITE_APP_ORIGIN || vars.VITE_APP_ORIGIN || secrets.APP_ORIGIN || vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
         run: |
+          if [ -z "$VITE_SUPABASE_URL" ] || { [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ] && [ -z "$VITE_SUPABASE_ANON_KEY" ]; }; then
+            echo '::error::Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (or VITE_SUPABASE_ANON_KEY) as Actions secrets or variables.'
+            exit 1
+          fi
           npm run check:env
           npm run build
           npm run check:bundle

@@ -5,7 +5,7 @@ import { App } from '../../App';
 
 const flags = vi.hoisted(() => ({ failBlog: false }));
 vi.mock('../../components/MaterialWebLoader', () => ({ MaterialWebLoader: () => null }));
-vi.mock('../../lib/firebaseConfig', () => ({ isFirebaseConfigured: () => false }));
+vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => false, prefersGoogleRedirect: () => false }));
 vi.mock('../../pages/LabPage', () => ({ LabPage: () => <><h1>Home destination</h1><Link to="/blog">Open guides</Link></> }));
 vi.mock('../../pages/PublicPages', () => ({
   BlogPage: () => { if (flags.failBlog) throw new Error('simulated lazy route failure'); return <h1>Guides destination</h1>; },

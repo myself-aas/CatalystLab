@@ -33,7 +33,9 @@ pnpm-debug.log*
 
 # IDEs and editors
 .idea/
-.vscode/
+.vscode/*
+# Share the project MCP configuration; keep other editor settings local.
+!.vscode/mcp.json
 *.swp
 *.swo
 *~

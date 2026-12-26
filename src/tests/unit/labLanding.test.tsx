@@ -5,6 +5,8 @@ import { LabAuthPanel } from '@/pages/LabAuthPanel';
 import { AuthPage } from '@/pages/AuthPage';
 import { PrivacyPage } from '@/pages/PrivacyPage';
 
+vi.mock('@/lib/supabaseConfig', () => ({ isSupabaseConfigured: () => false, prefersGoogleRedirect: () => false }));
+
 const renderLanding = () => render(<MemoryRouter><LabAuthPanel /></MemoryRouter>);
 
 beforeEach(() => {
@@ -27,7 +29,7 @@ describe('public workspace landing', () => {
 
   it('provides one clearly labeled header action for both account modes', () => {
     renderLanding();
-    const action = screen.getByRole('link', { name: 'Sign in / Sign up' });
+    const action = screen.getByRole('link', { name: 'Try now' });
     const header = within(action.closest('header')!);
     expect(action).toHaveAttribute('href', '/login');
     expect(header.getAllByRole('link')).toHaveLength(5);
@@ -73,7 +75,7 @@ describe('public workspace landing', () => {
     expect(screen.getAllByRole('link').some((link) => link.getAttribute('href') === '/login')).toBe(true);
   });
 
-  it('documents Firebase bearer auth and local draft recovery accurately', () => {
+  it('documents Supabase bearer auth and local draft recovery accurately', () => {
     render(<MemoryRouter><PrivacyPage /></MemoryRouter>);
     expect(screen.getByText(/does not use a CatalystLab session cookie/i)).toBeInTheDocument();
     expect(screen.getByText(/local browser storage may retain unsaved project names/i)).toBeInTheDocument();
@@ -84,5 +86,12 @@ describe('public workspace landing', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
+  });
+
+  it.each(['/login', '/signup'])('explains missing Supabase configuration when Google is clicked on %s', (path) => {
+    render(<MemoryRouter initialEntries={[path]}><AuthPage /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in is not configured on this deployment yet');
+    expect(screen.getByText('Google sign-in needs Supabase project configuration and an enabled Google provider.')).toBeInTheDocument();
   });
 });

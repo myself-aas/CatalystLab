@@ -46,14 +46,16 @@ async function withoutStorageConfiguration<T>(operation: () => Promise<T>): Prom
 }
 
 describe('security headers', () => {
-  it('allows required Firebase Auth endpoints in the Cloudflare static-site CSP', async () => {
+  it('allows Supabase Auth and removes retired Firebase endpoints from the static CSP', async () => {
     const headers = await import('node:fs/promises').then(({ readFile }) => readFile('public/_headers', 'utf8'));
     const policy = headers.match(/Content-Security-Policy:\s*([^\r\n]+)/)?.[1] ?? '';
-    expect(policy).toContain('https://identitytoolkit.googleapis.com');
-    expect(policy).toContain('https://securetoken.googleapis.com');
-    expect(policy).toContain('https://accounts.google.com');
-    expect(policy).toContain('https://*.firebaseapp.com');
+    expect(policy).toContain('https://*.supabase.co');
+    expect(policy).not.toContain('identitytoolkit.googleapis.com');
+    expect(policy).not.toContain('accounts.google.com');
+    expect(policy).not.toContain('firebaseapp.com');
     expect(policy).not.toContain("'unsafe-inline'");
+    const response = await fetch(`${baseUrl}/api/health`);
+    expect(response.headers.get('content-security-policy')).toContain('https://*.supabase.co');
   });
 });
 
@@ -76,7 +78,7 @@ describe('workspace authorization', () => {
         fetch(`${baseUrl}/api/auth/get-session`),
         fetch(`${baseUrl}/api/lab/projects`),
       ]);
-      // The better-auth endpoints are retired: unknown /api routes answer 404.
+      // The retired session endpoints answer 404; Supabase is client-managed.
       expect(retiredAuth.status).toBe(404);
       expect(projects.status).toBe(503);
     });

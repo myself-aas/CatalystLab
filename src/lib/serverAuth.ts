@@ -1,91 +1,39 @@
-// Server-side Firebase ID token verification (fail-closed).
-//
-// Identity-dependent routes accept a Firebase ID token presented as
-// `Authorization: Bearer <token>`. Verification
-// needs a service account supplied through FIREBASE_SERVICE_ACCOUNT_JSON or
-// FIREBASE_SERVICE_ACCOUNT_PATH — never through Git. When neither is present,
-// or firebase-admin rejects the credential or the token, verification returns
-// null and the API answers 401 rather than trusting the client. CI points
-// FIREBASE_SERVICE_ACCOUNT_PATH at .github/fixtures/ci-service-account.json,
-// a deliberate non-credential stand-in.
-
-import { readFileSync } from 'node:fs';
-import type { ServiceAccount } from 'firebase-admin/app';
-import type { Auth as FirebaseAdminAuth } from 'firebase-admin/auth';
+import { GoTrueClient } from '@supabase/auth-js';
+import { isPublicSupabaseKey, supabaseProjectUrl } from './supabaseShared';
 import { logger } from '../../server/core/logger';
 
-export interface FirebaseIdentity {
-  uid: string;
-  email: string | null;
+export interface SupabaseIdentity { uid: string; email: string | null }
+
+let cached: { url: string; key: string; client: GoTrueClient } | null = null;
+
+function serverConfig(): { url: string; key: string } | null {
+  const url = supabaseProjectUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  const key = (process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY)?.trim();
+  return url && key && isPublicSupabaseKey(key) ? { url, key } : null;
 }
 
-// Only a successful initialization is cached: broken or absent configuration
-// is re-read per call so fixes (and tests) take effect without a restart.
-let cachedAdminAuth: FirebaseAdminAuth | null = null;
-
-function loadServiceAccount(): ServiceAccount | null {
-  const inline = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-  if (inline) {
-    try {
-      const parsed: unknown = JSON.parse(inline);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as ServiceAccount;
-      logger.warn('[firebase] FIREBASE_SERVICE_ACCOUNT_JSON is not a service account object.');
-    } catch {
-      logger.warn('[firebase] FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.');
-    }
-    return null;
-  }
-
-  const filePath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
-  if (filePath) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as ServiceAccount;
-      logger.warn('[firebase] FIREBASE_SERVICE_ACCOUNT_PATH does not contain a service account object.');
-    } catch (error) {
-      logger.warn({ error }, '[firebase] could not read FIREBASE_SERVICE_ACCOUNT_PATH.');
-    }
-    return null;
-  }
-
-  return null;
-}
-
-async function getAdminAuth(): Promise<FirebaseAdminAuth | null> {
-  if (cachedAdminAuth) return cachedAdminAuth;
-  const serviceAccount = loadServiceAccount();
-  if (!serviceAccount) return null;
-  const { cert, getApps, initializeApp } = await import('firebase-admin/app');
-  const { getAuth } = await import('firebase-admin/auth');
-  const app = getApps().length > 0 ? getApps()[0] : initializeApp({ credential: cert(serviceAccount) });
-  cachedAdminAuth = getAuth(app);
-  return cachedAdminAuth;
-}
-
-/**
- * Verifies a Firebase ID token and returns the owning identity, or null when
- * verification is unavailable or the token is invalid. Never throws: the
- * caller must fail closed on null.
- */
-export async function verifyFirebaseIdToken(rawToken: unknown): Promise<FirebaseIdentity | null> {
+/** Verifies a bearer token with Supabase Auth; never trusts a JWT payload from the browser. */
+export async function verifySupabaseAccessToken(rawToken: unknown): Promise<SupabaseIdentity | null> {
   if (typeof rawToken !== 'string' || rawToken.length === 0 || rawToken.length > 4096) return null;
+  const config = serverConfig();
+  if (!config || rawToken === config.key) return null;
   try {
-    const adminAuth = await getAdminAuth();
-    if (!adminAuth) return null;
-    const decoded = await adminAuth.verifyIdToken(rawToken);
-    if (!decoded || typeof decoded.uid !== 'string' || decoded.uid.length === 0) return null;
-    return { uid: decoded.uid, email: typeof decoded.email === 'string' ? decoded.email : null };
+    if (!cached || cached.url !== config.url || cached.key !== config.key) {
+      const client = new GoTrueClient({
+        url: `${config.url}/auth/v1`, headers: { apikey: config.key, Authorization: `Bearer ${config.key}` },
+        storageKey: `sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`,
+        autoRefreshToken: false, persistSession: false, detectSessionInUrl: false,
+      });
+      cached = { ...config, client };
+    }
+    const { data, error } = await cached.client.getUser(rawToken);
+    if (error || !data.user || typeof data.user.id !== 'string' || !data.user.id || data.user.is_anonymous) return null;
+    return { uid: data.user.id, email: typeof data.user.email === 'string' ? data.user.email : null };
   } catch (error) {
-    logger.warn({ error }, '[firebase] ID token verification failed');
+    logger.warn({ error }, '[supabase] access token verification failed');
     return null;
   }
 }
 
-/**
- * Owner key for a Firebase identity. The provider prefix keeps Firebase UIDs
- * namespaced in lab_projects.user_id and avoids collisions with unprefixed
- * owner identifiers.
- */
-export function firebaseOwnerId(uid: string): string {
-  return `firebase:${uid}`;
-}
+/** New project owners are namespaced so provider identifiers can never collide. */
+export function supabaseOwnerId(uid: string): string { return `supabase:${uid}`; }

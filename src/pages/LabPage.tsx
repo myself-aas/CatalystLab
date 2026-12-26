@@ -1,11 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { User as SupabaseUser } from '@supabase/auth-js';
 import { LabIcon } from '../components/LabIcon';
 import { usePageSEO } from '../components/common/SEOHead';
 import { PUBLIC_ROUTES } from '../config/site';
-import { isFirebaseConfigured } from '../lib/firebaseConfig';
+import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { LabAuthPanel } from './LabAuthPanel';
 import { LabCapabilityOverview } from './LabCapabilityOverview';
@@ -31,23 +31,23 @@ export function LabPage() {
     if (openedFromProjects(state)) navigate(-1);
     else navigate('/lab', { replace: true });
   }, [navigate, state]);
-  const firebaseEnabled = isFirebaseConfigured();
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
+  const supabaseEnabled = isSupabaseConfigured();
+  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
+  const [supabaseReady, setSupabaseReady] = useState(!supabaseEnabled);
   useEffect(() => {
-    if (!firebaseEnabled) return;
+    if (!supabaseEnabled) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
-    void import('../lib/firebase')
-      .then(({ subscribeFirebaseAuth }) => {
+    void import('../lib/supabase')
+      .then(({ subscribeSupabaseAuth }) => {
         let settled = false;
-        const stop = subscribeFirebaseAuth((user) => {
-          setFirebaseUser(user);
+        const stop = subscribeSupabaseAuth((user) => {
+          if (active) setSupabaseUser(user);
           // Mark ready only after the first auth state arrives, so a
           // restored session never flashes the sign-in panel.
           if (!settled && active) {
             settled = true;
-            setFirebaseReady(true);
+            setSupabaseReady(true);
           }
         });
         if (active) {
@@ -57,15 +57,15 @@ export function LabPage() {
         }
       })
       .catch(() => {
-        if (active) setFirebaseReady(true);
+        if (active) setSupabaseReady(true);
       });
     return () => {
       active = false;
       if (unsubscribe) unsubscribe();
     };
-  }, [firebaseEnabled]);
-  const signedIn = firebaseUser !== null;
-  const owner = firebaseUser?.uid;
+  }, [supabaseEnabled]);
+  const signedIn = supabaseUser !== null;
+  const owner = supabaseUser?.id;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
     owner ? ['/api/lab/projects', owner] as const : null,
     ([url]) => labFetcher<ProjectsResponse>(url),
@@ -224,19 +224,18 @@ export function LabPage() {
   }
 
   function handleSignOut() {
-    // Keep Firebase unloaded when the deployment lacks required config.
-    if (firebaseEnabled && firebaseUser) {
-      void import('../lib/firebase')
-        .then(({ signOutFirebase }) => signOutFirebase())
+    if (supabaseEnabled && supabaseUser) {
+      void import('../lib/supabase')
+        .then(({ signOutSupabase }) => signOutSupabase())
         .catch(() => undefined);
     }
   }
 
-  if (!firebaseReady) {
+  if (!supabaseReady) {
     return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
-  if (!firebaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
+  if (!supabaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
 
   if (projectId) {
     if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
@@ -253,7 +252,7 @@ export function LabPage() {
       <Suspense fallback={<div className="lab-loading" role="status"><p>Opening the editor…</p></div>}>
         <ProjectEditor
           key={`${owner}:${project.id}`}
-          owner={firebaseUser.uid}
+          owner={supabaseUser.id}
           project={project}
           onSaved={() => void mutateList()}
           onReload={() => void mutateProject()}
@@ -272,7 +271,7 @@ export function LabPage() {
           <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
         </Link>
         <div className="lab-home-user">
-          <span>{firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
+          <span>{[supabaseUser.user_metadata?.full_name, supabaseUser.user_metadata?.name, supabaseUser.user_metadata?.display_name, supabaseUser.email].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
         </div>
       </header>

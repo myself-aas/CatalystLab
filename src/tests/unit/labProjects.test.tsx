@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import type { User } from 'firebase/auth';
+import type { User } from '@supabase/auth-js';
 import useSWR from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { subscribeFirebaseAuth } from '../../lib/firebase';
+import { subscribeSupabaseAuth } from '../../lib/supabase';
 import { labMutation } from '../../pages/labApi';
 import { LabPage } from '../../pages/LabPage';
 
-vi.mock('../../lib/firebaseConfig', () => ({ isFirebaseConfigured: () => true }));
-vi.mock('../../lib/firebase', () => ({ subscribeFirebaseAuth: vi.fn(), signOutFirebase: vi.fn() }));
+vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => true, prefersGoogleRedirect: () => false }));
+vi.mock('../../lib/supabase', () => ({ subscribeSupabaseAuth: vi.fn(), signOutSupabase: vi.fn() }));
 vi.mock('../../pages/labApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../pages/labApi')>();
   return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
@@ -17,7 +17,7 @@ vi.mock('swr', () => ({ default: vi.fn() }));
 vi.mock('../../pages/LabWorkspace', () => ({ LabWorkspace: ({ onClose }: { onClose: () => void }) => <button type="button" onClick={onClose}>Close project</button> }));
 
 const swr = vi.mocked(useSWR);
-const subscribe = vi.mocked(subscribeFirebaseAuth);
+const subscribe = vi.mocked(subscribeSupabaseAuth);
 const mutation = vi.mocked(labMutation);
 const mutateList = vi.fn();
 let listener: ((user: User | null) => void) | undefined;
@@ -39,7 +39,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   listener = undefined;
-  subscribe.mockImplementation((callback) => { listener = callback; callback({ uid: 'owner-a' } as User); return () => undefined; });
+  subscribe.mockImplementation((callback) => { listener = callback; callback({ id: 'owner-a' } as User); return () => undefined; });
   swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/lab/projects' ? { projects: [project] } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
   mutation.mockResolvedValue(undefined);
 });
@@ -56,7 +56,7 @@ describe('account-scoped project list', () => {
     expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeInTheDocument();
     expect(screen.getByText('Preview available')).toBeInTheDocument();
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-a'], expect.any(Function));
-    act(() => listener?.({ uid: 'owner-b' } as User));
+    act(() => listener?.({ id: 'owner-b' } as User));
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-b'], expect.any(Function));
   });
 
