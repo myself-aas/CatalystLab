@@ -277,6 +277,7 @@ export function LabPage() {
             <p className="kicker kicker--amber">Your creative workbench</p>
             <h1 className="type-heading-1">Make something<br />worth keeping.</h1>
             <p className="lede">Start with a React canvas. Edit code, select elements in the preview, and your work saves as you go.</p>
+            <a className="lab-projects-jump" href="#lab-projects">Jump to your projects <LabIcon name="arrow_forward" /></a>
           </div>
           <div className="lab-home-visual" aria-hidden="true"><span className="lab-visual-orbit lab-visual-orbit--one" /><span className="lab-visual-orbit lab-visual-orbit--two" /><span className="lab-visual-dot" /><span className="lab-visual-caption">IDEAS → INTERFACES</span></div>
         </div>
@@ -307,7 +308,7 @@ export function LabPage() {
         </section>
 
         <div className="lab-projects-heading">
-          <div><h2 className="type-heading-2">Your projects</h2><span>{projects.length} saved</span></div>
+          <div><h2 id="lab-projects" className="type-heading-2" tabIndex={-1}>Your projects</h2><span>{projects.length} saved</span></div>
           <div className="lab-project-actions">
             <label className={`lab-archive-import-button ${creating ? 'is-disabled' : ''}`}>
               Import ZIP

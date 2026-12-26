@@ -37,6 +37,12 @@ describe('account-scoped project list', () => {
     render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
+    const projectsHeading = screen.getByRole('heading', { name: 'Your projects' });
+    expect(screen.getByRole('link', { name: 'Jump to your projects' })).toHaveAttribute('href', `#${projectsHeading.id}`);
+    expect(projectsHeading).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Remix' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeInTheDocument();
+    expect(screen.getByText('Preview available')).toBeInTheDocument();
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-a'], expect.any(Function));
     act(() => listener?.({ uid: 'owner-b' } as User));
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-b'], expect.any(Function));

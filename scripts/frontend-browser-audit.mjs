@@ -214,10 +214,16 @@ async function collect(page, state) {
     authFocus = { initial, backward, forward, cycle, escapeDestination, closeDestination };
   }
   let skipLink;
+  let dashboardProjects;
   if (state.name === 'dashboard') {
     await page.getByRole('link', { name: 'Skip to main content' }).focus();
     await page.keyboard.press('Enter');
     skipLink = await page.evaluate(() => ({ target: document.activeElement?.id, hash: location.hash }));
+    const jump = page.getByRole('link', { name: 'Jump to your projects' });
+    const heading = page.getByRole('heading', { name: 'Your projects' });
+    await jump.focus();
+    await page.keyboard.press('Enter');
+    dashboardProjects = await heading.evaluate((element) => { const header = document.querySelector('.lab-home-header'); const link = document.querySelector('.lab-projects-jump'); return { target: document.activeElement?.id, hash: location.hash, top: element.getBoundingClientRect().top, headerBottom: header.getBoundingClientRect().bottom, linkHeight: link.getBoundingClientRect().height, linkText: link.textContent.trim(), actions: [...element.closest('.lab-home-content').querySelectorAll('.lab-project-card-actions button')].map((button) => button.textContent.trim()), capability: Boolean(document.querySelector('.lab-capability-status--available')) }; });
   }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation demo' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   const standaloneBrand = state.name === 'standalone-chat' ? await page.getByRole('link', { name: 'CatalystLab' }).count() : undefined;
@@ -262,7 +268,7 @@ async function collect(page, state) {
       previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, errors };
 }
 
 async function run(state) {
@@ -316,6 +322,10 @@ if (gate) {
     }
     if (result.name === 'chat' && (result.chatBoundary?.title !== 1 || result.chatBoundary?.standalone !== 1)) failures.push(`${result.name} ${result.width}: root chat does not identify the demo boundary`);
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
+    if (result.name === 'dashboard') {
+      const projects = result.dashboardProjects;
+      if (projects?.target !== 'lab-projects' || projects.hash !== '#lab-projects' || projects.top < projects.headerBottom || projects.linkHeight < 44 || projects.linkText !== 'Jump to your projects' || projects.actions.join(',') !== 'Remix,Export ZIP' || !projects.capability) failures.push(`${result.name} ${result.width}: dashboard project jump did not focus and expose projects`);
+    }
     if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
     if (result.name === 'login' || result.name === 'signup') {
       const focus = result.authFocus;
