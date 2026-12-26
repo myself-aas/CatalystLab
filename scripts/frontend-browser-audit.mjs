@@ -56,6 +56,8 @@ for (const width of [1440, 390, 320, 768]) {
   states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
 }
 
+const requested = process.env.BROWSER_AUDIT_STATES?.split(',').map((name) => name.trim()).filter(Boolean);
+const selected = requested?.length ? states.filter((state) => requested.includes(state.name)) : states;
 const browser = await chromium.launch({
   ...(process.env.BROWSER_AUDIT_EXECUTABLE ? { executablePath: process.env.BROWSER_AUDIT_EXECUTABLE } : {}),
   headless: true,
@@ -108,7 +110,7 @@ async function collect(page, state) {
       const rect = element.getBoundingClientRect();
       const next = element.nextElementSibling;
       const nextRect = next?.getBoundingClientRect();
-      return { tag: element.tagName, text: (element.textContent || '').trim().replace(/\s+/g, ' '), lineHeight: getComputedStyle(element).lineHeight, height: round(rect.height), next: next && visible(next) ? { tag: next.tagName, gap: round(nextRect.top - rect.bottom) } : null };
+      return { tag: element.tagName, classes: [...element.classList], text: (element.textContent || '').trim().replace(/\s+/g, ' '), lineHeight: getComputedStyle(element).lineHeight, height: round(rect.height), next: next && visible(next) ? { tag: next.tagName, gap: round(nextRect.top - rect.bottom) } : null };
     });
     const overflowing = [...document.querySelectorAll('body *')].filter((element) => {
       const rect = element.getBoundingClientRect();
@@ -148,7 +150,7 @@ async function run(state) {
 }
 
 try {
-  for (let index = 0; index < states.length; index += 3) await Promise.all(states.slice(index, index + 3).map(run));
+  for (let index = 0; index < selected.length; index += 3) await Promise.all(selected.slice(index, index + 3).map(run));
 } finally { await browser.close(); }
 results.sort((a, b) => states.findIndex((state) => state.name === a.name && state.width === a.width) - states.findIndex((state) => state.name === b.name && state.width === b.width));
 await fs.writeFile(path.join(output, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
@@ -158,7 +160,7 @@ if (gate) {
   const failures = [];
   for (const result of results) {
     for (const heading of result.headings || []) {
-      if (heading.tag !== 'H1') continue;
+      if (heading.tag !== 'H1' && !(heading.tag === 'H2' && heading.classes.some((name) => name === 'type-heading-2' || name === 'h-2'))) continue;
       const lineHeight = Number.parseFloat(heading.lineHeight);
       if (Number.isFinite(lineHeight) && heading.height + 0.5 < lineHeight) failures.push(`${result.name} ${result.width}: ${heading.text} height ${heading.height} < line ${lineHeight}`);
       if (heading.next?.tag === 'P' && heading.next.gap < -0.5) failures.push(`${result.name} ${result.width}: ${heading.text} overlaps following copy by ${-heading.next.gap}px`);

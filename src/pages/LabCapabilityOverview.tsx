@@ -41,7 +41,7 @@ export function LabCapabilityOverview() {
       <div className="lab-capabilities-heading">
         <div>
           <p className="kicker">One connected workbench</p>
-          <h2 id="lab-capabilities-title" className="h-2">From first idea to a careful launch.</h2>
+          <h2 id="lab-capabilities-title" className="type-heading-2">From first idea to a careful launch.</h2>
         </div>
         <p>Clear stages, clear costs, and no changes behind your back.</p>
       </div>

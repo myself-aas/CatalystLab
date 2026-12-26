@@ -15,6 +15,7 @@ Optional settings:
 - `BROWSER_AUDIT_URL` / `BROWSER_AUDIT_STANDALONE_URL`: override `http://127.0.0.1:4173` and `http://127.0.0.1:4174` respectively.
 - `BROWSER_AUDIT_EXECUTABLE`: path to an existing Chromium binary instead of Playwright’s managed download.
 - `BROWSER_AUDIT_OUTPUT`: alternate output directory (relative to the repository unless absolute).
+- `BROWSER_AUDIT_STATES`: comma-separated state names (for example `login,signup,dashboard`) to run a targeted subset.
 - `npm run audit:frontend -- --no-screenshots`: skip screenshots when only JSON is needed.
 - `npm run audit:frontend -- --gate`: fail on repaired heading geometry regressions; other axe findings remain report-only.
 

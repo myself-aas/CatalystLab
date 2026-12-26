@@ -59,7 +59,7 @@ body {
 .kicker--amber { color: var(--color-amber-deep); }
 .h-display { font-size: clamp(2.4rem, 6vw, 4rem); line-height: 1.02; font-weight: 800; letter-spacing: -0.035em; }
 .type-heading-1 { font-size: clamp(1.9rem, 4.4vw, 3rem); line-height: 1.06; font-weight: 800; letter-spacing: -0.03em; }
-.h-2 { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.12; font-weight: 750; letter-spacing: -0.02em; }
+.type-heading-2 { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.12; font-weight: 750; letter-spacing: -0.02em; }
 .h-3 { font-size: 1.125rem; font-weight: 700; letter-spacing: -0.01em; }
 .lede { font-size: 1.075rem; line-height: 1.6; color: var(--color-ink-soft); }
 .small { font-size: 0.8125rem; }

@@ -283,7 +283,7 @@ export function LabPage() {
         <LabCapabilityOverview />
 
         <section className="lab-template-gallery" aria-label="Starter gallery">
-          <div className="lab-template-gallery-heading"><div><h2 className="h-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
+          <div className="lab-template-gallery-heading"><div><h2 className="type-heading-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
           <div className="lab-template-gallery-grid">
             {LAB_STARTER_TEMPLATES.map((template) => (
               <article key={template.id} className="lab-template-card">
@@ -306,7 +306,7 @@ export function LabPage() {
         </section>
 
         <div className="lab-projects-heading">
-          <div><h2 className="h-2">Your projects</h2><span>{projects.length} saved</span></div>
+          <div><h2 className="type-heading-2">Your projects</h2><span>{projects.length} saved</span></div>
           <div className="lab-project-actions">
             <label className={`lab-archive-import-button ${creating ? 'is-disabled' : ''}`}>
               Import ZIP

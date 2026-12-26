@@ -235,7 +235,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}><LabIcon name="close" /></button>
             <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
             <p className="kicker kicker--amber">clab / Workspace</p>
-            <h2 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
+            <h2 id="lab-auth-heading" className="type-heading-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
             <p className="lab-auth-copy">{mode === 'sign-in' ? 'Sign in to pick up where you left off.' : 'Create an account to open your private React workspace.'}</p>
 
             <form className="lab-auth-form" onSubmit={submit}>
