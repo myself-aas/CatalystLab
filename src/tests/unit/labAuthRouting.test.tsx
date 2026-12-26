@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,6 +101,25 @@ describe('authentication routing', () => {
     render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: 'https://example.test' } }]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
     await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
+  });
+
+  it.each([
+    ['/lab/project-one', '/lab/project-one'],
+    [undefined, '/lab'],
+    ['https://example.test', '/lab'],
+  ])('opens the header account action and preserves a safe destination through both modes (%s)', async (returnTo, expected) => {
+    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('link', { name: 'Sign in / Sign up' }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/login', state: { returnTo: expected } }));
+    expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'Create an account' }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: { returnTo: expected } }));
+    expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('link', { name: 'Sign in' }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/login', state: { returnTo: expected } }));
+    expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
   });
 
   it('preserves a project return destination for an empty landing CTA and close', async () => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LabAuthPanel } from '@/pages/LabAuthPanel';
@@ -23,6 +23,17 @@ describe('public workspace landing', () => {
     expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /clab build space/i })).toHaveLength(2);
+  });
+
+  it('provides one clearly labeled header action for both account modes', () => {
+    renderLanding();
+    const action = screen.getByRole('link', { name: 'Sign in / Sign up' });
+    const header = within(action.closest('header')!);
+    expect(action).toHaveAttribute('href', '/login');
+    expect(header.getAllByRole('link')).toHaveLength(5);
+    expect(header.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
+    expect(header.queryByRole('link', { name: 'Sign in' })).not.toBeInTheDocument();
+    expect(header.queryByRole('link', { name: 'Create account' })).not.toBeInTheDocument();
   });
 
   it('starts sign-up with a selected ready-to-use template', () => {

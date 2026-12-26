@@ -105,9 +105,28 @@ async function casing(page, base) {
 async function guestProject(page, base) {
   await go(page, base, '/lab/audit-project');
   await page.getByRole('heading', { name: landing }).waitFor();
+  const account = page.locator('.lab-landing-header').getByRole('link', { name: 'Sign in / Sign up' });
+  await account.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  const headerFocus = await account.evaluate((element) => { const style = getComputedStyle(element); return { focused: document.activeElement === element, visible: element.matches(':focus-visible'), outline: style.outlineStyle, width: Number.parseFloat(style.outlineWidth), color: style.outlineColor, background: getComputedStyle(element.closest('header')).backgroundColor }; });
+  const accountState = () => page.evaluate(() => ({ path: location.pathname, returnTo: history.state?.usr?.returnTo ?? null }));
+  await account.click();
+  await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
+  const headerLogin = await accountState();
+  await page.getByRole('dialog').getByRole('link', { name: 'Create an account' }).click();
+  await page.getByRole('heading', { name: 'Let’s make a first version.' }).waitFor();
+  const headerSignup = await accountState();
+  await page.getByRole('dialog').getByRole('link', { name: 'Sign in' }).click();
+  await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
+  const headerSignin = await accountState();
+  await page.getByRole('button', { name: 'Close sign in' }).click();
+  await page.getByRole('heading', { name: landing }).waitFor();
+  const headerClose = new URL(page.url()).pathname;
+
   await page.getByRole('button', { name: /start a project/i }).click();
   await page.getByRole('dialog').waitFor();
-  const start = await page.evaluate(() => ({ path: location.pathname, returnTo: history.state?.usr?.returnTo ?? null }));
+  const start = await accountState();
   await page.getByRole('button', { name: 'Close sign up' }).click();
   await page.getByRole('heading', { name: landing }).waitFor();
   const close = new URL(page.url()).pathname;
@@ -118,7 +137,7 @@ async function guestProject(page, base) {
   await page.locator('md-outlined-text-field[name=password]').evaluate((element) => { element.value = 'password123'; element.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
   await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
-  return { start, close, authenticated: new URL(page.url()).pathname };
+  return { header: { focus: headerFocus, login: headerLogin, signup: headerSignup, signin: headerSignin, close: headerClose }, start, close, authenticated: new URL(page.url()).pathname };
 }
 
 async function projectHistory(context, base) {
