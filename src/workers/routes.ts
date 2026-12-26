@@ -25,7 +25,3 @@ export function tenantLabel(hostname: string): string | null {
 export function notFound(): Response {
   return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
 }
-
-export function methodNotAllowed(): Response {
-  return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
-}

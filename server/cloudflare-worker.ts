@@ -1,6 +1,6 @@
 import { htmlResponseHeaders, navigationTarget } from './publicRoutes';
-import { healthResponse, type HealthEnv } from '../src/health';
-import { methodNotAllowed, WORKER_ROUTES } from '../src/workers/routes';
+import { healthRoute, type HealthEnv } from '../src/health';
+import { WORKER_ROUTES } from '../src/workers/routes';
 
 interface WorkerEnv extends HealthEnv {
   API_ORIGIN?: string;
@@ -25,14 +25,11 @@ function apiTarget(origin: string, requestUrl: URL): URL | null {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/__health') {
-      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
-      if (request.method !== 'GET' && request.method !== 'HEAD') return methodNotAllowed();
-      return healthResponse(request, {
-        worker: 'marketing', routePattern: WORKER_ROUTES.marketing,
-        bindings: { assets: env.ASSETS ? 'configured' : 'missing', workspaceApi: env.API_ORIGIN ? 'configured' : 'missing' }, env,
-      });
-    }
+    const health = healthRoute(request, {
+      worker: 'marketing', routePattern: WORKER_ROUTES.marketing,
+      bindings: { assets: env.ASSETS ? 'configured' : 'missing', workspaceApi: env.API_ORIGIN ? 'configured' : 'missing' }, env,
+    });
+    if (health) return health;
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       if (!env.API_ORIGIN) return unavailable('Workspace API is not configured for this deployment.');
       const target = apiTarget(env.API_ORIGIN, url);

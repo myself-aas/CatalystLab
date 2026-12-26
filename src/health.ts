@@ -7,7 +7,7 @@ export interface HealthEnv {
   [key: string]: unknown;
 }
 
-interface HealthOptions {
+export interface HealthOptions {
   worker: string;
   routePattern: string;
   bindings: Record<string, BindingStatus>;
@@ -19,6 +19,15 @@ function nonNegativeInteger(value: unknown): number | null {
   if (typeof value === 'string' && !/^\d+$/.test(value.trim())) return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+export function healthRoute(request: Request, options: HealthOptions): Response | null {
+  if (new URL(request.url).pathname !== '/__health') return null;
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
+  }
+  return healthResponse(request, options);
 }
 
 export function healthResponse(request: Request, options: HealthOptions): Response {
