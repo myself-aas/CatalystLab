@@ -90,6 +90,7 @@ export function LabWorkspace(props: LabWorkspaceProps) {
   if (adapter.status !== 'ready' || !adapter.previewTemplate) {
     return (
       <div className="lab-loading lab-loading-error">
+        <h1 className="sr-only">Project workspace</h1>
         <p role="alert">{adapter.label} support is planned but not available yet.</p>
         <button type="button" className="lab-button-link" onClick={props.onClose}>Back to projects</button>
       </div>
@@ -283,6 +284,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
 
   return (
     <div className="lab-workspace">
+      <h1 className="sr-only">{projectName.trim() ? `${projectName} workspace` : 'Project workspace'}</h1>
       <header className="lab-workspace-header">
         <div className="lab-header-left">
           <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">

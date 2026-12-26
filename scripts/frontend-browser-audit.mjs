@@ -111,7 +111,7 @@ async function collect(page, state) {
       const rect = element.getBoundingClientRect();
       const next = element.nextElementSibling;
       const nextRect = next?.getBoundingClientRect();
-      return { tag: element.tagName, classes: [...element.classList], text: (element.textContent || '').trim().replace(/\s+/g, ' '), lineHeight: getComputedStyle(element).lineHeight, height: round(rect.height), next: next && visible(next) ? { tag: next.tagName, gap: round(nextRect.top - rect.bottom) } : null };
+      return { tag: element.tagName, classes: [...element.classList], visuallyHidden: element.classList.contains('sr-only'), text: (element.textContent || '').trim().replace(/\s+/g, ' '), lineHeight: getComputedStyle(element).lineHeight, height: round(rect.height), next: next && visible(next) ? { tag: next.tagName, gap: round(nextRect.top - rect.bottom) } : null };
     });
     const overflowing = [...document.querySelectorAll('body *')].filter((element) => {
       const rect = element.getBoundingClientRect();
@@ -192,8 +192,13 @@ if (gate) {
   for (const result of results) {
     if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
+    if (result.name === 'workspace' || result.name === 'history') {
+      const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
+      if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
+    }
     for (const heading of result.headings || []) {
       if (heading.classes.some((name) => /^h-[123]$/.test(name))) failures.push(`${result.name} ${result.width}: ${heading.text} uses a Tailwind height utility as typography`);
+      if (heading.visuallyHidden) continue;
       const lineHeight = Number.parseFloat(heading.lineHeight);
       if (Number.isFinite(lineHeight) && heading.height + 0.5 < lineHeight) failures.push(`${result.name} ${result.width}: ${heading.text} height ${heading.height} < line ${lineHeight}`);
       if (heading.next?.tag === 'P' && heading.next.gap < -0.5) failures.push(`${result.name} ${result.width}: ${heading.text} overlaps following copy by ${-heading.next.gap}px`);

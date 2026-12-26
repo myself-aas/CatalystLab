@@ -234,10 +234,11 @@ export function LabPage() {
   if (!firebaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
 
   if (projectId) {
-    if (projectLoading) return <div className="lab-loading" role="status"><BrandSplashMark /><p>Loading project…</p></div>;
+    if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
     if (!project) {
       return (
         <div className="lab-loading lab-loading-error">
+          <h1 className="sr-only">Project workspace</h1>
           <p role="alert">{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
           <button type="button" className="lab-button-link" onClick={() => navigate('/lab')}>Back to projects</button>
         </div>

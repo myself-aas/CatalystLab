@@ -61,8 +61,10 @@ describe('workspace editor snapshots', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit source' }));
     await waitFor(() => expect(screen.getByTestId('source')).toHaveTextContent('EDITED'));
     const name = screen.getByLabelText('Project name');
+    expect(screen.getByRole('heading', { level: 1, name: 'Project workspace' })).toBeInTheDocument();
     Object.defineProperty(name, 'value', { configurable: true, writable: true, value: 'Renamed' });
     fireEvent.input(name);
+    expect(screen.getByRole('heading', { level: 1, name: 'Renamed workspace' })).toBeInTheDocument();
     expect(onProjectChange).toHaveBeenLastCalledWith({ '/App.js': 'EDITED', '/styles.css': 'body {}' }, 'Renamed');
 
     rerender(<LabWorkspace {...baseProps} project={project('two', 'SECOND')} onProjectChange={onProjectChange} />);
