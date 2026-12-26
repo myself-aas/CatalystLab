@@ -197,7 +197,8 @@
 .lab-roadmap p { margin: 0.25rem 0 0; color: var(--color-ink-mute); font-size: 0.7rem; }
 .lab-roadmap-status { color: var(--color-signal-deep); font: 0.58rem var(--font-mono); letter-spacing: 0.12em; white-space: nowrap; }
 .lab-home-note { margin: 1rem 0 0; color: var(--color-ink-mute); text-align: center; font: 0.61rem var(--font-mono); letter-spacing: 0.08em; }
-.lab-home-note a { color: var(--color-amber); text-decoration: underline; text-underline-offset: 0.18rem; }
+.lab-home-note a { color: var(--color-signal-deep); text-decoration: underline; text-underline-offset: 0.18rem; }
+.lab-home-note a:hover { color: var(--color-ink); }
 .lab-home-error { padding: 0.8rem 1rem; border-radius: 0.6rem; color: var(--color-fail); background: #fff1f0; font-size: 0.75rem; }
 .lab-empty-state > svg { color: var(--color-ink-mute); }
 .lab-loading { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.8rem; color: var(--color-mist); background: var(--color-bench-deep); }
@@ -270,7 +271,8 @@
 .lab-auth-legal, .lab-home-legal { display: flex; justify-content: center; gap: 0.55rem; margin: 0.8rem 0 0; color: var(--color-ink-mute); font-size: 0.64rem; }
 .lab-auth-legal { color: #99a4bc; }
 .lab-auth-legal a, .lab-home-legal a { color: inherit; text-decoration: underline; text-underline-offset: 0.18rem; }
-.lab-auth-legal a:hover, .lab-home-legal a:hover { color: var(--color-amber); }
+.lab-auth-legal a:hover { color: var(--color-amber); }
+.lab-home-legal a:hover { color: var(--color-signal-deep); }
 
 @media (max-width: 1120px) {
   .lab-editor-shell { grid-template-columns: 10rem minmax(0, 1fr) 15rem; }
@@ -356,7 +358,7 @@
 .lab-button-link:focus-visible, .lab-inspector-enable:focus-visible,
 .lab-auth-switch button:focus-visible, .lab-brand:focus-visible,
 .lab-home-note a:focus-visible {
-  outline: 2px solid var(--color-amber);
+  outline: 2px solid var(--color-signal-deep);
   outline-offset: 2px;
 }
 .lab-project-card:active { transform: translateY(-1px) scale(0.985); }
