@@ -262,9 +262,9 @@ export function LabPage() {
   return (
     <div className="lab-home">
       <header className="lab-home-header">
-        <a className="lab-brand" href="/lab" aria-label="clab Lab home">
+        <a className="lab-brand" href="/lab">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
         </a>
         <div className="lab-home-user">
           <span>{firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>

@@ -19,6 +19,7 @@ describe('public workspace landing', () => {
     expect(screen.getByText('feel like yours.')).toBeInTheDocument();
     expect(screen.getByText(/not automatically generated into code/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /clab build space/i })).toHaveLength(2);
   });
 
   it('starts sign-up with a selected ready-to-use template', () => {

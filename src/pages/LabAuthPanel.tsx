@@ -112,9 +112,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   return (
     <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
-        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+        <a className="lab-brand" href="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
         </a>
         <nav className="lab-landing-nav" aria-label="Main navigation">
           <a href="#workflow">How it works</a>
@@ -221,9 +221,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       </section>
 
       <footer className="lab-landing-footer">
-        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+        <a className="lab-brand" href="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
         </a>
         <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
         <div><Link to="/blog">Guides</Link><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>

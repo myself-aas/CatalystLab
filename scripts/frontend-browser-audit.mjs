@@ -214,6 +214,9 @@ if (gate) {
     }
     if (result.name === 'workspace' && (!result.promptError?.text?.includes('Unsupported attachment type') || result.promptError.role !== 'status' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
     for (const violation of result.accessibility?.violations || []) {
+      if (violation.id === 'label-content-name-mismatch') {
+        for (const node of violation.nodes) if (node.target.some((target) => target.includes('.lab-brand') || (result.name === 'standalone-chat' && target === 'a'))) failures.push(`${result.name} ${result.width}: brand label mismatch ${node.target.join(', ')}`);
+      }
       if (violation.id !== 'color-contrast') continue;
       for (const node of violation.nodes) {
         if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider') || target.includes('.counter') || target.includes('.lab-history-disclaimer'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);

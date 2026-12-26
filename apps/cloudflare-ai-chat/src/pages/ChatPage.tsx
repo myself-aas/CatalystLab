@@ -93,7 +93,7 @@ export function ChatPage() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <Link className="brand" to="/" aria-label="CatalystLab AI Chat home">
+        <Link className="brand" to="/">
           <span className="brand-mark" aria-hidden="true">C</span>
           <span>Catalyst<span className="brand-light">Lab</span></span>
         </Link>

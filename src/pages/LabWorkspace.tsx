@@ -290,9 +290,9 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">
             <LabIcon name="arrow_back" />
           </button>
-          <a className="lab-brand" href="/lab" aria-label="clab Lab home" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
+          <a className="lab-brand" href="/lab" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
             <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-            <span><strong>clab</strong><small>BUILD SPACE</small></span>
+            <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
           </a>
           <span className="lab-header-divider" aria-hidden="true" />
           <md-outlined-text-field
