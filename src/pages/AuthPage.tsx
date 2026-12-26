@@ -2,12 +2,14 @@ import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { SEOHead } from '../components/common/SEOHead';
+import { canonicalRoutePath } from '../config/site';
 import { LabAuthPanel } from './LabAuthPanel';
 import { labCloseDestination, labDestination } from './labNavigation';
 
 /** Dedicated, linkable entry points for account creation and sign-in. */
 export function AuthPage() {
   const { pathname, state } = useLocation();
+  const canonical = canonicalRoutePath(pathname) ?? pathname;
   const navigate = useNavigate();
   const firebaseEnabled = isFirebaseConfigured();
   const destination = labDestination(state?.returnTo);
@@ -30,5 +32,5 @@ export function AuthPage() {
     };
   }, [destination, firebaseEnabled, navigate]);
 
-  return <><SEOHead title={pathname === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={pathname} robots="noindex, nofollow" /><LabAuthPanel initialMode={pathname === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} /></>;
+  return <><SEOHead title={canonical === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={canonical} robots="noindex, nofollow" /><LabAuthPanel initialMode={canonical === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} /></>;
 }

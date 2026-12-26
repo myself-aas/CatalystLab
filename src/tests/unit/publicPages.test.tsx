@@ -42,6 +42,19 @@ describe('public product guides and trust pages', () => {
     expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms');
   });
 
+  it('marks current public navigation and keeps Guides active for article routes', () => {
+    const first = page(<><PublicHeader /><PublicFooter /></>, '/blog/visual-inspector');
+    for (const link of screen.getAllByRole('link', { name: 'Guides' })) expect(link).toHaveAttribute('aria-current', 'page');
+    for (const link of screen.getAllByRole('link', { name: 'About' })) expect(link).not.toHaveAttribute('aria-current');
+    first.unmount();
+    const second = page(<><PublicHeader /><PublicFooter /></>, '/privacy');
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Terms' })).not.toHaveAttribute('aria-current');
+    second.unmount();
+    page(<><PublicHeader /><PublicFooter /></>, '/about/extra');
+    for (const link of screen.getAllByRole('link', { name: 'About' })) expect(link).not.toHaveAttribute('aria-current');
+  });
+
   it('identifies the maintainer and provides real contact destinations', () => {
     const { unmount } = page(<AboutPage />, '/about');
     expect(screen.getByText(/Ashif Ahmed Shuvo/)).toBeInTheDocument();

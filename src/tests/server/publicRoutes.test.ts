@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { adsTxtFor, htmlMetadataFor, NOT_FOUND_ROUTE, PRIVATE_ROUTES, PUBLIC_ROUTES, robotsDirectiveFor, robotsTxt, sitemapXml } from '../../config/site';
+import { adsTxtFor, canonicalRoutePath, htmlMetadataFor, isWorkspaceRoute, NOT_FOUND_ROUTE, PRIVATE_ROUTES, PUBLIC_ROUTES, robotsDirectiveFor, robotsTxt, sitemapXml } from '../../config/site';
 import { htmlResponseHeaders, navigationTarget } from '../../../server/publicRoutes';
 
 const index = () => readFile('index.html', 'utf8');
@@ -38,6 +38,18 @@ describe('public route and crawler policy', () => {
     expect(navigationTarget('/blog/')).toEqual({ kind: 'redirect', location: '/blog' });
     expect(navigationTarget('/lab/')).toEqual({ kind: 'redirect', location: '/lab' });
     expect(navigationTarget('/')).toEqual({ kind: 'route', route: PUBLIC_ROUTES[0], status: 200 });
+  });
+
+  it('redirects known case aliases once without changing project ID case', () => {
+    for (const [path, location] of [['/SIGNUP', '/signup'], ['/LOGIN/', '/login'], ['/BLOG', '/blog'], ['/BLOG/FIRST-REACT-PROJECT', '/blog/first-react-project'], ['/LAB/AbC-123', '/lab/AbC-123'], ['/LAB/AbC-123/index.html', '/lab/AbC-123'], ['/SIGNUP/INDEX.HTML', '/signup'], ['/index.html', '/']]) {
+      expect(navigationTarget(path)).toEqual({ kind: 'redirect', location });
+      expect(navigationTarget(location)).toMatchObject({ kind: 'route', status: 200 });
+    }
+    expect(canonicalRoutePath('/blog/unknown')).toBeUndefined();
+    expect(navigationTarget('/LAB/AbC-123/extra')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
+    expect(isWorkspaceRoute('/lab/AbC-123')).toBe(true);
+    expect(isWorkspaceRoute('/LAB/AbC-123')).toBe(true);
+    expect(isWorkspaceRoute('/lab/AbC-123/extra')).toBe(false);
   });
 
   it('uses route-specific metadata and cache policy', async () => {

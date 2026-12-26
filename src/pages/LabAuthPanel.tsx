@@ -49,7 +49,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       // Authentication still works if browser storage is unavailable.
     }
     setError('');
-    navigate('/signup');
+    // An explicit brief/starter starts a new project; an empty CTA on a project deep link resumes it.
+    navigate('/signup', !trimmedBrief && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -113,10 +114,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   return (
     <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
-        <a className="lab-brand" href="/">
+        <Link className="lab-brand" to="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
           <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
-        </a>
+        </Link>
         <nav className="lab-landing-nav" aria-label="Main navigation">
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
@@ -182,7 +183,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
       </section>
 
-      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title">
+      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title" tabIndex={-1}>
         <div className="lab-section-heading">
           <p className="lab-landing-eyebrow">A clear path from idea to interface</p>
           <h2 id="workflow-title">Keep the making part simple.</h2>
@@ -194,7 +195,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
       </section>
 
-      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title">
+      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title" tabIndex={-1}>
         <div className="lab-section-heading">
           <p className="lab-landing-eyebrow">A few places to begin</p>
           <h2 id="starting-title">Start with a direction.</h2>
@@ -222,10 +223,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       </section>
 
       <footer className="lab-landing-footer">
-        <a className="lab-brand" href="/">
+        <Link className="lab-brand" to="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
           <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
-        </a>
+        </Link>
         <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
         <div><Link to="/blog">Guides</Link><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
       </footer>

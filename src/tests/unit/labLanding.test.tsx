@@ -43,6 +43,15 @@ describe('public workspace landing', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('keeps an unsent brief when the same-page brand is clicked', () => {
+    renderLanding();
+    const brief = screen.getByLabelText(/what are you building/i);
+    fireEvent.change(brief, { target: { value: 'Keep this draft' } });
+    fireEvent.click(screen.getAllByRole('link', { name: /clab build space/i })[0]);
+    expect(screen.getByLabelText(/what are you building/i)).toBe(brief);
+    expect(brief).toHaveValue('Keep this draft');
+  });
+
   it('provides separate linkable login and account creation pages', () => {
     const { unmount } = render(<MemoryRouter initialEntries={['/login']}><AuthPage /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();

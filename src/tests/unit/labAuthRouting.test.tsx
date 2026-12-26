@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from 'firebase/auth';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthPage } from '../../pages/AuthPage';
+import { LabAuthPanel } from '../../pages/LabAuthPanel';
 import { signInWithEmail, signInWithGoogle, signUpWithEmail, subscribeFirebaseAuth } from '../../lib/firebase';
 
 vi.mock('../../lib/firebaseConfig', () => ({ isFirebaseConfigured: () => true }));
@@ -26,8 +27,14 @@ function input(name: string, value: string) {
   fireEvent.input(field);
 }
 
+function LocationProbe() {
+  const { pathname, state } = useLocation();
+  return <output data-testid="location">{JSON.stringify({ pathname, state })}</output>;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   subscribe.mockImplementation((listener) => { listener(null); return () => undefined; });
   email.mockResolvedValue(undefined);
   signup.mockResolvedValue(undefined);
@@ -94,5 +101,27 @@ describe('authentication routing', () => {
     render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: 'https://example.test' } }]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
     await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
+  });
+
+  it('preserves a project return destination for an empty landing CTA and close', async () => {
+    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo="/lab/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: { returnTo: '/lab/project-one' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/lab/project-one', state: null }));
+  });
+
+  it('keeps an explicit brief or starter as a new-project action', async () => {
+    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo="/lab/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText(/what are you building/i), { target: { value: 'A new project' } });
+    fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: null }));
+    expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A new project');
+  });
+
+  it('renders the signup mode and canonical metadata for a mixed-case path', () => {
+    renderAuth('/SIGNUP');
+    expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
+    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.catalystlab.tech/signup');
   });
 });

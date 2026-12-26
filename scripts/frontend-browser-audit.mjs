@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from '@playwright/test';
+import { collectNavigation } from './navigation-browser-checks.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
@@ -21,7 +22,7 @@ const publicRoutes = [
   ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
 ];
 const extraPublic = new Set(['home', 'login', 'blog', 'chat']);
-const ciStates = new Set(['home', 'login', 'signup', 'blog', 'privacy', 'dashboard', 'workspace', 'history', 'chat', 'not-found', 'standalone-chat']);
+const ciStates = new Set(['home', 'login', 'signup', 'blog', 'privacy', 'dashboard', 'workspace', 'history', 'chat', 'not-found', 'standalone-chat', 'navigation']);
 const project = {
   id: 'audit-project', name: 'Design audit project', framework: 'react-vite', revision: 2,
   updatedAt: '2026-12-24T08:00:00.000Z', createdAt: '2026-12-24T08:00:00.000Z',
@@ -34,7 +35,7 @@ const revision = {
   id: 'audit-revision', projectId: project.id, name: 'Initial canvas', revision: 1, source: 'manual',
   createdAt: '2026-12-23T08:00:00.000Z', files: { '/App.js': 'export default function App() { return <h1>Before</h1>; }', '/styles.css': 'body {}' },
 };
-const firebaseMock = `const user={uid:'audit-user',displayName:'Design Audit',email:'audit@example.test'}; export function subscribeFirebaseAuth(callback){callback(user);return ()=>{}}; export function signOutFirebase(){}; export async function getFirebaseIdToken(){return null}; export async function signInWithEmail(){return user}; export async function signUpWithEmail(){return user}; export async function signInWithGoogle(){return user}; export function describeFirebaseAuthError(error){return String(error)};`;
+const firebaseMock = (guest = false) => `let user=${guest ? 'null' : "{uid:'audit-user',displayName:'Design Audit',email:'audit@example.test'}"}; const listeners=new Set(); export function subscribeFirebaseAuth(callback){listeners.add(callback);callback(user);return ()=>{listeners.delete(callback)}}; export function signOutFirebase(){user=null;for(const callback of listeners) callback(user)}; export async function getFirebaseIdToken(){return null}; function login(){user={uid:'audit-user',displayName:'Design Audit',email:'audit@example.test'};for(const callback of listeners) callback(user);return user}; export async function signInWithEmail(){return login()}; export async function signUpWithEmail(){return login()}; export async function signInWithGoogle(){return login()}; export function describeFirebaseAuthError(error){return String(error)};`;
 const selectors = [
   '.lab-landing-copy h1', '.lab-landing-eyebrow', '.lab-landing-lede', '.lab-brief-disclosure', '.lab-landing-nav a', '.lab-landing-signin',
   '.lab-brief-submit', '.lab-workflow-grid p', '.lab-example-copy strong', '.lab-example-copy .lab-example-description', '.lab-example-copy .lab-example-action',
@@ -54,6 +55,7 @@ for (const width of [1440, 390, 320, 768]) {
   }
   if (width === 1440 || width === 390) {
     for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/lab' : '/lab/audit-project', width, origin: base, mock: true });
+    states.push({ name: 'navigation', route: '/', width, origin: base, mock: 'guest' });
   } else if ((ci || process.env.BROWSER_AUDIT_EXTRA_WORKSPACE === '1') && (width === 320 || width === 768)) {
     states.push({ name: 'workspace', route: '/lab/audit-project', width, origin: base, mock: true });
   }
@@ -80,7 +82,7 @@ async function newContext(state) {
   await context.route('**/__audit/axe.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: axeSource }));
   if (state.mock) {
     await context.route(/\/src\/lib\/firebaseConfig\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'export function isFirebaseConfigured(){return true;}' }));
-    await context.route(/\/src\/lib\/firebase\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: firebaseMock }));
+    await context.route(/\/src\/lib\/firebase\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: firebaseMock(state.mock === 'guest') }));
     await context.route('**/api/lab/**', async (route) => {
       const url = new URL(route.request().url());
       const payload = url.pathname.endsWith('/revisions') ? { revisions: [revision] } : url.pathname.endsWith('/projects') ? { projects: [project] } : url.pathname.endsWith('/audit-project') ? { project } : { ok: true };
@@ -280,7 +282,8 @@ async function collect(page, state) {
       previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, errors };
+  const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, navigation, errors };
 }
 
 async function run(state) {
@@ -337,6 +340,30 @@ if (gate) {
       if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
     }
     if (result.name === 'chat' && (result.chatBoundary?.title !== 1 || result.chatBoundary?.standalone !== 1)) failures.push(`${result.name} ${result.width}: root chat does not identify the demo boundary`);
+    if (result.name === 'navigation') {
+      const navigation = result.navigation;
+      if (!navigation) failures.push(`${result.name} ${result.width}: navigation checks were not captured`);
+      else {
+        const publicFocus = navigation.public;
+        if (!publicFocus?.guidesFocus || !publicFocus.aboutFocus || !publicFocus.privacyFocus || !publicFocus.backFocus) failures.push(`${result.name} ${result.width}: route focus did not follow public navigation or Back`);
+        if (publicFocus?.scrollBefore !== 250 || publicFocus?.scrollBack !== 250) failures.push(`${result.name} ${result.width}: Back did not restore the public route scroll position`);
+        if (publicFocus?.guidesCurrent?.join(',') !== 'Guides,Guides' || publicFocus?.articleCurrent?.join(',') !== 'Guides,Guides' || publicFocus?.privacyCurrent?.join(',') !== 'Privacy') failures.push(`${result.name} ${result.width}: public current-page markers are incorrect`);
+        const landing = navigation.landing;
+        for (const [id, entry] of Object.entries({ workflow: landing?.fragments?.workflow?.fresh, workflowReload: landing?.fragments?.workflow?.reload, starting: landing?.fragments?.['starting-points']?.fresh, startingReload: landing?.fragments?.['starting-points']?.reload, clicked: landing?.fragments?.clicked, forward: landing?.fragments?.forward })) {
+          const target = id.startsWith('starting') ? '#starting-points' : '#workflow';
+          if (!entry?.focused || entry.hash !== target || entry.scroll <= 0 || entry.top < entry.header - 2 || entry.top > entry.header + 80) failures.push(`${result.name} ${result.width}: ${id} fragment was not focused and visible below the sticky header`);
+        }
+        if (landing?.back?.hash !== '' || landing?.back?.scroll !== 0 || landing?.brandFromFragment?.hash !== '' || landing?.brandFromFragment?.scroll !== 0) failures.push(`${result.name} ${result.width}: fragment Back or brand did not return to the top`);
+        if (landing?.brand?.brief !== 'Unsaved navigation draft' || landing?.brand?.marker !== 'same document') failures.push(`${result.name} ${result.width}: landing brand reloaded or lost the unsent brief`);
+        const casing = navigation.casing;
+        if (casing?.status !== 200 || casing?.signup?.path !== '/signup' || casing?.signup?.search !== '?source=navigation' || casing?.signup?.hash !== '#main-content' || casing?.signup?.title !== 'Let’s make a first version.' || !casing?.signup?.focus || casing?.signup?.chrome || casing?.nestedStatus !== 404 || !casing?.unknown?.header || !casing?.unknown?.footer) failures.push(`${result.name} ${result.width}: canonical routes or unknown workspace chrome regressed`);
+        const guest = navigation.guest;
+        if (guest?.start?.path !== '/signup' || guest?.start?.returnTo !== '/lab/audit-project' || guest?.close !== '/lab/audit-project' || guest?.authenticated !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: guest project CTA lost its return destination`);
+        const projects = navigation.projects;
+        if (projects?.brand?.marker !== 'same document' || projects?.brand?.href !== '/lab' || projects?.card?.tag !== 'A' || projects?.card?.href !== '/lab/audit-project' || !projects?.projectFocus || !projects?.dashboardFocus || projects?.closed !== '/lab' || projects?.back !== '/about' || projects?.directClosed !== '/lab' || projects?.directBack !== '/about') failures.push(`${result.name} ${result.width}: workspace links, focus or parent history regressed`);
+        if (!navigation.recovery?.home || navigation.recovery?.error || navigation.recovery?.path !== '/') failures.push(`${result.name} ${result.width}: route error recovery did not render home`);
+      }
+    }
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
     if (result.name === 'dashboard') {
       const projects = result.dashboardProjects;
