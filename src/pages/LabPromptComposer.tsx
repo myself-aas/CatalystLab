@@ -31,6 +31,7 @@ export function LabPromptComposer({ files, activePath, onContextReady, onGenerat
   const [prompt, setPrompt] = useState('');
   const [selectedPaths, setSelectedPaths] = useState<string[]>(() => paths.includes(activePath) ? [activePath] : []);
   const [attachments, setAttachments] = useState<File[]>([]);
+  const [contextOpen, setContextOpen] = useState(false);
   const [prepared, setPrepared] = useState(false);
   const [proposal, setProposal] = useState<PromptProposal | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -90,21 +91,26 @@ export function LabPromptComposer({ files, activePath, onContextReady, onGenerat
       </div>
       <form onSubmit={(event) => void prepareContext(event)}>
         <label className="lab-prompt-label" htmlFor="lab-build-prompt">What should we work on?</label>
-        <textarea id="lab-build-prompt" value={prompt} maxLength={12000} rows={3} onChange={(event) => { setPrompt(event.target.value); setPrepared(false); setProposal(null); }} placeholder="Describe the change you have in mind…" />
-        <fieldset className="lab-prompt-files">
-          <legend>Include project files</legend>
-          <div>{paths.map((path) => (
-            <label key={path}>
-              <input type="checkbox" checked={selectedPaths.includes(path)} onChange={(event) => setFileSelected(path, event.target.checked)} />
-              <span>{path.replace(/^\//, '')}</span>
-            </label>
-          ))}</div>
-        </fieldset>
-        <label className="lab-prompt-attachments" htmlFor="lab-prompt-attachments">
-          <span>＋ Attach notes or reference files</span>
-          <input id="lab-prompt-attachments" type="file" multiple accept={ACCEPTED_ATTACHMENTS} onChange={(event) => { setAttachments(Array.from(event.target.files ?? [])); setPrepared(false); setProposal(null); setError(''); }} />
-        </label>
-        {attachments.length > 0 && <p className="lab-prompt-attachment-count">{attachments.length} attachment{attachments.length === 1 ? '' : 's'} selected · checked before use</p>}
+        <textarea id="lab-build-prompt" value={prompt} maxLength={12000} rows={2} onChange={(event) => { setPrompt(event.target.value); setPrepared(false); setProposal(null); }} placeholder="Describe the change you have in mind…" />
+        <button className="lab-prompt-context-toggle" type="button" aria-expanded={contextOpen} aria-controls="lab-prompt-context" onClick={() => setContextOpen((open) => !open)}>
+          <span>Context &amp; attachments</span><small>{selectedPaths.length} file{selectedPaths.length === 1 ? '' : 's'}{attachments.length > 0 ? ` · ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}` : ''}</small>
+        </button>
+        <div id="lab-prompt-context" className="lab-prompt-context" hidden={!contextOpen}>
+          <fieldset className="lab-prompt-files">
+            <legend>Include project files</legend>
+            <div>{paths.map((path) => (
+              <label key={path}>
+                <input type="checkbox" checked={selectedPaths.includes(path)} onChange={(event) => setFileSelected(path, event.target.checked)} />
+                <span>{path.replace(/^\//, '')}</span>
+              </label>
+            ))}</div>
+          </fieldset>
+          <label className="lab-prompt-attachments" htmlFor="lab-prompt-attachments">
+            <span>＋ Attach notes or reference files</span>
+            <input id="lab-prompt-attachments" type="file" multiple accept={ACCEPTED_ATTACHMENTS} onChange={(event) => { setAttachments(Array.from(event.target.files ?? [])); setPrepared(false); setProposal(null); setError(''); }} />
+          </label>
+          {attachments.length > 0 && <p className="lab-prompt-attachment-count">{attachments.length} attachment{attachments.length === 1 ? '' : 's'} selected · checked before use</p>}
+        </div>
         {mode === 'plan' ? (
           <button className="lab-prompt-submit" type="submit" disabled={!prompt.trim() || generating}>Review context</button>
         ) : (

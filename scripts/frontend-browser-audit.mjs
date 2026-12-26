@@ -151,7 +151,10 @@ async function collect(page, state) {
       controls: Object.fromEntries(Object.entries({ close: '.lab-auth-close', legal: '.lab-auth-legal a', file: '.lab-file-rail li button', mode: '.lab-build-mode-switch button' }).map(([name, selector]) => { const element = document.querySelector(selector); return [name, element ? { width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) } : null]; })),
       authInput: document.querySelector('.lab-auth-form md-outlined-text-field')?.shadowRoot?.querySelector('input') ? Number.parseFloat(getComputedStyle(document.querySelector('.lab-auth-form md-outlined-text-field').shadowRoot.querySelector('input')).fontSize) : null,
     };
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability };
+    const composer = document.querySelector('.lab-prompt-composer');
+    const editor = document.querySelector('.lab-editor-panel');
+    const composerGeometry = composer && editor ? { height: round(composer.getBoundingClientRect().height), editorTop: round(editor.getBoundingClientRect().top), contextOpen: Boolean(document.querySelector('.lab-prompt-context-toggle')?.getAttribute('aria-expanded') === 'true'), contextVisible: Boolean(document.querySelector('.lab-prompt-context') && visible(document.querySelector('.lab-prompt-context'))) } : undefined;
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -194,6 +197,10 @@ async function collect(page, state) {
   let promptError;
   if (state.name === 'workspace') {
     await page.getByRole('textbox', { name: 'What should we work on?' }).fill('Review this change');
+    const contextToggle = page.getByRole('button', { name: /context & attachments/i });
+    await contextToggle.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('checkbox', { name: 'App.js' }).waitFor();
     await page.locator('#lab-prompt-attachments').setInputFiles({ name: 'unsupported.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
     await page.getByRole('button', { name: 'Review context' }).click();
     await page.locator('.lab-prompt-error').waitFor();
@@ -256,6 +263,7 @@ if (gate) {
     if (result.name === 'workspace' || result.name === 'history') {
       const readability = result.surfaceReadability;
       if (!readability || (readability.text.save ?? 0) < 12 || (readability.text.file ?? 0) < 14 || (readability.text.inspector ?? 0) < 14 || (readability.text.prompt ?? 0) < 16 || (readability.text.promptLabel ?? 0) < 14 || (readability.controls.file?.height ?? 0) < 44 || (readability.controls.mode?.height ?? 0) < 44) failures.push(`${result.name} ${result.width}: workspace text or controls below readable floors`);
+      if (!result.composerGeometry || result.composerGeometry.contextOpen || result.composerGeometry.contextVisible || (result.name === 'workspace' && result.composerGeometry.editorTop > (result.width < 700 ? 750 : 450))) failures.push(`${result.name} ${result.width}: default composer is not collapsed or editor starts too low`);
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
     }
