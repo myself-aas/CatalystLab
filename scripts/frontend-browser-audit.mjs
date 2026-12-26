@@ -112,6 +112,11 @@ async function newContext(state) {
   return context;
 }
 
+async function simulateSandpackAutoHeight(page) {
+  // Sandpack writes the bundled page's reported height inline, overriding normal CSS.
+  await page.locator('.lab-preview-stage iframe').evaluate((frame) => { frame.style.height = '80px'; });
+}
+
 async function collect(page, state) {
   const errors = [];
   page.on('pageerror', (error) => errors.push(String(error)));
@@ -124,6 +129,7 @@ async function collect(page, state) {
   if (state.name === 'workspace' || state.name === 'history') {
     await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
     await page.locator('.lab-preview-stage iframe').waitFor({ state: 'attached', timeout: 15000 });
+    await simulateSandpackAutoHeight(page);
   }
   let historyFocus;
   if (state.name === 'history') {
@@ -201,7 +207,7 @@ async function collect(page, state) {
     const frame = stage?.querySelector('iframe');
     const wrapper = stage?.querySelector('.sp-preview');
     const fit = document.querySelector('.lab-preview-fit');
-    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(getComputedStyle(stage).paddingLeft) + Number.parseFloat(getComputedStyle(stage).paddingRight), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height) } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
+    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(getComputedStyle(stage).paddingLeft) + Number.parseFloat(getComputedStyle(stage).paddingRight), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height), inlineHeight: frame.style.height } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
     const tablist = document.querySelector('.lab-workspace-tabs');
     const fileList = document.querySelector('.lab-file-rail ul');
     const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
@@ -301,9 +307,10 @@ async function collect(page, state) {
     previewFits = [];
     for (const [viewport, label] of [['phone', 'Phone 390×844'], ['tablet', 'Tablet 768×1024'], ['desktop', 'Desktop 1440×900']]) {
       await page.getByRole('button', { name: label }).click();
+      await simulateSandpackAutoHeight(page);
       await page.waitForFunction(({ key, dimensions }) => { const fit = document.querySelector('.lab-preview-fit'); return document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') === key && fit?.getAttribute('data-mode') && fit.textContent.includes(dimensions); }, { key: viewport, dimensions: label.split(' ')[1] });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); const style = getComputedStyle(stage); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight), wrapper: stage.querySelector('.sp-preview')?.getBoundingClientRect().width, frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
+      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); const style = getComputedStyle(stage); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight), wrapper: stage.querySelector('.sp-preview')?.getBoundingClientRect().width, frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, inlineHeight: frame.style.height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
   const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
