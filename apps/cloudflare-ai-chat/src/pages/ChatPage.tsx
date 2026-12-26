@@ -19,7 +19,7 @@ export function ChatPage() {
   const endOfMessages = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    endOfMessages.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    endOfMessages.current?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' });
   }, [messages]);
 
   async function sendMessage(event?: FormEvent) {

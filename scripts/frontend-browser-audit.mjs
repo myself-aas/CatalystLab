@@ -167,7 +167,18 @@ async function collect(page, state) {
     const tablist = document.querySelector('.lab-workspace-tabs');
     const fileList = document.querySelector('.lab-file-rail ul');
     const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry, workspacePanels };
+    const standalone = document.querySelector('.app-shell');
+    const standaloneReadability = standalone ? {
+      hint: css(document.querySelector('.composer-hint')),
+      composerBackground: getComputedStyle(document.querySelector('.composer')).backgroundColor,
+      placeholder: getComputedStyle(document.querySelector('.composer textarea'), '::placeholder').color,
+      input: Number.parseFloat(getComputedStyle(document.querySelector('.composer textarea')).fontSize),
+      metadata: Object.fromEntries(Object.entries({ eyebrow: '.eyebrow', starter: '.starter-number', disclaimer: '.disclaimer' }).map(([name, selector]) => [name, Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)])),
+      controls: Object.fromEntries(Object.entries({ send: '.send-button', brand: '.brand', model: '.model-select select', newChat: '.new-chat' }).map(([name, selector]) => { const element = document.querySelector(selector); return [name, { width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) }]; })),
+      brandText: document.querySelector('.brand > span:last-child')?.textContent,
+      brandAria: document.querySelector('.brand')?.getAttribute('aria-label'),
+    } : undefined;
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry, workspacePanels, standaloneReadability };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -207,6 +218,7 @@ async function collect(page, state) {
     skipLink = await page.evaluate(() => ({ target: document.activeElement?.id, hash: location.hash }));
   }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
+  const standaloneBrand = state.name === 'standalone-chat' ? await page.getByRole('link', { name: 'CatalystLab' }).count() : undefined;
   let promptError;
   let previewFits;
   let panelNavigation;
@@ -247,7 +259,7 @@ async function collect(page, state) {
       previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, errors };
 }
 
 async function run(state) {
@@ -285,6 +297,12 @@ if (gate) {
   const failures = [];
   for (const result of results) {
     if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
+    if (result.name === 'standalone-chat') {
+      const readability = result.standaloneReadability;
+      if (result.scrollWidth > result.width || !readability || readability.brandText !== 'CatalystLab' || readability.brandAria !== null || result.standaloneBrand !== 1) failures.push(`${result.name} ${result.width}: standalone brand or layout regressed`);
+      if (readability && ((Number.parseFloat(readability.hint.fontSize) < 12) || (contrastRatio(readability.hint.color, readability.composerBackground) ?? 0) < 4.5 || (contrastRatio(readability.placeholder, readability.composerBackground) ?? 0) < 4.5 || readability.input < 16 || Object.values(readability.metadata).some((size) => size < 12) || Object.values(readability.controls).some((control) => control.height < 44) || readability.controls.send.width < 44)) failures.push(`${result.name} ${result.width}: standalone text or controls below readable floors`);
+      if (result.accessibility?.violations.some((violation) => violation.id === 'color-contrast' || violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: standalone contrast or target violation`);
+    }
     if (result.name === 'home') {
       if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: landing overflows horizontally`);
       const readability = result.landingReadability;
