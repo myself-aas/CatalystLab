@@ -29,8 +29,23 @@
 .lab-back-button:hover, .lab-view-button:hover, .lab-tool-button:hover { background: rgba(226, 232, 255, 0.08); }
 .lab-back-button svg, .lab-tool-button svg, .lab-view-button svg { font-size: 1.15rem; }
 .lab-header-divider, .lab-toolbar-divider { display: block; width: 1px; height: 1.6rem; background: var(--lab-border); }
-.lab-project-title { width: min(14rem, 20vw); --md-sys-color-primary: var(--color-amber); }
-.lab-project-title::part(input) { color: var(--color-mist); }
+.lab-project-title {
+  width: min(14rem, 20vw);
+  --md-sys-color-primary: var(--color-amber);
+  --md-outlined-text-field-input-text-color: var(--color-mist);
+  --md-outlined-text-field-focus-input-text-color: var(--color-mist);
+  --md-outlined-text-field-hover-input-text-color: var(--color-mist);
+  --md-outlined-text-field-label-text-color: var(--color-mist-dim);
+  --md-outlined-text-field-focus-label-text-color: var(--color-amber);
+  --md-outlined-text-field-hover-label-text-color: var(--color-mist);
+  --md-outlined-text-field-supporting-text-color: var(--color-mist-dim);
+  --md-outlined-text-field-focus-supporting-text-color: var(--color-mist-dim);
+  --md-outlined-text-field-hover-supporting-text-color: var(--color-mist-dim);
+  --md-outlined-text-field-outline-color: var(--color-mist-dim);
+  --md-outlined-text-field-hover-outline-color: var(--color-mist);
+  --md-outlined-text-field-focus-outline-color: var(--color-amber);
+  --md-outlined-text-field-caret-color: var(--color-amber);
+}
 .lab-framework-chip { display: inline-flex; align-items: center; gap: 0.45rem; color: #c6cde0; font: 0.66rem var(--font-mono); white-space: nowrap; }
 .lab-status-dot, .lab-save-dot { width: 0.42rem; height: 0.42rem; display: inline-block; border-radius: 50%; background: #41c98c; box-shadow: 0 0 0 3px rgba(65, 201, 140, 0.12); }
 .lab-save-indicator { display: inline-flex; align-items: center; gap: 0.55rem; color: #bbc4d8; font: 0.67rem var(--font-mono); white-space: nowrap; }

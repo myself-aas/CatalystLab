@@ -88,6 +88,7 @@ async function collect(page, state) {
   else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
   else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
+  if (state.name === 'workspace' || state.name === 'history') await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
   if (state.name === 'history') {
     await page.getByRole('button', { name: 'History' }).click();
     await page.getByRole('region', { name: 'Project history' }).waitFor();
@@ -120,8 +121,13 @@ async function collect(page, state) {
       const rect = element.getBoundingClientRect();
       return { tag: element.tagName, text: (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 65), width: round(rect.width), height: round(rect.height) };
     }).filter((element) => element.width < 24 || element.height < 24);
-    const projectName = document.querySelector('.lab-project-name');
-    const material = projectName?.shadowRoot ? [...projectName.shadowRoot.querySelectorAll('input, .counter, .supporting-text')].map((element) => ({ selector: element.className || element.tagName, text: element.textContent?.trim(), color: getComputedStyle(element).color, fontSize: getComputedStyle(element).fontSize })) : [];
+    const projectName = document.querySelector('.lab-project-title');
+    const field = projectName?.shadowRoot?.querySelector('md-outlined-field');
+    const material = [
+      [ 'input', projectName?.shadowRoot?.querySelector('input') ],
+      [ '.counter', field?.shadowRoot?.querySelector('.counter') ],
+      [ '.supporting-text', field?.shadowRoot?.querySelector('.supporting-text') ],
+    ].filter(([, element]) => element).map(([selector, element]) => ({ selector, text: selector === 'input' ? element.value : element.textContent?.trim(), maxLength: selector === 'input' ? element.maxLength : undefined, color: getComputedStyle(element).color, background: projectName.closest('header') ? getComputedStyle(projectName.closest('header')).backgroundColor : '', fontSize: getComputedStyle(element).fontSize }));
     return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, targets, overflowing, found, material };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
@@ -157,6 +163,16 @@ results.sort((a, b) => states.findIndex((state) => state.name === a.name && stat
 await fs.writeFile(path.join(output, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
 console.log(`Frontend browser audit: ${results.length} states; ${results.filter((item) => item.error).length} capture failures. ${path.relative(root, path.join(output, 'results.json'))}`);
 if (results.some((item) => item.error || item.status !== (item.name === 'not-found' ? 404 : 200))) process.exitCode = 1;
+function contrastRatio(foreground, background) {
+  const luminance = (value) => {
+    const channels = value?.match(/[\d.]+/g)?.slice(0, 3).map(Number).map((channel) => { const scaled = channel / 255; return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4; });
+    return channels?.length === 3 ? channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722 : null;
+  };
+  const front = luminance(foreground);
+  const back = luminance(background);
+  return front === null || back === null ? null : (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+}
+
 if (gate) {
   const failures = [];
   for (const result of results) {
@@ -169,10 +185,16 @@ if (gate) {
   }
   for (const result of results) {
     if (result.dashboardLink && (result.dashboardLink.href !== '/chat' || result.dashboardLink.tabIndex !== 0 || !result.dashboardLink.focused || result.dashboardLink.outlineStyle === 'none' || Number.parseFloat(result.dashboardLink.outlineWidth) < 2)) failures.push(`${result.name} ${result.width}: dashboard conversation link is not keyboard-focusable`);
+    if (result.name === 'workspace' || result.name === 'history') {
+      const input = result.material?.find((item) => item.selector === 'input');
+      const counter = result.material?.find((item) => item.selector === '.counter');
+      if (input?.maxLength !== 80 || !counter?.text?.endsWith('/ 80')) failures.push(`${result.name} ${result.width}: Material project name or counter missing`);
+      for (const item of [input, counter]) if (item && (contrastRatio(item.color, item.background) ?? 0) < 4.5) failures.push(`${result.name} ${result.width}: Material ${item.selector} contrast below 4.5`);
+    }
     for (const violation of result.accessibility?.violations || []) {
       if (violation.id !== 'color-contrast') continue;
       for (const node of violation.nodes) {
-        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
+        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider') || target.includes('.counter'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
       }
     }
   }
