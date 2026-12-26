@@ -228,23 +228,23 @@ export function LabPage() {
   }
 
   if (!firebaseReady) {
-    return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
+    return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
   if (!firebaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
 
   if (projectId) {
-    if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
+    if (projectLoading) return <div className="lab-loading" role="status"><BrandSplashMark /><p>Loading project…</p></div>;
     if (!project) {
       return (
-        <main className="lab-loading lab-loading-error">
-          <p>{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
+        <div className="lab-loading lab-loading-error">
+          <p role="alert">{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
           <button type="button" className="lab-button-link" onClick={() => navigate('/lab')}>Back to projects</button>
-        </main>
+        </div>
       );
     }
     return (
-      <Suspense fallback={<main className="lab-loading"><p>Opening the editor…</p></main>}>
+      <Suspense fallback={<div className="lab-loading" role="status"><p>Opening the editor…</p></div>}>
         <ProjectEditor
           key={`${owner}:${project.id}`}
           owner={firebaseUser.uid}
@@ -259,7 +259,7 @@ export function LabPage() {
 
   const projects = projectList?.projects ?? [];
   return (
-    <main className="lab-home">
+    <div className="lab-home">
       <header className="lab-home-header">
         <a className="lab-brand" href="/lab" aria-label="clab Lab home">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
@@ -363,7 +363,7 @@ export function LabPage() {
         </p>
         <p className="lab-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
-    </main>
+    </div>
   );
 }
 

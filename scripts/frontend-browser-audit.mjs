@@ -128,7 +128,7 @@ async function collect(page, state) {
       [ '.counter', field?.shadowRoot?.querySelector('.counter') ],
       [ '.supporting-text', field?.shadowRoot?.querySelector('.supporting-text') ],
     ].filter(([, element]) => element).map(([selector, element]) => ({ selector, text: selector === 'input' ? element.value : element.textContent?.trim(), maxLength: selector === 'input' ? element.maxLength : undefined, color: getComputedStyle(element).color, background: projectName.closest('header') ? getComputedStyle(projectName.closest('header')).backgroundColor : '', fontSize: getComputedStyle(element).fontSize }));
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, targets, overflowing, found, material };
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -138,6 +138,12 @@ async function collect(page, state) {
       passes: result.passes.length, incomplete: result.incomplete.map((item) => ({ id: item.id, count: item.nodes.length })),
     };
   }, axeTags);
+  let skipLink;
+  if (state.name === 'dashboard') {
+    await page.getByRole('link', { name: 'Skip to main content' }).focus();
+    await page.keyboard.press('Enter');
+    skipLink = await page.evaluate(() => ({ target: document.activeElement?.id, hash: location.hash }));
+  }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   let promptError;
   if (state.name === 'workspace') {
@@ -147,7 +153,7 @@ async function collect(page, state) {
     await page.locator('.lab-prompt-error').waitFor();
     promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, promptError, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, promptError, errors };
 }
 
 async function run(state) {
@@ -184,6 +190,8 @@ function contrastRatio(foreground, background) {
 if (gate) {
   const failures = [];
   for (const result of results) {
+    if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
+    if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
     for (const heading of result.headings || []) {
       if (heading.classes.some((name) => /^h-[123]$/.test(name))) failures.push(`${result.name} ${result.width}: ${heading.text} uses a Tailwind height utility as typography`);
       const lineHeight = Number.parseFloat(heading.lineHeight);

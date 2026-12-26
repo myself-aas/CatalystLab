@@ -52,7 +52,7 @@ export const App: React.FC = () => {
       <MaterialWebLoader />
       {!isWorkspace && <PublicHeader />}
 
-      <main id="main-content" className={`flex-1 w-full ${isWorkspace ? 'lab-route-main' : ''}`}>
+      <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${isWorkspace ? 'lab-route-main' : ''}`}>
         <ErrorBoundary variant="route">
           <Suspense fallback={<PageFallback />}>
             <Routes location={location} key={location.pathname}>

@@ -89,10 +89,10 @@ export function LabWorkspace(props: LabWorkspaceProps) {
   const adapter = FRAMEWORK_ADAPTERS[props.project.framework];
   if (adapter.status !== 'ready' || !adapter.previewTemplate) {
     return (
-      <main className="lab-loading lab-loading-error">
-        <p>{adapter.label} support is planned but not available yet.</p>
+      <div className="lab-loading lab-loading-error">
+        <p role="alert">{adapter.label} support is planned but not available yet.</p>
         <button type="button" className="lab-button-link" onClick={props.onClose}>Back to projects</button>
-      </main>
+      </div>
     );
   }
 
