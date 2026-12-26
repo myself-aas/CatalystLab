@@ -4,20 +4,25 @@ This dev-only harness records the 46-state design-system matrix in `coverage/fro
 
 ## Run
 
-1. Use Node 24.12+ and install root dependencies with `npm ci`.
-2. Install Chromium once: `npx playwright install chromium` (or use `npx playwright install --with-deps chromium` on Linux if OS libraries are missing).
-3. Start the root dev server: `npm run dev -- --port 4173`.
-4. In another terminal start standalone: `npm --prefix apps/cloudflare-ai-chat run dev -- --host 0.0.0.0 --port 4174`.
-5. Run `npm run audit:frontend`. The command is report-only by default: known accessibility findings are printed and saved, not failed. Navigation or capture errors exit nonzero.
+1. Use Node 24.12+ and install root and standalone dependencies: `npm ci && npm --prefix apps/cloudflare-ai-chat ci`.
+2. Install Chromium once: `npx playwright install chromium` (or `npx playwright install --with-deps chromium` on Linux if OS libraries are missing).
+3. Start the root dev server: `PORT=4173 npm run dev` (the Express server reads `PORT`, not a CLI port flag).
+4. In another terminal start standalone Vite without the Worker: `cd apps/cloudflare-ai-chat && npm exec -- vite --host 0.0.0.0 --port 4174 --strictPort`. No model requests are sent.
+5. Run `npm run audit:frontend` for the full 46-state report. It is report-only by default; navigation or capture errors exit nonzero. Run `npm run audit:frontend -- --gate` to enforce the gates on the full matrix, or `npm run audit:frontend:ci` for the 34-state CI subset (it implies `--gate`).
 
 Optional settings:
 
 - `BROWSER_AUDIT_URL` / `BROWSER_AUDIT_STANDALONE_URL`: override `http://127.0.0.1:4173` and `http://127.0.0.1:4174` respectively.
 - `BROWSER_AUDIT_EXECUTABLE`: path to an existing Chromium binary instead of Playwright’s managed download.
 - `BROWSER_AUDIT_OUTPUT`: alternate output directory (relative to the repository unless absolute).
-- `BROWSER_AUDIT_STATES`: comma-separated state names (for example `login,signup,dashboard`) to run a targeted subset.
-- `BROWSER_AUDIT_EXTRA_WORKSPACE=1`: add workspace checks at 320/768 to the default 46-state matrix for narrow-panel QA.
+- `BROWSER_AUDIT_STATES`: comma-separated state names (for example `login,signup,dashboard`) to run a targeted subset; unknown names exit nonzero.
+- `BROWSER_AUDIT_EXTRA_WORKSPACE=1`: add workspace checks at 320/768 to the full 46-state matrix (48 total); these are always included in the CI subset.
 - `npm run audit:frontend -- --no-screenshots`: skip screenshots when only JSON is needed.
-- `npm run audit:frontend -- --gate`: fail on repaired heading geometry and targeted public text contrast regressions; other axe findings remain report-only.
 
-The 46 states comprise public routes at 1440/390, selected public routes at 320/768, mocked dashboard/workspace/history at 1440/390, and standalone chat at all four widths. The intentional 404 route is expected to return 404. The output contains `results.json` and `*-1440.png` / `*-390.png` screenshots, plus standalone `*-320.png` / `*-768.png`. It is not a substitute for manual keyboard, visual or assistive-technology review.
+## Gates and visual QA
+
+CI runs 34 states: `home`, `login`, `signup`, `blog`, `privacy`, `dashboard`, `workspace`, `history`, `chat`, `not-found` and `standalone-chat`, with workspace 320/768 included. The full 46-state baseline remains available manually; it covers public routes at 1440/390, selected public routes at 320/768, mocked dashboard/workspace/history at 1440/390, and standalone chat at all four widths. The intentional 404 route is expected to return 404.
+
+With `--gate`, capture/HTTP errors, overflow, page JavaScript errors, heading geometry/overlap, one top-level main, and one H1 where required are enforced. Serious/critical axe findings, contrast/name mismatches, target size and landmark/heading rules fail; other axe findings remain report-only. Targeted checks also cover auth focus/Escape, history focus/restore, Material shadow-DOM input/counter, preview fit, narrow panel keyboard navigation, and standalone readability. CI uploads `results.json` and screenshots as `frontend-browser-audit` even when a gate fails.
+
+For manual visual QA, review `home`, `login`, `dashboard`, `workspace`/`history` and `standalone-chat` at 1440/390; standalone also captures 320/768. Check keyboard-only navigation, visible focus, reduced-motion behavior and Material shadow DOM; use the workspace inspector/preview screenshots at 390 for the narrow panel states. The output contains `results.json`, `*-1440.png` / `*-390.png`, standalone `*-320.png` / `*-768.png`, and focused `dashboard-projects-*` / `history-focus-*` viewport screenshots plus narrow workspace screenshots when applicable. Axe and screenshots are not substitutes for assistive-technology review.

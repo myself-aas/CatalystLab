@@ -8,7 +8,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const output = path.resolve(root, process.env.BROWSER_AUDIT_OUTPUT || 'coverage/frontend-browser-audit');
 const base = process.env.BROWSER_AUDIT_URL || 'http://127.0.0.1:4173';
 const standalone = process.env.BROWSER_AUDIT_STANDALONE_URL || 'http://127.0.0.1:4174';
-const gate = process.argv.includes('--gate');
+const ci = process.argv.includes('--ci');
+const gate = ci || process.argv.includes('--gate');
 const screenshots = !process.argv.includes('--no-screenshots');
 const axeSource = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf8');
 await fs.mkdir(output, { recursive: true });
@@ -20,6 +21,7 @@ const publicRoutes = [
   ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
 ];
 const extraPublic = new Set(['home', 'login', 'blog', 'chat']);
+const ciStates = new Set(['home', 'login', 'signup', 'blog', 'privacy', 'dashboard', 'workspace', 'history', 'chat', 'not-found', 'standalone-chat']);
 const project = {
   id: 'audit-project', name: 'Design audit project', framework: 'react-vite', revision: 2,
   updatedAt: '2026-12-24T08:00:00.000Z', createdAt: '2026-12-24T08:00:00.000Z',
@@ -52,14 +54,20 @@ for (const width of [1440, 390, 320, 768]) {
   }
   if (width === 1440 || width === 390) {
     for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/lab' : '/lab/audit-project', width, origin: base, mock: true });
-  } else if (process.env.BROWSER_AUDIT_EXTRA_WORKSPACE === '1' && (width === 320 || width === 768)) {
+  } else if ((ci || process.env.BROWSER_AUDIT_EXTRA_WORKSPACE === '1') && (width === 320 || width === 768)) {
     states.push({ name: 'workspace', route: '/lab/audit-project', width, origin: base, mock: true });
   }
   states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
 }
 
 const requested = process.env.BROWSER_AUDIT_STATES?.split(',').map((name) => name.trim()).filter(Boolean);
-const selected = requested?.length ? states.filter((state) => requested.includes(state.name)) : states;
+const known = new Set(states.map((state) => state.name));
+if (requested?.some((name) => !known.has(name))) {
+  console.error(`Unknown browser audit state(s): ${requested.filter((name) => !known.has(name)).join(', ')}`);
+  process.exit(1);
+}
+const selected = requested?.length ? states.filter((state) => requested.includes(state.name)) : ci ? states.filter((state) => ciStates.has(state.name)) : states;
+if (!selected.length) { console.error('No browser audit states selected.'); process.exit(1); }
 const browser = await chromium.launch({
   ...(process.env.BROWSER_AUDIT_EXECUTABLE ? { executablePath: process.env.BROWSER_AUDIT_EXECUTABLE } : {}),
   headless: true,
@@ -102,6 +110,8 @@ async function collect(page, state) {
     const history = page.getByRole('region', { name: 'Project history' });
     const heading = history.getByRole('heading', { name: 'Project history' });
     const headingFocused = await heading.evaluate((element) => element === document.activeElement);
+    const headingPosition = await heading.evaluate((element) => ({ top: element.getBoundingClientRect().top, bottom: element.getBoundingClientRect().bottom, headerBottom: document.querySelector('.lab-workspace-header').getBoundingClientRect().bottom, viewportHeight: innerHeight }));
+    if (screenshots && (state.width === 1440 || state.width === 390)) await page.screenshot({ path: path.join(output, `history-focus-${state.width}.png`), animations: 'disabled', timeout: 15000 });
     const expanded = await page.getByRole('button', { name: 'History' }).getAttribute('aria-expanded');
     const controls = await page.getByRole('button', { name: 'History' }).getAttribute('aria-controls');
     await page.keyboard.press('Escape');
@@ -110,7 +120,7 @@ async function collect(page, state) {
     const hidden = !(await history.isVisible());
     await page.getByRole('button', { name: 'History' }).click();
     await history.waitFor();
-    historyFocus = { headingFocused, expanded, controls, triggerFocused, collapsed, hidden };
+    historyFocus = { headingFocused, headingPosition, expanded, controls, triggerFocused, collapsed, hidden };
   }
   await page.waitForTimeout(300);
   if (screenshots && (state.width === 1440 || state.width === 390 || state.name === 'standalone-chat')) {
@@ -150,6 +160,7 @@ async function collect(page, state) {
     const landingReadability = document.querySelector('.lab-landing') && !document.querySelector('.lab-auth-dialog') ? {
       text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.lab-landing-footer p', footerLink: '.lab-landing-footer > div a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
       controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .lab-brief-submit, .lab-landing-footer > div a')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
+      authLabels: [...document.querySelectorAll('.lab-auth-header-actions .lab-landing-signin')].map((element) => { const range = document.createRange(); range.selectNodeContents(element.firstChild); return { text: element.firstChild.textContent.trim(), lines: range.getClientRects().length, whiteSpace: getComputedStyle(element).whiteSpace }; }),
       briefInForm: Boolean(document.querySelector('.lab-brief-composer .lab-brief-disclosure')),
       briefGap: document.querySelector('.lab-brief-disclosure') && document.querySelector('.lab-brief-submit') ? round(document.querySelector('.lab-brief-disclosure').getBoundingClientRect().top - document.querySelector('.lab-brief-submit').getBoundingClientRect().bottom) : null,
     } : undefined;
@@ -224,6 +235,7 @@ async function collect(page, state) {
     await jump.focus();
     await page.keyboard.press('Enter');
     dashboardProjects = await heading.evaluate((element) => { const header = document.querySelector('.lab-home-header'); const link = document.querySelector('.lab-projects-jump'); return { target: document.activeElement?.id, hash: location.hash, top: element.getBoundingClientRect().top, headerBottom: header.getBoundingClientRect().bottom, linkHeight: link.getBoundingClientRect().height, linkText: link.textContent.trim(), actions: [...element.closest('.lab-home-content').querySelectorAll('.lab-project-card-actions button')].map((button) => button.textContent.trim()), capability: Boolean(document.querySelector('.lab-capability-status--available')) }; });
+    if (screenshots && (state.width === 1440 || state.width === 390)) await page.screenshot({ path: path.join(output, `dashboard-projects-${state.width}.png`), animations: 'disabled', timeout: 15000 });
   }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation demo' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   const standaloneBrand = state.name === 'standalone-chat' ? await page.getByRole('link', { name: 'CatalystLab' }).count() : undefined;
@@ -305,7 +317,10 @@ function contrastRatio(foreground, background) {
 if (gate) {
   const failures = [];
   for (const result of results) {
-    if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
+    if (result.mainCount !== 1 || !result.mainTopLevel) failures.push(`${result.name} ${result.width}: expected one top-level main`);
+    if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: page overflows horizontally`);
+    if (result.errors?.length) failures.push(`${result.name} ${result.width}: page JavaScript errors`);
+    if (result.name !== 'login' && result.name !== 'signup' && (result.headings || []).filter((heading) => heading.tag === 'H1').length !== 1) failures.push(`${result.name} ${result.width}: expected one H1`);
     if (result.name === 'standalone-chat') {
       const readability = result.standaloneReadability;
       if (result.scrollWidth > result.width || !readability || readability.brandText !== 'CatalystLab' || readability.brandAria !== null || result.standaloneBrand !== 1) failures.push(`${result.name} ${result.width}: standalone brand or layout regressed`);
@@ -317,6 +332,7 @@ if (gate) {
       const readability = result.landingReadability;
       if (!readability || Object.entries({ nav: 14, workflow: 14, starter: 14, starterMeta: 12, brief: 12, footer: 12, footerLink: 14, input: 16 }).some(([name, minimum]) => (readability.text[name] ?? 0) < minimum)) failures.push(`${result.name} ${result.width}: landing text below readable floors`);
       if (readability?.controls.some((control) => control.width < 44 || control.height < 44)) failures.push(`${result.name} ${result.width}: landing control below 44px`);
+      if (readability?.authLabels.length !== 2 || readability.authLabels.some((label) => label.lines !== 1 || label.whiteSpace !== 'nowrap')) failures.push(`${result.name} ${result.width}: landing auth labels wrap`);
       if (!readability?.briefInForm || readability.briefGap > 24) failures.push(`${result.name} ${result.width}: brief limitation is not next to the CTA`);
       if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
     }
@@ -327,6 +343,10 @@ if (gate) {
       if (projects?.target !== 'lab-projects' || projects.hash !== '#lab-projects' || projects.top < projects.headerBottom || projects.linkHeight < 44 || projects.linkText !== 'Jump to your projects' || projects.actions.join(',') !== 'Remix,Export ZIP' || !projects.capability) failures.push(`${result.name} ${result.width}: dashboard project jump did not focus and expose projects`);
     }
     if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
+    if (result.name === 'history') {
+      const position = result.historyFocus?.headingPosition;
+      if (!position || position.top < Math.max(0, position.headerBottom) || position.bottom > position.viewportHeight) failures.push(`${result.name} ${result.width}: history heading is obscured by the sticky header or outside the viewport`);
+    }
     if (result.name === 'login' || result.name === 'signup') {
       const focus = result.authFocus;
       if (!focus?.initial?.close || focus.backward?.href !== '/terms' || !focus.forward?.close || focus.cycle?.some((item) => !item.inside)) failures.push(`${result.name} ${result.width}: auth focus escaped or did not wrap`);
@@ -377,16 +397,12 @@ if (gate) {
     }
     if (result.name === 'workspace' && (!result.promptError?.text?.includes('Unsupported attachment type') || result.promptError.role !== 'status' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
     for (const violation of result.accessibility?.violations || []) {
-      if (violation.id === 'label-content-name-mismatch') {
-        for (const node of violation.nodes) if (result.name === 'workspace' || result.name === 'history' || node.target.some((target) => target.includes('.lab-brand') || target.includes('.lab-example-card') || (result.name === 'standalone-chat' && target === 'a'))) failures.push(`${result.name} ${result.width}: visible label mismatch ${node.target.join(', ')}`);
-      }
-      if (violation.id !== 'color-contrast') continue;
-      for (const node of violation.nodes) {
-        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]') || (result.name === 'home' && (target.includes('.lab-canvas') || target.includes('.starter-') || target.includes('.lab-example-art') || target.includes('p:nth-child') || target.includes('strong > em') || target.includes('b > i') || target.includes('i:nth-child'))) || target.includes('.lab-template-card') || target.includes('.lab-reference-section') || target.includes('.lab-reference-controls') || (result.name === 'dashboard' && target.includes('a[href$="chat"]')) || target.includes('.lab-auth-divider') || target.includes('.counter') || target.includes('.lab-history-disclaimer'))) failures.push(`${result.name} ${result.width}: public or dashboard text contrast ${node.target.join(', ')}`);
+      if (violation.impact === 'critical' || violation.impact === 'serious' || ['color-contrast', 'label-content-name-mismatch', 'target-size', 'landmark-one-main', 'landmark-main-is-top-level', 'landmark-no-duplicate-main', 'landmark-unique', 'page-has-heading-one', 'heading-order'].includes(violation.id)) {
+        failures.push(`${result.name} ${result.width}: axe ${violation.id} (${violation.nodes.map((node) => node.target.join(', ')).join('; ')})`);
       }
     }
   }
   for (const failure of failures) console.error(failure);
-  console.log(`Heading gates: ${failures.length} failure(s).`);
+  console.log(`Browser gates: ${failures.length} failure(s).`);
   if (failures.length) process.exitCode = 1;
 }

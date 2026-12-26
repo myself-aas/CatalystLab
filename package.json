@@ -25,6 +25,7 @@
     "test": "vitest run --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
     "audit:frontend": "node scripts/frontend-browser-audit.mjs",
+    "audit:frontend:ci": "node scripts/frontend-browser-audit.mjs --ci",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "ci": "npm run check:env && npm run check:colors && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:deps",

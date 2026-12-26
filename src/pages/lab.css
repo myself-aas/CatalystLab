@@ -473,6 +473,7 @@
   background: rgba(255,255,255,.5);
   cursor: pointer;
   font: 650 0.875rem var(--font-sans);
+  white-space: nowrap;
 }
 .lab-landing-signin:hover { border-color: #aeb2a8; background: white; }
 .lab-auth-header-actions { display: flex; justify-self: end; align-items: center; gap: 0.55rem; }
@@ -716,7 +717,7 @@
   .lab-landing-footer > div { justify-content: flex-start; flex-wrap: wrap; }
   .lab-auth-card { padding: 1.5rem; }
 }
-@media (max-width: 380px) {
+@media (max-width: 440px) {
   .lab-landing-header { grid-template-columns: 1fr; gap: 0.15rem; padding-top: 0.4rem; }
   .lab-auth-header-actions { grid-column: 1; grid-row: 2; justify-self: stretch; justify-content: space-between; }
   .lab-landing-nav { grid-row: 3; gap: 0.3rem 0.8rem; padding: 0; }
