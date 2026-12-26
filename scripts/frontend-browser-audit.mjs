@@ -145,6 +145,9 @@ async function collect(page, state) {
     historyFocus = { headingFocused, headingPosition, expanded, controls, triggerFocused, collapsed, hidden };
   }
   await page.waitForTimeout(300);
+  if ((state.name === 'workspace' || state.name === 'history') && state.width > 900) {
+    await page.waitForFunction(() => { const fit = document.querySelector('.lab-preview-fit'); const frame = document.querySelector('.lab-preview-stage iframe'); return fit?.getAttribute('data-mode') && frame && frame.getBoundingClientRect().height === 900 && Math.abs(frame.getBoundingClientRect().width - Number(fit.getAttribute('data-rendered-width'))) <= 1; }, null, { timeout: 3000 }).catch(() => {});
+  }
   if (screenshots && (state.width === 1440 || state.width === 390 || state.name === 'standalone-chat')) {
     await page.screenshot({ path: path.join(output, `${state.name}-${state.width}.png`), fullPage: true, animations: 'disabled', timeout: 15000 });
   }
@@ -198,7 +201,7 @@ async function collect(page, state) {
     const frame = stage?.querySelector('iframe');
     const wrapper = stage?.querySelector('.sp-preview');
     const fit = document.querySelector('.lab-preview-fit');
-    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height) } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
+    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(getComputedStyle(stage).paddingLeft) + Number.parseFloat(getComputedStyle(stage).paddingRight), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height) } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
     const tablist = document.querySelector('.lab-workspace-tabs');
     const fileList = document.querySelector('.lab-file-rail ul');
     const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
@@ -298,8 +301,9 @@ async function collect(page, state) {
     previewFits = [];
     for (const [viewport, label] of [['phone', 'Phone 390×844'], ['tablet', 'Tablet 768×1024'], ['desktop', 'Desktop 1440×900']]) {
       await page.getByRole('button', { name: label }).click();
-      await page.waitForFunction((key) => document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') === key && document.querySelector('.lab-preview-fit')?.getAttribute('data-mode'), viewport);
-      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
+      await page.waitForFunction(({ key, dimensions }) => { const fit = document.querySelector('.lab-preview-fit'); return document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') === key && fit?.getAttribute('data-mode') && fit.textContent.includes(dimensions); }, { key: viewport, dimensions: label.split(' ')[1] });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); const style = getComputedStyle(stage); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight), wrapper: stage.querySelector('.sp-preview')?.getBoundingClientRect().width, frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
   const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
@@ -417,7 +421,7 @@ if (gate) {
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
       const preview = result.previewGeometry;
-      if (result.width > 900 && (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900)) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame`);
+      if (result.width > 900 && (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900)) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame; ${JSON.stringify(preview)}`);
       if (result.name === 'workspace' && result.width <= 900) {
         const panels = result.workspacePanels;
         if (panels?.active !== 'Editor' || panels.visible.join(',') !== 'lab-workspace-panel-editor' || panels.tabs.length !== 3 || panels.tabs.some((tab) => tab.height < 44 || tab.transition !== '0s') || !panels.reduced || panels.fileOverflow !== 'auto') failures.push(`${result.name} ${result.width}: narrow workspace panels or file rail are not accessible`);
@@ -430,7 +434,7 @@ if (gate) {
           const [width, height] = presets[fit.viewport];
           const expected = Math.min(width, fit.content);
           const mode = fit.content >= width ? 'actual' : 'fitted';
-          if (fit.mode !== mode || fit.rendered !== expected || Math.abs(fit.frame - expected) > 1 || fit.height !== height || !fit.text.includes(mode === 'actual' ? 'Actual size' : 'Fitted to panel')) failures.push(`${result.name} ${result.width}: ${fit.viewport} preview fit does not match its frame`);
+          if (fit.mode !== mode || fit.rendered !== expected || Math.abs(fit.frame - expected) > 1 || fit.height !== height || !fit.text.includes(mode === 'actual' ? 'Actual size' : 'Fitted to panel')) failures.push(`${result.name} ${result.width}: ${fit.viewport} preview fit does not match its frame; expected=${JSON.stringify({ width: expected, height, mode })} actual=${JSON.stringify(fit)}`);
         }
       }
     }
