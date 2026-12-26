@@ -65,16 +65,36 @@ for (const width of [1440, 390, 320, 768]) {
 const requested = process.env.BROWSER_AUDIT_STATES?.split(',').map((name) => name.trim()).filter(Boolean);
 const known = new Set(states.map((state) => state.name));
 if (requested?.some((name) => !known.has(name))) {
-  console.error(`Unknown browser audit state(s): ${requested.filter((name) => !known.has(name)).join(', ')}`);
+  reportFailure(`Unknown browser audit state(s): ${requested.filter((name) => !known.has(name)).join(', ')}`, 'Frontend browser configuration');
   process.exit(1);
 }
 const selected = requested?.length ? states.filter((state) => requested.includes(state.name)) : ci ? states.filter((state) => ciStates.has(state.name)) : states;
-if (!selected.length) { console.error('No browser audit states selected.'); process.exit(1); }
-const browser = await chromium.launch({
-  ...(process.env.BROWSER_AUDIT_EXECUTABLE ? { executablePath: process.env.BROWSER_AUDIT_EXECUTABLE } : {}),
-  headless: true,
-  args: process.env.BROWSER_AUDIT_EXECUTABLE ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
-});
+if (!selected.length) { reportFailure('No browser audit states selected.', 'Frontend browser configuration'); process.exit(1); }
+
+function annotateFailure(message, title = 'Frontend browser gate') {
+  if (process.env.GITHUB_ACTIONS !== 'true') return;
+  const escape = (value) => String(value).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  console.log(`::error title=${escape(title)}::${escape(message)}`);
+}
+
+function reportFailure(message, title) {
+  console.error(message);
+  annotateFailure(message, title);
+}
+
+let browser;
+try {
+  browser = await chromium.launch({
+    ...(process.env.BROWSER_AUDIT_EXECUTABLE ? { executablePath: process.env.BROWSER_AUDIT_EXECUTABLE } : {}),
+    headless: true,
+    args: process.env.BROWSER_AUDIT_EXECUTABLE ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
+  });
+} catch (error) {
+  reportFailure(`Chromium launch failed: ${String(error)}`, 'Frontend browser launch');
+  process.exit(1);
+}
+const browserVersion = browser.version();
+console.log(`Frontend browser audit Chromium: ${browserVersion}`);
 const results = [];
 
 async function newContext(state) {
@@ -296,7 +316,7 @@ async function run(state) {
   } catch (error) {
     const result = { name: state.name, route: state.route, width: state.width, error: String(error) };
     results.push(result);
-    console.error(`${state.name} ${state.width}: ${result.error}`);
+    reportFailure(`${state.name} ${state.width}: ${result.error}\nChromium: ${browserVersion}`, 'Frontend browser capture');
   } finally { await context.close(); }
 }
 
@@ -306,7 +326,14 @@ try {
 results.sort((a, b) => states.findIndex((state) => state.name === a.name && state.width === a.width) - states.findIndex((state) => state.name === b.name && state.width === b.width));
 await fs.writeFile(path.join(output, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
 console.log(`Frontend browser audit: ${results.length} states; ${results.filter((item) => item.error).length} capture failures. ${path.relative(root, path.join(output, 'results.json'))}`);
-if (results.some((item) => item.error || item.status !== (item.name === 'not-found' ? 404 : 200))) process.exitCode = 1;
+for (const item of results) {
+  const expected = item.name === 'not-found' ? 404 : 200;
+  if (item.error) process.exitCode = 1;
+  else if (item.status !== expected) {
+    reportFailure(`${item.name} ${item.width}: expected HTTP ${expected}, got ${item.status}`, 'Frontend browser HTTP');
+    process.exitCode = 1;
+  }
+}
 function contrastRatio(foreground, background) {
   const luminance = (value) => {
     const channels = value?.match(/[\d.]+/g)?.slice(0, 3).map(Number).map((channel) => { const scaled = channel / 255; return scaled <= 0.04045 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4; });
@@ -320,6 +347,7 @@ function contrastRatio(foreground, background) {
 if (gate) {
   const failures = [];
   for (const result of results) {
+    if (result.error) continue; // The capture failure already fails the gate and carries the actionable error.
     if (result.mainCount !== 1 || !result.mainTopLevel) failures.push(`${result.name} ${result.width}: expected one top-level main`);
     if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: page overflows horizontally`);
     if (result.errors?.length) failures.push(`${result.name} ${result.width}: page JavaScript errors`);
@@ -415,6 +443,7 @@ if (gate) {
     }
   }
   for (const result of results) {
+    if (result.error) continue;
     if (result.dashboardLink && (result.dashboardLink.href !== '/chat' || result.dashboardLink.tabIndex !== 0 || !result.dashboardLink.focused || result.dashboardLink.outlineStyle === 'none' || Number.parseFloat(result.dashboardLink.outlineWidth) < 2)) failures.push(`${result.name} ${result.width}: dashboard conversation link is not keyboard-focusable`);
     if (result.name === 'workspace' || result.name === 'history') {
       const input = result.material?.find((item) => item.selector === 'input');
@@ -431,5 +460,8 @@ if (gate) {
   }
   for (const failure of failures) console.error(failure);
   console.log(`Browser gates: ${failures.length} failure(s).`);
-  if (failures.length) process.exitCode = 1;
+  if (failures.length) {
+    annotateFailure(`Chromium: ${browserVersion}\n${failures.join('\n')}`, 'Frontend browser gates');
+    process.exitCode = 1;
+  }
 }
