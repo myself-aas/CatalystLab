@@ -85,6 +85,7 @@ async function collect(page, state) {
   page.on('pageerror', (error) => errors.push(String(error)));
   const response = await page.goto(`${state.origin}${state.route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   if (state.name === 'standalone-chat') await page.getByRole('heading', { name: 'What’s on your mind?' }).waitFor({ timeout: 15000 });
+  else if (state.name === 'login' || state.name === 'signup') await page.waitForFunction(() => document.querySelector('.lab-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
   else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
   else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
@@ -138,6 +139,19 @@ async function collect(page, state) {
       passes: result.passes.length, incomplete: result.incomplete.map((item) => ({ id: item.id, count: item.nodes.length })),
     };
   }, axeTags);
+  let authFocus;
+  if (state.name === 'login' || state.name === 'signup') {
+    const active = () => page.evaluate(() => { const element = document.activeElement; return { tag: element?.tagName, name: element?.getAttribute('name'), href: element?.getAttribute('href'), close: element?.classList.contains('lab-auth-close'), inside: Boolean(element?.closest('.lab-auth-dialog')) }; });
+    await page.locator('.lab-auth-close').focus();
+    const initial = await active();
+    await page.keyboard.press('Shift+Tab');
+    const backward = await active();
+    await page.keyboard.press('Tab');
+    const forward = await active();
+    const cycle = [];
+    for (let index = 0; index < 12; index++) { await page.keyboard.press('Tab'); cycle.push(await active()); }
+    authFocus = { initial, backward, forward, cycle };
+  }
   let skipLink;
   if (state.name === 'dashboard') {
     await page.getByRole('link', { name: 'Skip to main content' }).focus();
@@ -153,7 +167,7 @@ async function collect(page, state) {
     await page.locator('.lab-prompt-error').waitFor();
     promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, promptError, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, promptError, errors };
 }
 
 async function run(state) {
@@ -192,6 +206,10 @@ if (gate) {
   for (const result of results) {
     if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
+    if (result.name === 'login' || result.name === 'signup') {
+      const focus = result.authFocus;
+      if (!focus?.initial?.close || focus.backward?.href !== '/terms' || !focus.forward?.close || focus.cycle?.some((item) => !item.inside)) failures.push(`${result.name} ${result.width}: auth focus escaped or did not wrap`);
+    }
     if (result.name === 'workspace' || result.name === 'history') {
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);

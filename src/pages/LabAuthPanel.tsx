@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 import { labDestination } from './labNavigation';
+import { trapDialogFocus } from './dialogFocus';
 
 export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string }) {
   const mode = initialMode;
@@ -13,6 +14,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const [brief, setBrief] = useState('');
   const [authOpen, setAuthOpen] = useState(openOnMount);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
@@ -24,19 +26,12 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     if (openOnMount) setAuthOpen(true);
   }, [initialMode, openOnMount]);
 
+  const closeAuth = useCallback(() => setAuthOpen(false), []);
+
   useEffect(() => {
-    if (!authOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButtonRef.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAuthOpen(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
-    };
-  }, [authOpen]);
+    if (!authOpen || !dialogRef.current) return;
+    return trapDialogFocus(dialogRef.current, closeButtonRef.current, closeAuth);
+  }, [authOpen, closeAuth]);
 
   function beginBuild(briefOverride = brief.trim(), templateId: LabStarterTemplateId = 'designer-portfolio') {
     const trimmedBrief = briefOverride.trim();
@@ -230,9 +225,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       </footer>
 
       {authOpen && (
-        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}>
-          <section className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading">
-            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}><LabIcon name="close" /></button>
+        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>
+          <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
+            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={closeAuth}><LabIcon name="close" /></button>
             <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
             <p className="kicker kicker--amber">clab / Workspace</p>
             <h2 id="lab-auth-heading" className="type-heading-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
