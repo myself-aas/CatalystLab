@@ -24,6 +24,7 @@
     "start": "node dist/server.cjs",
     "test": "vitest run --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
+    "audit:frontend": "node scripts/frontend-browser-audit.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "ci": "npm run check:env && npm run check:colors && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:deps",
@@ -64,6 +65,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^9.39.5",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -74,6 +76,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "axe-core": "^4.14.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-plugin-jsx-a11y": "^6.10.2",

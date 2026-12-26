@@ -1,0 +1,157 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { chromium } from '@playwright/test';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(import.meta.dirname, '..');
+const output = path.resolve(root, process.env.BROWSER_AUDIT_OUTPUT || 'coverage/frontend-browser-audit');
+const base = process.env.BROWSER_AUDIT_URL || 'http://127.0.0.1:4173';
+const standalone = process.env.BROWSER_AUDIT_STANDALONE_URL || 'http://127.0.0.1:4174';
+const gate = process.argv.includes('--gate');
+const screenshots = !process.argv.includes('--no-screenshots');
+const axeSource = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf8');
+await fs.mkdir(output, { recursive: true });
+
+const publicRoutes = [
+  ['home', '/'], ['lab-guest', '/lab'], ['login', '/login'], ['signup', '/signup'],
+  ['blog', '/blog'], ['article-first', '/blog/first-react-project'], ['article-inspector', '/blog/visual-inspector'],
+  ['article-autosave', '/blog/autosave-and-project-privacy'], ['about', '/about'], ['contact', '/contact'],
+  ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
+];
+const extraPublic = new Set(['home', 'login', 'blog', 'chat']);
+const project = {
+  id: 'audit-project', name: 'Design audit project', framework: 'react-vite', revision: 2,
+  updatedAt: '2026-12-24T08:00:00.000Z', createdAt: '2026-12-24T08:00:00.000Z',
+  files: {
+    '/App.js': 'export default function App() { return <main><h1>Audit preview</h1></main>; }',
+    '/styles.css': 'body { margin: 0; color: black; background: white; }', '/README.md': '# Audit project',
+  },
+};
+const revision = {
+  id: 'audit-revision', projectId: project.id, name: 'Initial canvas', revision: 1, source: 'manual',
+  createdAt: '2026-12-23T08:00:00.000Z', files: { '/App.js': 'export default function App() { return <h1>Before</h1>; }', '/styles.css': 'body {}' },
+};
+const firebaseMock = `const user={uid:'audit-user',displayName:'Design Audit',email:'audit@example.test'}; export function subscribeFirebaseAuth(callback){callback(user);return ()=>{}}; export function signOutFirebase(){}; export async function getFirebaseIdToken(){return null}; export async function signInWithEmail(){return user}; export async function signUpWithEmail(){return user}; export async function signInWithGoogle(){return user}; export function describeFirebaseAuthError(error){return String(error)};`;
+const selectors = [
+  '.lab-landing-copy h1', '.lab-landing-eyebrow', '.lab-landing-lede', '.lab-brief-disclosure', '.lab-landing-nav a', '.lab-landing-signin',
+  '.lab-brief-submit', '.lab-workflow-grid p', '.lab-example-copy strong', '.lab-example-copy .lab-example-description', '.lab-example-copy .lab-example-action',
+  '.lab-landing-footer p', '.lab-landing-footer a', '.lab-public-page', '.lab-public-nav a', '.lab-public-section p', '.lab-public-card p',
+  '.lab-auth-card', '.lab-auth-copy', '.lab-auth-switch', '.lab-auth-privacy', '.lab-auth-divider', '.lab-auth-close', '.lab-auth-google',
+  '.lab-home-intro h1', '.lab-capability-card h3', '.lab-capability-card > p', '.lab-template-card h3', '.lab-template-card p', '.lab-template-card-kicker',
+  '.lab-reference-section h2', '.lab-reference-section p', '.lab-reference-controls label', '.lab-project-card-actions button', '.lab-project-delete',
+  '.lab-prompt-composer-heading strong', '.lab-prompt-label', '.lab-prompt-composer textarea', '.lab-prompt-files label', '.lab-prompt-note', '.lab-prompt-error',
+  '.lab-tool-button', '.lab-file-rail li button', '.lab-inspector-empty p', '.lab-history-disclaimer', '.lab-history-entry-heading button', '.lab-save-indicator',
+];
+const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+const states = [];
+for (const width of [1440, 390, 320, 768]) {
+  for (const [name, route] of publicRoutes) {
+    if ((width === 320 || width === 768) && !extraPublic.has(name)) continue;
+    states.push({ name, route, width, origin: base });
+  }
+  if (width === 1440 || width === 390) {
+    for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/lab' : '/lab/audit-project', width, origin: base, mock: true });
+  }
+  states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
+}
+
+const browser = await chromium.launch({
+  ...(process.env.BROWSER_AUDIT_EXECUTABLE ? { executablePath: process.env.BROWSER_AUDIT_EXECUTABLE } : {}),
+  headless: true,
+  args: process.env.BROWSER_AUDIT_EXECUTABLE ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
+});
+const results = [];
+
+async function newContext(state) {
+  const context = await browser.newContext({ viewport: { width: state.width, height: state.width < 800 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  await context.route('**/__audit/axe.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: axeSource }));
+  if (state.mock) {
+    await context.route(/\/src\/lib\/firebaseConfig\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'export function isFirebaseConfigured(){return true;}' }));
+    await context.route(/\/src\/lib\/firebase\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: firebaseMock }));
+    await context.route('**/api/lab/**', async (route) => {
+      const url = new URL(route.request().url());
+      const payload = url.pathname.endsWith('/revisions') ? { revisions: [revision] } : url.pathname.endsWith('/projects') ? { projects: [project] } : url.pathname.endsWith('/audit-project') ? { project } : { ok: true };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+  }
+  return context;
+}
+
+async function collect(page, state) {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const response = await page.goto(`${state.origin}${state.route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  if (state.name === 'standalone-chat') await page.getByRole('heading', { name: 'What’s on your mind?' }).waitFor({ timeout: 15000 });
+  else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
+  else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
+  else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
+  if (state.name === 'history') {
+    await page.getByRole('button', { name: 'History' }).click();
+    await page.getByRole('region', { name: 'Project history' }).waitFor();
+  }
+  await page.waitForTimeout(300);
+  if (screenshots && (state.width === 1440 || state.width === 390 || state.name === 'standalone-chat')) {
+    await page.screenshot({ path: path.join(output, `${state.name}-${state.width}.png`), fullPage: true, animations: 'disabled', timeout: 15000 });
+  }
+  const metrics = await page.evaluate((selectorList) => {
+    const round = (value) => Number(value.toFixed(2));
+    const css = (element) => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return { text: (element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 85), font: style.fontFamily, fontSize: style.fontSize, lineHeight: style.lineHeight, color: style.color, background: style.backgroundColor, outline: style.outlineStyle, outlineColor: style.outlineColor, width: round(rect.width), height: round(rect.height), display: style.display };
+    };
+    const found = {};
+    for (const selector of selectorList) { const element = document.querySelector(selector); if (element) found[selector] = css(element); }
+    const visible = (element) => element.getBoundingClientRect().width && element.getBoundingClientRect().height && getComputedStyle(element).visibility !== 'hidden';
+    const headings = [...document.querySelectorAll('h1,h2,h3')].filter(visible).map((element) => {
+      const rect = element.getBoundingClientRect();
+      const next = element.nextElementSibling;
+      const nextRect = next?.getBoundingClientRect();
+      return { tag: element.tagName, text: (element.textContent || '').trim().replace(/\s+/g, ' '), lineHeight: getComputedStyle(element).lineHeight, height: round(rect.height), next: next && visible(next) ? { tag: next.tagName, gap: round(nextRect.top - rect.bottom) } : null };
+    });
+    const overflowing = [...document.querySelectorAll('body *')].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.right > innerWidth + 2 && getComputedStyle(element).position !== 'fixed' && !element.closest('[aria-hidden="true"]');
+    }).slice(0, 15).map((element) => ({ tag: element.tagName, class: typeof element.className === 'string' ? element.className : '', right: round(element.getBoundingClientRect().right) }));
+    const targets = [...document.querySelectorAll('a,button,input:not([type="hidden"]),select,textarea')].filter((element) => visible(element) && !element.closest('[aria-hidden="true"]')).map((element) => {
+      const rect = element.getBoundingClientRect();
+      return { tag: element.tagName, text: (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 65), width: round(rect.width), height: round(rect.height) };
+    }).filter((element) => element.width < 24 || element.height < 24);
+    const projectName = document.querySelector('.lab-project-name');
+    const material = projectName?.shadowRoot ? [...projectName.shadowRoot.querySelectorAll('input, .counter, .supporting-text')].map((element) => ({ selector: element.className || element.tagName, text: element.textContent?.trim(), color: getComputedStyle(element).color, fontSize: getComputedStyle(element).fontSize })) : [];
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, targets, overflowing, found, material };
+  }, selectors);
+  await page.addScriptTag({ url: '/__audit/axe.js' });
+  const accessibility = await page.evaluate(async (tags) => {
+    const result = await window.axe.run(document, { runOnly: { type: 'tag', values: tags } });
+    return {
+      violations: result.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description, help: violation.help, nodes: violation.nodes.map((node) => ({ target: node.target, summary: node.failureSummary, html: node.html, data: node.any.map((check) => check.data) })) })),
+      passes: result.passes.length, incomplete: result.incomplete.map((item) => ({ id: item.id, count: item.nodes.length })),
+    };
+  }, axeTags);
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, errors };
+}
+
+async function run(state) {
+  const context = await newContext(state);
+  try {
+    const result = await collect(await context.newPage(), state);
+    results.push(result);
+    const issues = result.accessibility.violations.map((item) => `${item.id}(${item.nodes.length})`).join(', ') || 'none';
+    console.log(`${result.name} ${result.width}: HTTP ${result.status}, overflow ${result.scrollWidth - result.width}, axe ${issues}, errors ${result.errors.length}`);
+  } catch (error) {
+    const result = { name: state.name, route: state.route, width: state.width, error: String(error) };
+    results.push(result);
+    console.error(`${state.name} ${state.width}: ${result.error}`);
+  } finally { await context.close(); }
+}
+
+try {
+  for (let index = 0; index < states.length; index += 3) await Promise.all(states.slice(index, index + 3).map(run));
+} finally { await browser.close(); }
+results.sort((a, b) => states.findIndex((state) => state.name === a.name && state.width === a.width) - states.findIndex((state) => state.name === b.name && state.width === b.width));
+await fs.writeFile(path.join(output, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
+console.log(`Frontend browser audit: ${results.length} states; ${results.filter((item) => item.error).length} capture failures. ${path.relative(root, path.join(output, 'results.json'))}`);
+if (results.some((item) => item.error || item.status !== (item.name === 'not-found' ? 404 : 200))) process.exitCode = 1;
+if (gate) console.log('Targeted gates are enabled when their individual fixes land.');
