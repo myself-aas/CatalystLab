@@ -74,7 +74,7 @@ function dnsRecord(raw: unknown): DnsRecord {
   if (name !== ZONE && !name.endsWith(`.${ZONE}`)) throw new Error('Cloudflare returned a DNS record outside the target zone.');
   if (typeof record.content !== 'string' && record.content !== null && record.content !== undefined) throw new Error('Cloudflare returned an invalid DNS record content.');
   const data = record.data && typeof record.data === 'object' && !Array.isArray(record.data) ? record.data as Record<string, unknown> : undefined;
-  if (record.content === undefined && !data) throw new Error('Cloudflare returned a DNS record without content or data.');
+  if ((record.content === undefined || record.content === null) && !data) throw new Error('Cloudflare returned a DNS record without content or data.');
   return {
     id: record.id, type: record.type, name, content: typeof record.content === 'string' ? record.content : null, ttl: record.ttl, proxied: record.proxied,
     ...(typeof record.priority === 'number' ? { priority: record.priority } : {}),

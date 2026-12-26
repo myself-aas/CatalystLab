@@ -39,6 +39,13 @@ describe('Phase 0 baseline', () => {
     expect(new Headers(fetchImpl.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer fixture-token');
   });
 
+  it('rejects a DNS record with neither content nor structured data', async () => {
+    const fetchImpl = vi.fn(async () => Response.json({ success: true, result: [
+      { id: 'rec-1', type: 'SRV', name: '_service.catalystlab.tech', content: null, ttl: 300, proxied: false },
+    ], result_info: { page: 1, total_pages: 1, total_count: 1 } }));
+    await expect(exportDnsBaseline({ token: 'fixture-token', zoneId: '0123456789abcdef0123456789abcdef', fetchImpl })).rejects.toThrow('Cloudflare returned a DNS record without content or data.');
+  });
+
   it('does not expose the Cloudflare token when the DNS transport fails', async () => {
     const fetchImpl = vi.fn(async () => { throw new Error('transport echoed fixture-token'); });
     await expect(exportDnsBaseline({ token: 'fixture-token', zoneId: '0123456789abcdef0123456789abcdef', fetchImpl })).rejects.toThrow('Cloudflare DNS API request failed before a response was received.');
