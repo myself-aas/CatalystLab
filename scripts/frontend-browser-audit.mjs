@@ -191,7 +191,13 @@ async function collect(page, state) {
     const landingReadability = document.querySelector('.lab-landing') && !document.querySelector('.lab-auth-dialog') ? {
       text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.lab-landing-footer p', footerLink: '.lab-landing-footer > div a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
       controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .lab-brief-submit, .lab-landing-footer > div a')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
-      authLabels: [...document.querySelectorAll('.lab-auth-header-actions .lab-landing-signin')].map((element) => { const range = document.createRange(); range.selectNodeContents(element.firstChild); return { text: element.firstChild.textContent.trim(), lines: range.getClientRects().length, whiteSpace: getComputedStyle(element).whiteSpace }; }),
+      authLabels: [...document.querySelectorAll('.lab-auth-header-actions a')].map((element) => { const label = element.querySelector('span') || element.firstChild; const range = document.createRange(); range.selectNodeContents(label); const style = getComputedStyle(element); return { text: element.textContent.trim().replace(/\s+/g, ' '), lines: range.getClientRects().length, whiteSpace: style.whiteSpace, href: element.getAttribute('href'), color: style.color, background: style.backgroundColor }; }),
+      header: (() => {
+        const header = document.querySelector('.lab-landing-header');
+        if (!header) return null;
+        const box = (element) => { if (!element) return null; const rect = element.getBoundingClientRect(); return { left: round(rect.left), right: round(rect.right), top: round(rect.top), bottom: round(rect.bottom), height: round(rect.height) }; };
+        return { box: box(header), brand: box(header.querySelector('.lab-brand')), action: box(header.querySelector('.lab-auth-header-actions')), nav: box(header.querySelector('.lab-landing-nav')), links: [...header.querySelectorAll('.lab-landing-nav a')].map(box) };
+      })(),
       briefInForm: Boolean(document.querySelector('.lab-brief-composer .lab-brief-disclosure')),
       briefGap: document.querySelector('.lab-brief-disclosure') && document.querySelector('.lab-brief-submit') ? round(document.querySelector('.lab-brief-disclosure').getBoundingClientRect().top - document.querySelector('.lab-brief-submit').getBoundingClientRect().bottom) : null,
     } : undefined;
@@ -374,7 +380,14 @@ if (gate) {
       const readability = result.landingReadability;
       if (!readability || Object.entries({ nav: 14, workflow: 14, starter: 14, starterMeta: 12, brief: 12, footer: 12, footerLink: 14, input: 16 }).some(([name, minimum]) => (readability.text[name] ?? 0) < minimum)) failures.push(`${result.name} ${result.width}: landing text below readable floors`);
       if (readability?.controls.some((control) => control.width < 44 || control.height < 44)) failures.push(`${result.name} ${result.width}: landing control below 44px`);
-      if (readability?.authLabels.length !== 2 || readability.authLabels.some((label) => label.lines !== 1 || label.whiteSpace !== 'nowrap')) failures.push(`${result.name} ${result.width}: landing auth labels wrap`);
+      if (readability?.authLabels.length !== 1 || readability.authLabels.some((label) => label.text !== 'Sign in / Sign up' || label.href !== '/login' || label.lines !== 1 || label.whiteSpace !== 'nowrap' || (contrastRatio(label.color, label.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: landing needs one readable, unwrapped account action`);
+      const header = readability?.header;
+      if (!header?.box || !header.brand || !header.action || !header.nav || header.links.length !== 3 || header.brand.height < 44 || header.action.height < 44 || header.brand.left < 0 || header.action.right > result.width || header.brand.right + 8 > header.action.left || Math.abs(header.brand.top + header.brand.height / 2 - (header.action.top + header.action.height / 2)) > 2) failures.push(`${result.name} ${result.width}: landing brand and account action overlap, are misaligned or lack 44px targets`);
+      if (header?.links.length === 3 && (header.links.some((link) => Math.abs(link.top - header.links[0].top) > 2) || header.links.some((link, index) => index > 0 && link.left < header.links[index - 1].right + 8))) failures.push(`${result.name} ${result.width}: landing navigation wraps or overlaps`);
+      if (header?.box && header.action && header.nav) {
+        if (result.width <= 900 && (header.nav.top < header.action.bottom - 1 || header.box.height > 120)) failures.push(`${result.name} ${result.width}: landing navigation is not compact below the account action`);
+        if (result.width > 900 && header.brand && (header.nav.left < header.brand.right || header.nav.right > header.action.left || Math.abs(header.nav.top + header.nav.height / 2 - (header.action.top + header.action.height / 2)) > 2)) failures.push(`${result.name} ${result.width}: landing desktop navigation is not centered between brand and account action`);
+      }
       if (!readability?.briefInForm || readability.briefGap > 24) failures.push(`${result.name} ${result.width}: brief limitation is not next to the CTA`);
       if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
     }
@@ -397,6 +410,9 @@ if (gate) {
         const casing = navigation.casing;
         if (casing?.status !== 200 || casing?.signup?.path !== '/signup' || casing?.signup?.search !== '?source=navigation' || casing?.signup?.hash !== '#main-content' || casing?.signup?.title !== 'Let’s make a first version.' || !casing?.signup?.focus || casing?.signup?.chrome || casing?.nestedStatus !== 404 || !casing?.unknown?.header || !casing?.unknown?.footer) failures.push(`${result.name} ${result.width}: canonical routes or unknown workspace chrome regressed`);
         const guest = navigation.guest;
+        const header = guest?.header;
+        if (header?.login?.path !== '/login' || header.login.returnTo !== '/lab/audit-project' || header?.signup?.path !== '/signup' || header.signup.returnTo !== '/lab/audit-project' || header?.signin?.path !== '/login' || header.signin.returnTo !== '/lab/audit-project' || header?.close !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: landing account action lost either mode or its return destination`);
+        if (!header?.focus?.focused || !header.focus.visible || header.focus.outline !== 'solid' || header.focus.width < 2 || (contrastRatio(header.focus.color, header.focus.background) ?? 0) < 3) failures.push(`${result.name} ${result.width}: landing account action is missing a visible keyboard focus ring`);
         if (guest?.start?.path !== '/signup' || guest?.start?.returnTo !== '/lab/audit-project' || guest?.close !== '/lab/audit-project' || guest?.authenticated !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: guest project CTA lost its return destination`);
         const projects = navigation.projects;
         if (projects?.brand?.marker !== 'same document' || projects?.brand?.href !== '/lab' || projects?.card?.tag !== 'A' || projects?.card?.href !== '/lab/audit-project' || !projects?.projectFocus || !projects?.dashboardFocus || projects?.closed !== '/lab' || projects?.back !== '/about' || projects?.directClosed !== '/lab' || projects?.directBack !== '/about') failures.push(`${result.name} ${result.width}: workspace links, focus or parent history regressed`);

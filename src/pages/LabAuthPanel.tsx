@@ -124,8 +124,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           <Link to="/blog">Guides</Link>
         </nav>
         <div className="lab-auth-header-actions">
-          <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>Sign in</Link>
-          <Link className="lab-landing-signin lab-landing-signup" to="/signup" state={{ returnTo: destination }}>Create account <LabIcon name="arrow_forward" /></Link>
+          <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>
+            <span>Sign in / Sign up</span>
+            <LabIcon name="arrow_forward" />
+          </Link>
         </div>
       </header>
 
