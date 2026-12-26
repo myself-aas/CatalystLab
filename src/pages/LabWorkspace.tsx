@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type KeyboardEvent } from 'react';
 import {
   SandpackCodeEditor,
   SandpackLayout,
@@ -21,6 +21,30 @@ import { labFetcher, labMutation } from './labApi';
 import { PreviewToolbar, PREVIEW_VIEWPORTS, type PreviewAnnotation, type PreviewViewport } from './PreviewToolbar';
 import { applyVisualEdit, isTrustedPreviewSelectionMessage, type VisualEditInput } from './previewEdits';
 type SelectableNode = 'hero' | 'feature-card' | 'call-to-action';
+type WorkspacePanel = 'editor' | 'preview' | 'inspector';
+const WORKSPACE_PANELS: WorkspacePanel[] = ['editor', 'preview', 'inspector'];
+const NARROW_WORKSPACE_QUERY = '(max-width: 900px)';
+
+function useNarrowWorkspace() {
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_WORKSPACE_QUERY).matches : window.innerWidth <= 760));
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') {
+      const update = () => setNarrow(window.innerWidth <= 760);
+      window.addEventListener('resize', update);
+      return () => window.removeEventListener('resize', update);
+    }
+    const query = window.matchMedia(NARROW_WORKSPACE_QUERY);
+    const update = () => setNarrow(query.matches);
+    update();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
+    }
+    query.addListener?.(update);
+    return () => query.removeListener?.(update);
+  }, []);
+  return narrow;
+}
 
 const SELECTABLE_NODES: Record<SelectableNode, string> = {
   hero: 'Hero section',
@@ -130,6 +154,9 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   const [selectMode, setSelectMode] = useState(false);
   const [selectedNode, setSelectedNode] = useState<SelectableNode | null>(null);
   const [viewport, setViewport] = useState<PreviewViewport>('desktop');
+  const narrow = useNarrowWorkspace();
+  const [activePanel, setActivePanel] = useState<WorkspacePanel>('editor');
+  const panelTabs = useRef<Partial<Record<WorkspacePanel, HTMLButtonElement | null>>>({});
   const [annotations, setAnnotations] = useState<PreviewAnnotation[]>([]);
   const [visualEditDraft, setVisualEditDraft] = useState<{ files: LabFiles; input: VisualEditInput } | null>(null);
   const [visualEditError, setVisualEditError] = useState('');
@@ -183,6 +210,26 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
     window.addEventListener('message', onPreviewMessage);
     return () => window.removeEventListener('message', onPreviewMessage);
   }, [sandpack.status]);
+
+  function changeSelection(enabled: boolean) {
+    sendSelectionMode(enabled);
+    if (narrow && enabled) {
+      setActivePanel('preview');
+      if (activePanel !== 'preview') panelTabs.current.preview?.focus();
+    }
+  }
+
+  function navigatePanels(event: KeyboardEvent<HTMLButtonElement>, panel: WorkspacePanel) {
+    const current = WORKSPACE_PANELS.indexOf(panel);
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? (current + 1) % WORKSPACE_PANELS.length
+      : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? (current + WORKSPACE_PANELS.length - 1) % WORKSPACE_PANELS.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? WORKSPACE_PANELS.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    const value = WORKSPACE_PANELS[next]!;
+    setActivePanel(value);
+    panelTabs.current[value]?.focus();
+  }
 
   function sendSelectionMode(enabled: boolean) {
     setSelectMode(enabled);
@@ -351,7 +398,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         <div className="lab-tool-group" role="group" aria-label="Editor tools">
           <span className="lab-tool-label">Workspace</span>
           <span className="lab-toolbar-divider" aria-hidden="true" />
-          <button type="button" className={`lab-tool-button ${selectMode ? 'is-active' : ''}`} aria-pressed={selectMode} onClick={() => sendSelectionMode(!selectMode)}>
+          <button type="button" className={`lab-tool-button ${selectMode ? 'is-active' : ''}`} aria-pressed={selectMode} onClick={() => changeSelection(!selectMode)}>
             <LabIcon name="ads_click" /><span>Select</span>
           </button>
           <span className="lab-tool-hint">Click an element in the preview to edit its style</span>
@@ -365,7 +412,10 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         onContextReady={() => undefined}
       />
 
-      <div className="lab-editor-shell">
+      <div className="lab-editor-shell" data-active-panel={activePanel}>
+        {narrow && <div className="lab-workspace-tabs" role="tablist" aria-label="Workspace panels" aria-orientation="horizontal">
+          {WORKSPACE_PANELS.map((panel) => <button key={panel} ref={(element) => { panelTabs.current[panel] = element; }} id={`lab-workspace-tab-${panel}`} type="button" role="tab" aria-selected={activePanel === panel} aria-controls={`lab-workspace-panel-${panel}`} tabIndex={activePanel === panel ? 0 : -1} onClick={() => setActivePanel(panel)} onKeyDown={(event) => navigatePanels(event, panel)}>{panel[0]!.toUpperCase() + panel.slice(1)}</button>)}
+        </div>}
         <aside className="lab-file-rail" aria-label="Project files">
           <div className="lab-file-rail-heading"><span>Files</span><span>{files.length}</span></div>
           <ul>
@@ -381,11 +431,11 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         </aside>
 
         <SandpackLayout className="lab-sandpack-layout">
-          <section className="lab-editor-panel" aria-label="Code editor">
+          <section id="lab-workspace-panel-editor" className="lab-editor-panel" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Code editor'} aria-labelledby={narrow ? 'lab-workspace-tab-editor' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'editor'}>
             <div className="lab-panel-heading"><span><LabIcon name="code" /> {sandpack.activeFile?.replace(/^\//, '') ?? 'App.js'}</span><span className="lab-lang-badge">{sandpack.activeFile?.endsWith('.css') ? 'CSS' : 'JSX'}</span></div>
             <SandpackCodeEditor showLineNumbers showTabs={false} wrapContent />
           </section>
-          <section className="lab-preview-panel" data-viewport={viewport} aria-label="Live preview">
+          <section id="lab-workspace-panel-preview" className="lab-preview-panel" data-viewport={viewport} role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Live preview'} aria-labelledby={narrow ? 'lab-workspace-tab-preview' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'preview'}>
             <div className="lab-panel-heading"><span><LabIcon name="visibility" /> Live preview</span><span className="lab-preview-ready"><span className="lab-status-dot" /> Live</span></div>
             <PreviewToolbar viewport={viewport} onViewportChange={setViewport} availableWidth={previewAvailableWidth} selectedNode={selectedNode} onComment={addAnnotation} annotations={annotations} editDraft={visualEditDraft ? { files: visualEditDraft.files, property: visualEditDraft.input.property, value: visualEditDraft.input.value } : null} onApplyEdit={applyVisualDraft} onDiscardEdit={() => setVisualEditDraft(null)} />
             {visualEditError && <p className="lab-preview-error" role="alert">{visualEditError}</p>}
@@ -395,7 +445,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           </section>
         </SandpackLayout>
 
-        <aside className="lab-inspector" aria-label="Visual properties">
+        <aside id="lab-workspace-panel-inspector" className="lab-inspector" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Visual properties'} aria-labelledby={narrow ? 'lab-workspace-tab-inspector' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'inspector'}>
           <div className="lab-inspector-title"><div><span className="lab-inspector-icon"><LabIcon name="tune" /></span><div><strong>Inspector</strong><small>VISUAL PROPERTIES</small></div></div></div>
           {selectedNode ? (
             <div className="lab-inspector-content">
@@ -422,7 +472,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
               <span className="lab-inspector-empty-icon"><LabIcon name="ads_click" /></span>
               <strong>Select an element</strong>
               <p>Turn on Select, then choose a marked element in the live preview.</p>
-              <button type="button" className="lab-inspector-enable" onClick={() => sendSelectionMode(true)}>Enable selection</button>
+              <button type="button" className="lab-inspector-enable" onClick={() => changeSelection(true)}>Enable selection</button>
             </div>
           )}
           <div className="lab-inspector-frameworks">

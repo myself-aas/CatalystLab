@@ -64,6 +64,8 @@
 .lab-view-button.is-active { color: var(--color-amber); background: rgba(245, 179, 1, 0.12); }
 
 .lab-editor-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: 13rem minmax(0, 1fr) 17rem; }
+.lab-workspace-tabs { display: none; }
+.lab-editor-panel[hidden], .lab-preview-panel[hidden], .lab-inspector[hidden] { display: none; }
 .lab-file-rail, .lab-inspector { display: flex; flex-direction: column; min-width: 0; background: var(--color-bench); }
 .lab-file-rail { border-right: 1px solid var(--lab-border); }
 .lab-inspector { border-left: 1px solid var(--lab-border); }
@@ -296,7 +298,7 @@
   .lab-sandpack-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(25rem, 0.9fr) minmax(24rem, 1.1fr); }
   .lab-editor-panel { border-bottom: 1px solid var(--lab-border); }
 }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .lab-workspace { min-height: 100vh; overflow: visible; }
   .lab-workspace-header { flex-wrap: wrap; padding: 0.65rem 0.75rem; }
   .lab-header-left { flex-wrap: wrap; gap: 0.55rem; }
@@ -306,20 +308,38 @@
   .lab-workspace-tools { padding: 0 0.75rem; }
   .lab-tool-hint { display: none; }
   .lab-editor-shell { grid-template-columns: 1fr; }
+  .lab-workspace-tabs { display: flex; order: -1; gap: 0.35rem; padding: 0.25rem 0.75rem; border-bottom: 1px solid var(--lab-border); background: var(--color-bench); }
+  .lab-workspace-tabs button { flex: 1; min-height: 2.75rem; padding: 0 0.6rem; border: 1px solid var(--lab-border); border-radius: 0.55rem; color: var(--color-mist-dim); background: var(--color-bench-raise); cursor: pointer; font: 700 0.875rem var(--font-sans); }
+  .lab-workspace-tabs button[aria-selected="true"] { border-color: var(--color-amber); color: var(--color-on-amber); background: var(--color-amber); }
+  .lab-workspace-tabs button:focus-visible { outline: 2px solid var(--color-mist); outline-offset: 2px; }
   .lab-file-rail { order: 0; border-right: 0; border-bottom: 1px solid var(--lab-border); }
+  .lab-file-rail-heading { display: none; }
   .lab-file-rail ul { flex-direction: row; overflow-x: auto; }
   .lab-file-rail li button { width: auto; padding: 0 0.7rem; }
   .lab-file-rail-footer { display: none; }
-  .lab-sandpack-layout { order: 1; grid-template-columns: 1fr; grid-template-rows: minmax(26rem, 1fr) minmax(27rem, 1fr); }
-  .lab-inspector { order: 2; border-top: 1px solid var(--lab-border); border-left: 0; }
+  .lab-sandpack-layout { order: 1; grid-template-columns: 1fr; grid-template-rows: auto; min-height: 0; }
+  .lab-editor-shell[data-active-panel="inspector"] .lab-sandpack-layout { display: none !important; }
+  .lab-editor-panel { min-height: 26rem; }
+  .lab-preview-panel { min-height: 27rem; }
+  .lab-inspector { order: 2; min-height: 26rem; border-top: 1px solid var(--lab-border); border-left: 0; }
   .lab-inspector-content { display: grid; grid-template-columns: 1fr 1fr; }
   .lab-inspector-selected, .lab-inspector-note { grid-column: 1 / -1; }
   .lab-inspector-frameworks { margin-top: 0.5rem; }
+}
+@media (max-width: 760px) {
   .lab-home-content { padding-top: 1.25rem; }
   .lab-home-intro { min-height: 15rem; padding: 1.6rem; }
   .lab-home-visual { width: 7rem; height: 7rem; margin-right: -0.7rem; }
   .lab-visual-caption { display: none; }
   .lab-project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 380px) {
+  .lab-header-right { gap: 0.35rem; }
+  .lab-header-right .lab-tool-button { padding-inline: 0.3rem; }
+  .lab-header-right .lab-save-dot { display: none; }
+  .lab-header-right md-outlined-button { --md-outlined-button-leading-space: 0.25rem; --md-outlined-button-trailing-space: 0.25rem; --md-outlined-button-with-leading-icon-leading-space: 0.25rem; --md-outlined-button-with-leading-icon-trailing-space: 0.25rem; }
+  .lab-workspace-tabs { padding-block: 0.2rem; }
+  .lab-file-rail ul { padding-block: 0.3rem; }
 }
 @media (max-width: 520px) {
   .lab-home-header { padding: 0 0.9rem; }
@@ -381,6 +401,7 @@
 .lab-project-card:active { transform: translateY(-1px) scale(0.985); }
 @media (prefers-reduced-motion: reduce) {
   .lab-project-card, .lab-project-skeleton { animation: none; transition: none; }
+  .lab-workspace-tabs button { transition: none; }
   .lab-back-button, .lab-tool-button, .lab-view-button,
   .lab-file-rail li button, .lab-button-link, .lab-inspector-enable,
   .lab-auth-switch button, .lab-auth-legal a, .lab-home-legal a,

@@ -16,6 +16,7 @@ Optional settings:
 - `BROWSER_AUDIT_EXECUTABLE`: path to an existing Chromium binary instead of Playwright’s managed download.
 - `BROWSER_AUDIT_OUTPUT`: alternate output directory (relative to the repository unless absolute).
 - `BROWSER_AUDIT_STATES`: comma-separated state names (for example `login,signup,dashboard`) to run a targeted subset.
+- `BROWSER_AUDIT_EXTRA_WORKSPACE=1`: add workspace checks at 320/768 to the default 46-state matrix for narrow-panel QA.
 - `npm run audit:frontend -- --no-screenshots`: skip screenshots when only JSON is needed.
 - `npm run audit:frontend -- --gate`: fail on repaired heading geometry and targeted public text contrast regressions; other axe findings remain report-only.
 

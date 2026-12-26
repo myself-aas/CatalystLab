@@ -52,6 +52,8 @@ for (const width of [1440, 390, 320, 768]) {
   }
   if (width === 1440 || width === 390) {
     for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/lab' : '/lab/audit-project', width, origin: base, mock: true });
+  } else if (process.env.BROWSER_AUDIT_EXTRA_WORKSPACE === '1' && (width === 320 || width === 768)) {
+    states.push({ name: 'workspace', route: '/lab/audit-project', width, origin: base, mock: true });
   }
   states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
 }
@@ -162,7 +164,10 @@ async function collect(page, state) {
     const wrapper = stage?.querySelector('.sp-preview');
     const fit = document.querySelector('.lab-preview-fit');
     const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height) } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry };
+    const tablist = document.querySelector('.lab-workspace-tabs');
+    const fileList = document.querySelector('.lab-file-rail ul');
+    const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry, workspacePanels };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -204,6 +209,7 @@ async function collect(page, state) {
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   let promptError;
   let previewFits;
+  let panelNavigation;
   if (state.name === 'workspace') {
     await page.getByRole('textbox', { name: 'What should we work on?' }).fill('Review this change');
     const contextToggle = page.getByRole('button', { name: /context & attachments/i });
@@ -214,6 +220,26 @@ async function collect(page, state) {
     await page.getByRole('button', { name: 'Review context' }).click();
     await page.locator('.lab-prompt-error').waitFor();
     promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
+    if (state.width <= 900) {
+      const editor = page.getByRole('tab', { name: 'Editor' });
+      const preview = page.getByRole('tab', { name: 'Preview' });
+      const inspector = page.getByRole('tab', { name: 'Inspector' });
+      await editor.focus();
+      await page.keyboard.press('ArrowRight');
+      const right = await preview.evaluate((tab) => document.activeElement === tab && tab.getAttribute('aria-selected') === 'true');
+      await page.keyboard.press('End');
+      const end = await inspector.evaluate((tab) => document.activeElement === tab && tab.getAttribute('aria-selected') === 'true');
+      const inspectorVisible = await page.getByRole('tabpanel', { name: 'Inspector' }).isVisible();
+      if (screenshots && state.width === 390) await page.screenshot({ path: path.join(output, 'workspace-inspector-390.png'), fullPage: true, animations: 'disabled', timeout: 15000 });
+      await page.getByRole('button', { name: 'Enable selection' }).click();
+      const selectionOpenedPreview = await preview.evaluate((tab) => tab.getAttribute('aria-selected') === 'true' && document.activeElement === tab);
+      await preview.focus();
+      await page.keyboard.press('Home');
+      const home = await editor.evaluate((tab) => document.activeElement === tab && tab.getAttribute('aria-selected') === 'true');
+      await preview.click();
+      if (screenshots && state.width === 390) await page.screenshot({ path: path.join(output, 'workspace-preview-390.png'), fullPage: true, animations: 'disabled', timeout: 15000 });
+      panelNavigation = { right, end, inspectorVisible, selectionOpenedPreview, home };
+    }
     previewFits = [];
     for (const [viewport, label] of [['phone', 'Phone 390×844'], ['tablet', 'Tablet 768×1024'], ['desktop', 'Desktop 1440×900']]) {
       await page.getByRole('button', { name: label }).click();
@@ -221,7 +247,7 @@ async function collect(page, state) {
       previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, errors };
 }
 
 async function run(state) {
@@ -278,11 +304,17 @@ if (gate) {
     if (result.name === 'workspace' || result.name === 'history') {
       const readability = result.surfaceReadability;
       if (!readability || (readability.text.save ?? 0) < 12 || (readability.text.file ?? 0) < 14 || (readability.text.inspector ?? 0) < 14 || (readability.text.prompt ?? 0) < 16 || (readability.text.promptLabel ?? 0) < 14 || (readability.controls.file?.height ?? 0) < 44 || (readability.controls.mode?.height ?? 0) < 44) failures.push(`${result.name} ${result.width}: workspace text or controls below readable floors`);
-      if (!result.composerGeometry || result.composerGeometry.contextOpen || result.composerGeometry.contextVisible || (result.name === 'workspace' && result.composerGeometry.editorTop > (result.width < 700 ? 750 : 450))) failures.push(`${result.name} ${result.width}: default composer is not collapsed or editor starts too low`);
+      if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: workspace overflows horizontally`);
+      if (!result.composerGeometry || result.composerGeometry.contextOpen || result.composerGeometry.contextVisible || (result.name === 'workspace' && result.composerGeometry.editorTop > (result.width < 700 ? 750 : result.width <= 900 ? 650 : 450))) failures.push(`${result.name} ${result.width}: default composer is not collapsed or editor starts too low`);
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
       const preview = result.previewGeometry;
-      if (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame`);
+      if (result.width > 900 && (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900)) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame`);
+      if (result.name === 'workspace' && result.width <= 900) {
+        const panels = result.workspacePanels;
+        if (panels?.active !== 'Editor' || panels.visible.join(',') !== 'lab-workspace-panel-editor' || panels.tabs.length !== 3 || panels.tabs.some((tab) => tab.height < 44 || tab.transition !== '0s') || !panels.reduced || panels.fileOverflow !== 'auto') failures.push(`${result.name} ${result.width}: narrow workspace panels or file rail are not accessible`);
+        if (!result.panelNavigation || Object.values(result.panelNavigation).some((value) => !value)) failures.push(`${result.name} ${result.width}: narrow panel keyboard navigation failed`);
+      }
       if (result.name === 'workspace') {
         const presets = { phone: [390, 844], tablet: [768, 1024], desktop: [1440, 900] };
         if (result.previewFits?.length !== 3) failures.push(`${result.name} ${result.width}: preview presets could not be checked`);
