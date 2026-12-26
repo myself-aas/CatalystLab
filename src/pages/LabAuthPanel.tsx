@@ -6,7 +6,7 @@ import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTe
 import { labDestination } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string }) {
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string }) {
   const mode = initialMode;
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -26,7 +26,13 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     if (openOnMount) setAuthOpen(true);
   }, [initialMode, openOnMount]);
 
-  const closeAuth = useCallback(() => setAuthOpen(false), []);
+  const closeAuth = useCallback(() => {
+    setAuthOpen(false);
+    if (standalone) {
+      navigate(closeTo, { replace: true });
+      window.requestAnimationFrame(() => document.getElementById('main-content')?.focus());
+    }
+  }, [closeTo, navigate, standalone]);
 
   useEffect(() => {
     if (!authOpen || !dialogRef.current) return;
@@ -227,7 +233,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       {authOpen && (
         <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>
           <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
-            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={closeAuth}><LabIcon name="close" /></button>
+            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
             <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
             <p className="kicker kicker--amber">clab / Workspace</p>
             <h2 id="lab-auth-heading" className="type-heading-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>

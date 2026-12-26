@@ -150,7 +150,17 @@ async function collect(page, state) {
     const forward = await active();
     const cycle = [];
     for (let index = 0; index < 12; index++) { await page.keyboard.press('Tab'); cycle.push(await active()); }
-    authFocus = { initial, backward, forward, cycle };
+    await page.keyboard.press('Escape');
+    await page.waitForURL((url) => url.pathname === '/', { timeout: 10000 });
+    await page.getByRole('heading', { name: /make the first version/i }).waitFor();
+    const escapeDestination = new URL(page.url()).pathname;
+    await page.goto(`${state.origin}${state.route}`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('dialog').waitFor();
+    await page.getByRole('button', { name: state.name === 'signup' ? 'Close sign up' : 'Close sign in' }).click();
+    await page.waitForURL((url) => url.pathname === '/', { timeout: 10000 });
+    await page.getByRole('heading', { name: /make the first version/i }).waitFor();
+    const closeDestination = new URL(page.url()).pathname;
+    authFocus = { initial, backward, forward, cycle, escapeDestination, closeDestination };
   }
   let skipLink;
   if (state.name === 'dashboard') {
@@ -209,6 +219,7 @@ if (gate) {
     if (result.name === 'login' || result.name === 'signup') {
       const focus = result.authFocus;
       if (!focus?.initial?.close || focus.backward?.href !== '/terms' || !focus.forward?.close || focus.cycle?.some((item) => !item.inside)) failures.push(`${result.name} ${result.width}: auth focus escaped or did not wrap`);
+      if (focus?.escapeDestination !== '/' || focus?.closeDestination !== '/') failures.push(`${result.name} ${result.width}: direct auth close or Escape did not return home`);
     }
     if (result.name === 'workspace' || result.name === 'history') {
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');

@@ -17,7 +17,7 @@ const signup = vi.mocked(signUpWithEmail);
 const google = vi.mocked(signInWithGoogle);
 
 function renderAuth(path = '/login') {
-  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /><Route path="/lab" element={<p>Workspace destination</p>} /></Routes></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /><Route path="/lab" element={<p>Workspace destination</p>} /></Routes></MemoryRouter>);
 }
 
 function input(name: string, value: string) {
@@ -71,5 +71,28 @@ describe('authentication routing', () => {
     subscribe.mockImplementation((listener) => { listener({ uid: 'owner' } as User); return () => undefined; });
     renderAuth();
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+  });
+
+  it.each([['/login', 'Close sign in'], ['/signup', 'Close sign up']])('closes %s to home without leaving a blank page', async (path, closeLabel) => {
+    renderAuth(path);
+    fireEvent.click(screen.getByRole('button', { name: closeLabel }));
+    await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each(['/login', '/signup'])('Escape on %s returns to home', async (path) => {
+    renderAuth(path);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
+  });
+
+  it('uses a safe explicit return destination and rejects external close destinations', async () => {
+    const first = render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Close sign in' }));
+    await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
+    first.unmount();
+    render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: 'https://example.test' } }]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
+    await waitFor(() => expect(screen.getByText('Home destination')).toBeInTheDocument());
   });
 });
