@@ -146,7 +146,12 @@ async function collect(page, state) {
       text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.lab-landing-footer p', footerLink: '.lab-landing-footer > div a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
       controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .lab-brief-submit, .lab-landing-footer > div a')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
     } : undefined;
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability };
+    const surfaceReadability = {
+      text: Object.fromEntries(Object.entries({ authCopy: '.lab-auth-copy', authPrivacy: '.lab-auth-privacy', authProvider: '.lab-auth-provider-note', authLegal: '.lab-auth-legal', save: '.lab-save-indicator', file: '.lab-file-rail li button', inspector: '.lab-inspector-empty p', prompt: '.lab-prompt-composer textarea', promptLabel: '.lab-prompt-label' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
+      controls: Object.fromEntries(Object.entries({ close: '.lab-auth-close', legal: '.lab-auth-legal a', file: '.lab-file-rail li button', mode: '.lab-build-mode-switch button' }).map(([name, selector]) => { const element = document.querySelector(selector); return [name, element ? { width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) } : null]; })),
+      authInput: document.querySelector('.lab-auth-form md-outlined-text-field')?.shadowRoot?.querySelector('input') ? Number.parseFloat(getComputedStyle(document.querySelector('.lab-auth-form md-outlined-text-field').shadowRoot.querySelector('input')).fontSize) : null,
+    };
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -245,8 +250,12 @@ if (gate) {
       const focus = result.authFocus;
       if (!focus?.initial?.close || focus.backward?.href !== '/terms' || !focus.forward?.close || focus.cycle?.some((item) => !item.inside)) failures.push(`${result.name} ${result.width}: auth focus escaped or did not wrap`);
       if (focus?.escapeDestination !== '/' || focus?.closeDestination !== '/') failures.push(`${result.name} ${result.width}: direct auth close or Escape did not return home`);
+      const readability = result.surfaceReadability;
+      if (!readability || (readability.text.authCopy ?? 0) < 14 || (readability.text.authPrivacy ?? 0) < 12 || (readability.text.authLegal ?? 0) < 12 || (readability.authInput ?? 0) < 16 || (readability.controls.close?.width ?? 0) < 44 || (readability.controls.close?.height ?? 0) < 44 || (readability.controls.legal?.height ?? 0) < 44) failures.push(`${result.name} ${result.width}: auth text or close target below readable floors`);
     }
     if (result.name === 'workspace' || result.name === 'history') {
+      const readability = result.surfaceReadability;
+      if (!readability || (readability.text.save ?? 0) < 12 || (readability.text.file ?? 0) < 14 || (readability.text.inspector ?? 0) < 14 || (readability.text.prompt ?? 0) < 16 || (readability.text.promptLabel ?? 0) < 14 || (readability.controls.file?.height ?? 0) < 44 || (readability.controls.mode?.height ?? 0) < 44) failures.push(`${result.name} ${result.width}: workspace text or controls below readable floors`);
       const titles = (result.headings || []).filter((heading) => heading.tag === 'H1');
       if (titles.length !== 1 || titles[0]?.text !== 'Design audit project workspace') failures.push(`${result.name} ${result.width}: expected one project-named H1`);
     }
