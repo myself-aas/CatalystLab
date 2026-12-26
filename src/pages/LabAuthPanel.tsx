@@ -3,10 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
-import { labDestination } from './labNavigation';
+import { clearGoogleRedirectDestination, labDestination, rememberGoogleRedirectDestination } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string }) {
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/', initialError = '' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string }) {
   const mode = initialMode;
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -17,7 +17,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const dialogRef = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const navigate = useNavigate();
   const firebaseEnabled = isFirebaseConfigured();
   const destination = labDestination(returnTo);
@@ -25,6 +25,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   useEffect(() => {
     if (openOnMount) setAuthOpen(true);
   }, [initialMode, openOnMount]);
+
+  useEffect(() => {
+    if (initialError) setError(initialError);
+  }, [initialError]);
 
   const closeAuth = useCallback(() => {
     setAuthOpen(false);
@@ -101,11 +105,29 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       setGoogleBusy(false);
       return;
     }
+    const startRedirect = async () => {
+      rememberGoogleRedirectDestination(destination);
+      try {
+        await firebaseModule.redirectToGoogle();
+      } catch (redirectError) {
+        clearGoogleRedirectDestination();
+        setError(firebaseModule.describeFirebaseAuthError(redirectError));
+      }
+    };
     try {
+      if (firebaseModule.prefersGoogleRedirect()) {
+        await startRedirect();
+        return;
+      }
       await firebaseModule.signInWithGoogle();
+      clearGoogleRedirectDestination();
       navigate(destination, { replace: true });
     } catch (googleError) {
-      setError(firebaseModule.describeFirebaseAuthError(googleError));
+      if (firebaseModule.shouldRedirectGoogleSignIn(googleError)) {
+        await startRedirect();
+      } else {
+        setError(firebaseModule.describeFirebaseAuthError(googleError));
+      }
     } finally {
       setGoogleBusy(false);
     }
@@ -125,7 +147,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </nav>
         <div className="lab-auth-header-actions">
           <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>
-            <span>Sign in / Sign up</span>
+            <span>Try now</span>
             <LabIcon name="arrow_forward" />
           </Link>
         </div>

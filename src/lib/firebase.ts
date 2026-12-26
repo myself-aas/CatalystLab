@@ -14,9 +14,11 @@ import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type Auth,
@@ -51,6 +53,33 @@ function requireAuth(): Auth {
 /** Opens the Google sign-in popup. Rejects with the original Firebase error. */
 export async function signInWithGoogle(): Promise<void> {
   await signInWithPopup(requireAuth(), new GoogleAuthProvider());
+}
+
+/** Redirects to Google when a browser cannot open the popup. */
+export async function redirectToGoogle(): Promise<void> {
+  await signInWithRedirect(requireAuth(), new GoogleAuthProvider());
+}
+
+/** Completes a Google redirect and returns its user, if any. */
+export async function completeGoogleRedirect(): Promise<User | null> {
+  return (await getRedirectResult(requireAuth()))?.user ?? null;
+}
+
+function firebaseErrorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : '';
+}
+
+/** Mobile browsers are more reliable with a same-tab redirect than a popup. */
+export function prefersGoogleRedirect(userAgent = typeof navigator === 'undefined' ? '' : navigator.userAgent, maxTouchPoints = typeof navigator === 'undefined' ? 0 : navigator.maxTouchPoints): boolean {
+  return /Android|iPhone|iPad|iPod|IEMobile|Mobile/i.test(userAgent)
+    || (maxTouchPoints > 1 && /Macintosh|Mac OS X/i.test(userAgent));
+}
+
+/** These browser restrictions are recoverable with Firebase's redirect flow. */
+export function shouldRedirectGoogleSignIn(error: unknown): boolean {
+  return ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'].includes(firebaseErrorCode(error));
 }
 
 /** Signs in with an email/password credential. Rejects with the original Firebase error. */
@@ -119,20 +148,29 @@ export function describeFirebaseAuthError(
   error: unknown,
   provider: 'Google' | 'Email/Password' = 'Google',
 ): string {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error
-      ? String((error as { code?: unknown }).code ?? '')
-      : '';
-  switch (code) {
+  switch (firebaseErrorCode(error)) {
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
+    case 'auth/redirect-cancelled-by-user':
       return 'Google sign-in was cancelled. Try again when you are ready.';
     case 'auth/popup-blocked':
       return 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and retry.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Google sign-in is unavailable in this browser context. Open this page in a new tab and try again.';
+    case 'auth/web-storage-unsupported':
+      return 'Google sign-in needs browser storage. Allow site data or open this page in a regular browser tab and try again.';
+    case 'auth/redirect-operation-pending':
+      return 'Google sign-in is already in progress. Finish it in the other tab or reload to try again.';
     case 'auth/operation-not-allowed':
       return `${provider} sign-in is not enabled for this Firebase project yet. Turn it on under Authentication → Sign-in method in the Firebase console.`;
     case 'auth/unauthorized-domain':
+    case 'auth/unauthorized-continue-uri':
       return 'This domain is not authorized for Firebase sign-in. Add it under Authentication → Settings → Authorized domains in the Firebase console.';
+    case 'auth/invalid-oauth-client-id':
+    case 'auth/invalid-oauth-provider':
+      return 'Google sign-in is not configured correctly for this Firebase project. Check the Google provider and OAuth client in Firebase Authentication.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists for this email with a different sign-in method. Use the method you originally signed up with.';
     case 'auth/network-request-failed':
       return 'The network could not be reached. Check your connection and try again.';
     case 'auth/invalid-api-key':
