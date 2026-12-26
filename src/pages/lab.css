@@ -115,7 +115,7 @@
 .lab-public-nav a:hover, .lab-public-footer a:hover { color: var(--color-ink); text-decoration: underline; text-underline-offset: 0.2rem; }
 .lab-public-page { width: min(100% - 2rem, 50rem); margin: 0 auto; padding: 3.5rem 0 4rem; }
 .lab-public-intro { margin-bottom: 2.8rem; }
-.lab-public-intro .h-1 { margin: 0.75rem 0 1.25rem; }
+.lab-public-intro .type-heading-1 { margin: 0.75rem 0 1.25rem; }
 .lab-public-intro > p:not(.kicker) { margin-top: 1rem; }
 .lab-public-intro > p:not(.kicker):not(.lede) { color: var(--color-ink-soft); line-height: 1.75; }
 .lab-public-breadcrumb { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 2rem; color: var(--color-ink-mute); font-size: 0.76rem; }

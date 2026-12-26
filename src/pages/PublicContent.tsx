@@ -21,7 +21,7 @@ export function BlogIndex() {
       <Breadcrumb />
       <header className="lab-public-intro">
         <p className="kicker kicker--amber">Build Space / Guides</p>
-        <h1 className="h-1">Make the next version better.</h1>
+        <h1 className="type-heading-1">Make the next version better.</h1>
         <p className="lede">Practical guides for the CatalystLab coding workspace: start a React project, make visual changes that stay in your source, and understand what happens when you save.</p>
         <p>These guides describe the current product, not a roadmap promise. React is runnable through Sandpack; Next.js and Angular are not available yet. The articles are written for people who want to understand how the tools behave, not just which buttons to click.</p>
       </header>
@@ -52,7 +52,7 @@ export function ArticleContent({ article }: { article: PublicArticle }) {
       <Breadcrumb current={article.title} />
       <header className="lab-public-intro">
         <p className="kicker kicker--amber">{article.category} / CatalystLab guides</p>
-        <h1 className="h-1">{article.title}</h1>
+        <h1 className="type-heading-1">{article.title}</h1>
         <p className="lede">{article.intro}</p>
         <p className="lab-public-byline">By <Link to="/about">CatalystLab</Link> · <time dateTime={article.date}>{dateLabel(article.date)}</time> · {article.minutes} min read</p>
       </header>
@@ -84,7 +84,7 @@ export function AboutContent() {
     <div className="lab-public-page">
       <header className="lab-public-intro">
         <p className="kicker kicker--amber">About / CatalystLab</p>
-        <h1 className="h-1">A small workspace for ideas in progress.</h1>
+        <h1 className="type-heading-1">A small workspace for ideas in progress.</h1>
         <p className="lede">CatalystLab Build Space is a private coding workspace for building and refining React interfaces. It combines editable source, an isolated live preview and visual styling controls for marked starter elements.</p>
       </header>
       <section className="lab-public-section"><h2 className="h-2">What it is for</h2><p>The workspace is intended for people who want to make a first working version of an interface and keep improving it. You can start from a designer portfolio, a team dashboard or a coffee launch page, or use the default React starter. The project brief is saved as a README; it is not automatically converted into code.</p><p>Projects are associated with a signed-in account. The editor, preview and save status are there to help you work with real source. The public guides explain the current tools and their limitations without presenting a planned feature as available.</p></section>
@@ -98,7 +98,7 @@ export function AboutContent() {
 export function ContactContent() {
   return (
     <div className="lab-public-page">
-      <header className="lab-public-intro"><p className="kicker kicker--amber">Contact / CatalystLab</p><h1 className="h-1">Get in touch.</h1><p className="lede">Use the address that matches your question. Please do not send passwords, API keys, project secrets or sensitive personal data.</p></header>
+      <header className="lab-public-intro"><p className="kicker kicker--amber">Contact / CatalystLab</p><h1 className="type-heading-1">Get in touch.</h1><p className="lede">Use the address that matches your question. Please do not send passwords, API keys, project secrets or sensitive personal data.</p></header>
       <section className="lab-public-section"><h2 className="h-2">Workspace support and feedback</h2><p><a href={`mailto:${SUPPORT_MAILBOX}`}>{SUPPORT_MAILBOX}</a></p><p>For account access, an error in the workspace, a correction to a guide or general feedback, include what you were trying to do, which browser you used and the visible error message. Do not include credentials or private source code.</p></section>
       <section className="lab-public-section"><h2 className="h-2">Privacy and data requests</h2><p><a href={`mailto:${LEGAL_MAILBOX}`}>{LEGAL_MAILBOX}</a></p><p>Use this address for privacy questions or requests to access, correct, export or delete account data where applicable. See the <Link to="/privacy">privacy policy</Link> for information about account records, browser storage and preview processing.</p></section>
       <section className="lab-public-section lab-public-note"><h2 className="h-2">Before you write</h2><p>The <Link to="/blog">workspace guides</Link> explain starter projects, visual editing and recovery from save failures. The <Link to="/about">About page</Link> identifies the project maintainer and explains which features are currently available.</p></section>

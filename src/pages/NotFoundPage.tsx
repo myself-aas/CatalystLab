@@ -13,7 +13,7 @@ export const NotFoundPage: React.FC = () => (
     />
     <SearchX size={44} className="mx-auto text-[var(--color-ink-mute)]" aria-hidden="true" />
     <p className="kicker mt-6">Route not found</p>
-    <h1 className="h-1 mt-2">This canvas is empty.</h1>
+    <h1 className="type-heading-1 mt-2">This canvas is empty.</h1>
     <p className="lede mt-4">The page may have moved or the project link may be invalid.</p>
     <Link to="/" className="btn btn--amber btn--sm mt-8 inline-flex">
       <ArrowLeft size={15} aria-hidden="true" /> Return to Build Space

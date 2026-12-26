@@ -154,4 +154,17 @@ results.sort((a, b) => states.findIndex((state) => state.name === a.name && stat
 await fs.writeFile(path.join(output, 'results.json'), `${JSON.stringify(results, null, 2)}\n`);
 console.log(`Frontend browser audit: ${results.length} states; ${results.filter((item) => item.error).length} capture failures. ${path.relative(root, path.join(output, 'results.json'))}`);
 if (results.some((item) => item.error || item.status !== (item.name === 'not-found' ? 404 : 200))) process.exitCode = 1;
-if (gate) console.log('Targeted gates are enabled when their individual fixes land.');
+if (gate) {
+  const failures = [];
+  for (const result of results) {
+    for (const heading of result.headings || []) {
+      if (heading.tag !== 'H1') continue;
+      const lineHeight = Number.parseFloat(heading.lineHeight);
+      if (Number.isFinite(lineHeight) && heading.height + 0.5 < lineHeight) failures.push(`${result.name} ${result.width}: ${heading.text} height ${heading.height} < line ${lineHeight}`);
+      if (heading.next?.tag === 'P' && heading.next.gap < -0.5) failures.push(`${result.name} ${result.width}: ${heading.text} overlaps following copy by ${-heading.next.gap}px`);
+    }
+  }
+  for (const failure of failures) console.error(failure);
+  console.log(`Heading gates: ${failures.length} failure(s).`);
+  if (failures.length) process.exitCode = 1;
+}

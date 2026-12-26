@@ -14,7 +14,7 @@ export const TermsPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
     <SEOHead title="Terms of Use" description="Terms for using CatalystLab Build Space, accounts, project code and live previews." canonicalPath="/terms" />
     <p className="kicker kicker--amber">Build Space · Effective 2026-12-14</p>
-    <h1 className="h-1 mt-2">Terms of use</h1>
+    <h1 className="type-heading-1 mt-2">Terms of use</h1>
     <p className="lede mt-4">By using CatalystLab Build Space, you agree to these terms. The service provides authenticated project storage, editing tools and isolated previews.</p>
 
     <Section title="Accounts and projects">
