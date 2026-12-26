@@ -142,7 +142,11 @@ async function collect(page, state) {
       [ '.counter', field?.shadowRoot?.querySelector('.counter') ],
       [ '.supporting-text', field?.shadowRoot?.querySelector('.supporting-text') ],
     ].filter(([, element]) => element).map(([selector, element]) => ({ selector, text: selector === 'input' ? element.value : element.textContent?.trim(), maxLength: selector === 'input' ? element.maxLength : undefined, color: getComputedStyle(element).color, background: projectName.closest('header') ? getComputedStyle(projectName.closest('header')).backgroundColor : '', fontSize: getComputedStyle(element).fontSize }));
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material };
+    const landingReadability = document.querySelector('.lab-landing') && !document.querySelector('.lab-auth-dialog') ? {
+      text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.lab-landing-footer p', footerLink: '.lab-landing-footer > div a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
+      controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .lab-brief-submit, .lab-landing-footer > div a')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
+    } : undefined;
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -228,6 +232,13 @@ if (gate) {
   const failures = [];
   for (const result of results) {
     if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
+    if (result.name === 'home') {
+      if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: landing overflows horizontally`);
+      const readability = result.landingReadability;
+      if (!readability || Object.entries({ nav: 14, workflow: 14, starter: 14, starterMeta: 12, brief: 12, footer: 12, footerLink: 14, input: 16 }).some(([name, minimum]) => (readability.text[name] ?? 0) < minimum)) failures.push(`${result.name} ${result.width}: landing text below readable floors`);
+      if (readability?.controls.some((control) => control.width < 44 || control.height < 44)) failures.push(`${result.name} ${result.width}: landing control below 44px`);
+      if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
+    }
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
     if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
     if (result.name === 'login' || result.name === 'signup') {
