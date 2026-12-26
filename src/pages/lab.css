@@ -260,7 +260,7 @@
 .lab-auth-error { margin: 0; color: #ffc5c0; font-size: 0.72rem; }
 .lab-auth-switch { margin: 1.25rem 0 0; color: #aeb9cf; font-size: 0.72rem; text-align: center; }
 .lab-auth-alt { display: flex; flex-direction: column; gap: 0.85rem; margin-top: 1rem; }
-.lab-auth-divider { display: flex; align-items: center; gap: 0.7rem; color: var(--color-ink-mute); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.lab-auth-divider { display: flex; align-items: center; gap: 0.7rem; color: var(--color-mist-dim); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.1em; }
 .lab-auth-divider span { flex: 1; height: 1px; background: var(--color-bench-line); }
 .lab-auth-google { width: 100%; min-height: 2.75rem; padding: 0.65rem 1rem; border: 1px solid var(--color-bench-line); border-radius: 0.75rem; color: var(--color-mist); background: transparent; cursor: pointer; font: 600 0.75rem var(--font-sans); }
 .lab-auth-google:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); }
