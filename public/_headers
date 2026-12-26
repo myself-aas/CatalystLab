@@ -5,7 +5,7 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Download-Options: noopen
   X-Permitted-Cross-Domain-Policies: none
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://accounts.google.com; frame-src 'self' https://sandpack.codesandbox.io https://codesandbox.io https://*.codesandbox.io https://*.csb.app https://accounts.google.com https://*.firebaseapp.com https://*.web.app; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self'; connect-src 'self' https://*.supabase.co; frame-src 'self' https://sandpack.codesandbox.io https://codesandbox.io https://*.codesandbox.io https://*.csb.app; upgrade-insecure-requests
 
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

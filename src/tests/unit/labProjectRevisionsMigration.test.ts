@@ -10,6 +10,17 @@ afterEach(async () => {
 });
 
 describe('lab project revisions migration', () => {
+  it('preserves explicit legacy ownership mappings without allowing duplicate links', async () => {
+    database = new PGlite();
+    const migration = await readFile(path.join(process.cwd(), 'server/db/003_lab_auth_owner_aliases.sql'), 'utf8');
+    await database.exec(migration);
+    await database.exec(migration);
+    await database.query("INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id) VALUES ('supabase-user', 'firebase:legacy-user')");
+    await expect(database.query("INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id) VALUES ('another-user', 'firebase:legacy-user')")).rejects.toThrow();
+    await expect(database.query("INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id) VALUES ('supabase-user', 'firebase:another-owner')")).rejects.toThrow();
+    await expect(database.query("INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id) VALUES ('invalid', 'untrusted-owner')")).rejects.toThrow();
+  });
+
   it('applies idempotently and enforces revision, ownership, JSON, source, uniqueness and cascade rules', async () => {
     database = new PGlite();
     const base = await readFile(path.join(process.cwd(), 'server/db/001_lab_platform.sql'), 'utf8');

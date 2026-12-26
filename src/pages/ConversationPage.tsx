@@ -29,7 +29,7 @@ const seedMessages: ChatcnMessage[] = [
 const suggestions = [
   'Open the starter and check why autosave reports a revision conflict.',
   'Summarize what changed in this branch so far.',
-  'Draft a release note for the Firebase sign-in work.',
+  'Draft a release note for the Supabase sign-in work.',
   'Plan the next sprint for the coding workspace.',
 ];
 

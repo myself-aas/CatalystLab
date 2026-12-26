@@ -4,7 +4,7 @@ CatalystLab Build Space stores user accounts and private project source. Securit
 
 ## Controls
 
-- Firebase Authentication is the sole identity provider. Email/password and optional Google sign-in issue Firebase ID tokens; `firebase-admin` verifies tokens server-side using `FIREBASE_SERVICE_ACCOUNT_JSON` or `FIREBASE_SERVICE_ACCOUNT_PATH`. Verification fails closed with 401 when the credential is missing or the token is invalid. Firebase owner keys are namespaced as `firebase:<uid>`.
+- Supabase Authentication is the sole identity provider. Email/password and Google sign-in issue Supabase access tokens; the Express API verifies each token with Supabase Auth using the project URL and public key. Verification fails closed with 401 when configuration is missing or the token is invalid. New owner keys are namespaced as `supabase:<uid>`; existing Firebase owner keys are available only through an explicit operator-managed alias.
 - Every project query is owner-scoped by the verified user ID. Client-supplied ownership is ignored.
 - Project file paths, file counts, file sizes, project size and save revisions are validated before database writes.
 - Project code is run by CodeSandbox Sandpack in an isolated preview, never evaluated in the app origin or Express process.

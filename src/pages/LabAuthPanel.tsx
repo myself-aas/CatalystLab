@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
-import { isFirebaseConfigured } from '../lib/firebaseConfig';
+import { isSupabaseConfigured, prefersGoogleRedirect } from '../lib/supabaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 import { clearGoogleRedirectDestination, labDestination, rememberGoogleRedirectDestination } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
@@ -18,8 +18,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState(initialError);
+  const [notice, setNotice] = useState('');
   const navigate = useNavigate();
-  const firebaseEnabled = isFirebaseConfigured();
+  const supabaseEnabled = isSupabaseConfigured();
   const destination = labDestination(returnTo);
 
   useEffect(() => {
@@ -61,16 +62,16 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     event.preventDefault();
     setBusy(true);
     setError('');
+    setNotice('');
 
-    // Do not load the Firebase auth chunk unless all required config exists.
-    if (!isFirebaseConfigured()) {
+    if (!supabaseEnabled) {
       setError('Sign-in is not configured for this deployment.');
       setBusy(false);
       return;
     }
-    let firebaseModule: typeof import('../lib/firebase');
+    let supabase: typeof import('../lib/supabase');
     try {
-      firebaseModule = await import('../lib/firebase');
+      supabase = await import('../lib/supabase');
     } catch {
       setError('The sign-in service is unavailable right now. Please try again shortly.');
       setBusy(false);
@@ -78,13 +79,17 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
     try {
       if (mode === 'sign-up') {
-        await firebaseModule.signUpWithEmail(email, password, name);
+        const result = await supabase.signUpWithEmail(email, password, name, destination);
+        if (result === 'confirmation-required') {
+          setNotice('Check your email to confirm your account, then sign in. If the link opens on another device, start sign-in there.');
+          return;
+        }
       } else {
-        await firebaseModule.signInWithEmail(email, password);
+        await supabase.signInWithEmail(email, password);
       }
       navigate(destination, { replace: true });
     } catch (error) {
-      setError(firebaseModule.describeFirebaseAuthError(error, 'Email/Password'));
+      setError(supabase.describeSupabaseAuthError(error, 'Email/Password'));
     } finally {
       setBusy(false);
     }
@@ -92,15 +97,23 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
 
   async function submitWithGoogle() {
     setError('');
-    if (!firebaseEnabled) {
+    setNotice('');
+    if (!supabaseEnabled) {
       setError('Google sign-in is not configured on this deployment yet. Please contact the workspace administrator.');
       return;
     }
     setGoogleBusy(true);
-    let firebaseModule: typeof import('../lib/firebase');
+    const mobile = prefersGoogleRedirect();
+    // Open synchronously on desktop so browser popup blockers do not reject a later dynamic import.
+    let popup: Window | null = null;
+    if (!mobile) {
+      try { popup = window.open('about:blank', '_blank'); } catch { /* Fall back to a same-tab redirect. */ }
+    }
+    let supabase: typeof import('../lib/supabase');
     try {
-      firebaseModule = await import('../lib/firebase');
+      supabase = await import('../lib/supabase');
     } catch {
+      if (popup) popup.close();
       setError('Google sign-in is unavailable right now. Please try again shortly.');
       setGoogleBusy(false);
       return;
@@ -108,25 +121,25 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     const startRedirect = async () => {
       rememberGoogleRedirectDestination(destination);
       try {
-        await firebaseModule.redirectToGoogle();
+        await supabase.redirectToGoogle(destination);
       } catch (redirectError) {
         clearGoogleRedirectDestination();
-        setError(firebaseModule.describeFirebaseAuthError(redirectError));
+        setError(supabase.describeSupabaseAuthError(redirectError));
       }
     };
     try {
-      if (firebaseModule.prefersGoogleRedirect()) {
+      if (mobile || !popup) {
         await startRedirect();
         return;
       }
-      await firebaseModule.signInWithGoogle();
+      await supabase.signInWithGoogle(destination, popup);
       clearGoogleRedirectDestination();
       navigate(destination, { replace: true });
     } catch (googleError) {
-      if (firebaseModule.shouldRedirectGoogleSignIn(googleError)) {
+      if (supabase.shouldRedirectGoogleSignIn(googleError)) {
         await startRedirect();
       } else {
-        setError(firebaseModule.describeFirebaseAuthError(googleError));
+        setError(supabase.describeSupabaseAuthError(googleError));
       }
     } finally {
       setGoogleBusy(false);
@@ -294,12 +307,13 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                 required
                 oninput={(event) => setPassword((event.target as HTMLElement & { value: string }).value)}
               />
-              {!firebaseEnabled && (
+              {!supabaseEnabled && (
                 <p className="lab-auth-error" role="status">
                   Account sign-in is not enabled on this deployment yet. Please contact the workspace administrator.
                 </p>
               )}
               {error && <p className="lab-auth-error" role="alert">{error}</p>}
+              {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
               <md-filled-button type="submit" disabled={busy || googleBusy}>
                 {busy ? 'Please wait…' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
                 <LabIcon name="arrow_forward" slot="icon" />
@@ -316,9 +330,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
               >
                 {googleBusy ? 'Opening Google…' : 'Continue with Google'}
               </button>
-              {!firebaseEnabled && (
+              {!supabaseEnabled && (
                 <p className="lab-auth-provider-note" role="status">
-                  Google sign-in needs Firebase web configuration and an enabled Google provider.
+                  Google sign-in needs Supabase project configuration and an enabled Google provider.
                 </p>
               )}
             </div>

@@ -2,6 +2,12 @@ import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar }
 
 export type LabFramework = 'react-vite' | 'nextjs' | 'angular';
 
+/** Explicit, operator-managed links for pre-Supabase project ownership. Never populated from client input. */
+export const labAuthOwnerAliases = pgTable('lab_auth_owner_aliases', {
+  supabaseUserId: text('supabase_user_id').primaryKey(),
+  legacyOwnerId: text('legacy_owner_id').notNull().unique(),
+});
+
 export const labProjects = pgTable(
   'lab_projects',
   {

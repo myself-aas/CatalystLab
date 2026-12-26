@@ -124,7 +124,7 @@ export const PUBLIC_ARTICLES: PublicArticle[] = [
       {
         title: 'Projects are scoped to your account',
         paragraphs: [
-          'CatalystLab uses Firebase Authentication to sign in. The workspace sends a Firebase ID token when it requests a private project. The server verifies that token and scopes project reads, updates and deletion to the signed-in owner. Project names and source are not public blog posts or a public gallery.',
+          'CatalystLab uses Supabase Authentication to sign in. The workspace sends a Supabase access token when it requests a private project. The server verifies that token and scopes project reads, updates and deletion to the signed-in owner. Project names and source are not public blog posts or a public gallery.',
           'If you cannot open a project, confirm that you are signed in with the same account that created it. Signing in with a different account does not grant access to another account’s projects. The workspace does not treat an unverified token as an authenticated owner.',
         ],
       },

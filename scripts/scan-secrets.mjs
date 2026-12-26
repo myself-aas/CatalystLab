@@ -25,7 +25,7 @@ const PATTERNS = [
 ];
 
 const ALLOWLIST_PATHS = [
-  /^\.github\/fixtures\/ci-service-account\.json$/,
+  /^\.github\/fixtures\/ci-service-account\.json$/, // Historical, deliberately fake credential fixture.
   /^src\/tests\//,
   /^scripts\/scan-secrets\.mjs$/,
   /^scripts\/run-restore-drill\.ts$/,

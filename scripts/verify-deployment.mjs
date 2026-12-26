@@ -37,6 +37,7 @@ async function run() {
   check(csp.includes("script-src 'self'"), 'CSP restricts scripts to the application origin');
   check(!csp.includes("'unsafe-inline'"), 'Production CSP does not allow unsafe inline scripts/styles');
   check(csp.includes('sandpack.codesandbox.io'), 'CSP allows the isolated Sandpack preview frame');
+  check(csp.includes('https://*.supabase.co'), 'CSP allows Supabase Auth requests');
   check(home.headers.get('strict-transport-security')?.includes('max-age=63072000'), 'HSTS is enabled');
   check(home.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options is set');
 
@@ -83,12 +84,11 @@ async function run() {
   const healthBody = await health.json();
   check(health.status === 200 && healthBody.ok === true && healthBody.mode === 'coding-platform', 'Health endpoint reports platform mode');
 
-  // Auth is Firebase-only: the better-auth session endpoint is retired and
-  // must stay dead (workspace access fails closed via Bearer tokens below).
+  // Supabase owns authentication; the retired session endpoint must stay dead.
   const session = await fetch(`${baseUrl}/api/auth/get-session`);
   check(
     session.status === 404,
-    'Retired session endpoint answers 404 (Firebase-only authentication)',
+    'Retired session endpoint answers 404 (Supabase bearer authentication)',
   );
 
   const projects = await fetch(`${baseUrl}/api/lab/projects`);
