@@ -166,6 +166,14 @@ if (gate) {
       if (heading.next?.tag === 'P' && heading.next.gap < -0.5) failures.push(`${result.name} ${result.width}: ${heading.text} overlaps following copy by ${-heading.next.gap}px`);
     }
   }
+  for (const result of results) {
+    for (const violation of result.accessibility?.violations || []) {
+      if (violation.id !== 'color-contrast') continue;
+      for (const node of violation.nodes) {
+        if (node.target.some((target) => target.includes('.kicker--amber') || target.includes('.lab-landing-eyebrow') || target.includes('header > .lab-brand') || target.includes('a[href$="#workflow"]') || target.includes('a[href$="#starting-points"]') || target.includes('nav > a[href$="blog"]'))) failures.push(`${result.name} ${result.width}: public text contrast ${node.target.join(', ')}`);
+      }
+    }
+  }
   for (const failure of failures) console.error(failure);
   console.log(`Heading gates: ${failures.length} failure(s).`);
   if (failures.length) process.exitCode = 1;

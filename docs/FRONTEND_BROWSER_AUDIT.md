@@ -17,6 +17,6 @@ Optional settings:
 - `BROWSER_AUDIT_OUTPUT`: alternate output directory (relative to the repository unless absolute).
 - `BROWSER_AUDIT_STATES`: comma-separated state names (for example `login,signup,dashboard`) to run a targeted subset.
 - `npm run audit:frontend -- --no-screenshots`: skip screenshots when only JSON is needed.
-- `npm run audit:frontend -- --gate`: fail on repaired heading geometry regressions; other axe findings remain report-only.
+- `npm run audit:frontend -- --gate`: fail on repaired heading geometry and targeted public text contrast regressions; other axe findings remain report-only.
 
 The 46 states comprise public routes at 1440/390, selected public routes at 320/768, mocked dashboard/workspace/history at 1440/390, and standalone chat at all four widths. The intentional 404 route is expected to return 404. The output contains `results.json` and `*-1440.png` / `*-390.png` screenshots, plus standalone `*-320.png` / `*-768.png`. It is not a substitute for manual keyboard, visual or assistive-technology review.

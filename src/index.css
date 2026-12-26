@@ -20,6 +20,8 @@
   --color-mist-dim: #9AA4BD;
   --color-amber: #F5B301;
   --color-amber-deep: #D99E00;
+  --color-amber-paper: #895700;
+  --color-landing-muted: #62695F;
   --color-signal: #2563EB;
   --color-signal-deep: #1D4ED8;
   --color-warn: #B54708;
@@ -56,7 +58,7 @@ body {
   text-transform: uppercase;
   color: var(--color-ink-mute);
 }
-.kicker--amber { color: var(--color-amber-deep); }
+.kicker--amber { color: var(--color-amber-paper); }
 .h-display { font-size: clamp(2.4rem, 6vw, 4rem); line-height: 1.02; font-weight: 800; letter-spacing: -0.035em; }
 .type-heading-1 { font-size: clamp(1.9rem, 4.4vw, 3rem); line-height: 1.06; font-weight: 800; letter-spacing: -0.03em; }
 .type-heading-2 { font-size: clamp(1.4rem, 2.6vw, 2rem); line-height: 1.12; font-weight: 750; letter-spacing: -0.02em; }

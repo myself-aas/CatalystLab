@@ -376,7 +376,7 @@
    CatalystLab workflow (brief → React/Vite workspace → isolated preview). */
 .lab-landing {
   --landing-ink: #20231f;
-  --landing-muted: #71776f;
+  --landing-muted: var(--color-landing-muted);
   --landing-line: #e4e5de;
   --landing-accent: #c77b37;
   min-height: 100vh;
@@ -445,7 +445,7 @@
   align-items: center;
   gap: 0.55rem;
   margin: 0;
-  color: #73796f;
+  color: var(--landing-muted);
   font: 650 0.64rem var(--font-mono);
   letter-spacing: 0.095em;
   text-transform: uppercase;
