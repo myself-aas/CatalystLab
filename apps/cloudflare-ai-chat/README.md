@@ -4,6 +4,10 @@ An optional, isolated React Router 8 chat app for Cloudflare Workers AI. It does
 
 The model picker offers GLM 4.7 Flash (`@cf/zai-org/glm-4.7-flash`) by default and Llama 4 Scout (`@cf/meta/llama-4-scout-17b-16e-instruct`). The API validates the selected model, request size, message count, and per-message length before calling Workers AI. The UI keeps the full visible transcript but sends only the newest valid context within the Worker limits.
 
+## Theme boundary
+
+The standalone UI keeps its mint/navy theme. It shares semantic surface and foreground names (`--color-bench`, `--color-bench-raise`, `--color-bench-line`, `--color-mist`, `--color-mist-dim`) with the root workbench but defines its own values and mint accent (`--color-accent`, `--color-on-accent`). It does not import the root CSS bundle or change Worker/model behavior.
+
 ## Local development
 
 ```sh

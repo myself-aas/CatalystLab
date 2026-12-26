@@ -13,6 +13,7 @@ import { labFetcher, labMutation } from './labApi';
 import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
 import { exportProjectArchive, importProjectArchive, validateArchiveReferenceUrl } from './projectArchive';
 import { remixProject } from './labGallery';
+import { openedFromProjects, PROJECTS_ORIGIN_STATE } from './labNavigation';
 import type { LabProject, LabProjectSummary } from './labTypes';
 import { clearProjectDraft, useProjectAutosave } from './useProjectAutosave';
 import './lab.css';
@@ -24,8 +25,12 @@ const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ def
 
 export function LabPage() {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const { projectId } = useParams();
+  const returnToProjects = useCallback(() => {
+    if (openedFromProjects(state)) navigate(-1);
+    else navigate('/lab', { replace: true });
+  }, [navigate, state]);
   const firebaseEnabled = isFirebaseConfigured();
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [firebaseReady, setFirebaseReady] = useState(!firebaseEnabled);
@@ -129,7 +134,7 @@ export function LabPage() {
       }
       setPendingBrief('');
       await mutateList();
-      navigate(`/lab/${response.project.id}`);
+      navigate(`/lab/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Project could not be created.');
     } finally {
@@ -166,7 +171,7 @@ export function LabPage() {
       const projectData = await importProjectArchive(file);
       const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', { ...projectData, source: 'import' });
       await mutateList();
-      navigate(`/lab/${response.project.id}`);
+      navigate(`/lab/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Archive could not be imported.');
     } finally {
@@ -180,7 +185,7 @@ export function LabPage() {
     try {
       const remix = await remixProject(projectId);
       await mutateList();
-      navigate(`/lab/${remix.id}`);
+      navigate(`/lab/${encodeURIComponent(remix.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Project could not be remixed.');
     } finally {
@@ -228,30 +233,31 @@ export function LabPage() {
   }
 
   if (!firebaseReady) {
-    return <main className="lab-loading"><BrandSplashMark /><p>Opening your workspace…</p></main>;
+    return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
   if (!firebaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
 
   if (projectId) {
-    if (projectLoading) return <main className="lab-loading"><BrandSplashMark /><p>Loading project…</p></main>;
+    if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
     if (!project) {
       return (
-        <main className="lab-loading lab-loading-error">
-          <p>{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
-          <button type="button" className="lab-button-link" onClick={() => navigate('/lab')}>Back to projects</button>
-        </main>
+        <div className="lab-loading lab-loading-error">
+          <h1 className="sr-only">Project workspace</h1>
+          <p role="alert">{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
+          <button type="button" className="lab-button-link" onClick={returnToProjects}>Back to projects</button>
+        </div>
       );
     }
     return (
-      <Suspense fallback={<main className="lab-loading"><p>Opening the editor…</p></main>}>
+      <Suspense fallback={<div className="lab-loading" role="status"><p>Opening the editor…</p></div>}>
         <ProjectEditor
           key={`${owner}:${project.id}`}
           owner={firebaseUser.uid}
           project={project}
           onSaved={() => void mutateList()}
           onReload={() => void mutateProject()}
-          onClose={() => navigate('/lab')}
+          onClose={returnToProjects}
         />
       </Suspense>
     );
@@ -259,12 +265,12 @@ export function LabPage() {
 
   const projects = projectList?.projects ?? [];
   return (
-    <main className="lab-home">
+    <div className="lab-home">
       <header className="lab-home-header">
-        <a className="lab-brand" href="/lab" aria-label="clab Lab home">
+        <Link className="lab-brand" to="/lab">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
-        </a>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
+        </Link>
         <div className="lab-home-user">
           <span>{firebaseUser?.displayName || firebaseUser?.email || 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
@@ -274,8 +280,9 @@ export function LabPage() {
         <div className="lab-home-intro">
           <div>
             <p className="kicker kicker--amber">Your creative workbench</p>
-            <h1 className="h-1">Make something<br />worth keeping.</h1>
+            <h1 className="type-heading-1">Make something<br />worth keeping.</h1>
             <p className="lede">Start with a React canvas. Edit code, select elements in the preview, and your work saves as you go.</p>
+            <a className="lab-projects-jump" href="#lab-projects">Jump to your projects <LabIcon name="arrow_forward" /></a>
           </div>
           <div className="lab-home-visual" aria-hidden="true"><span className="lab-visual-orbit lab-visual-orbit--one" /><span className="lab-visual-orbit lab-visual-orbit--two" /><span className="lab-visual-dot" /><span className="lab-visual-caption">IDEAS → INTERFACES</span></div>
         </div>
@@ -283,7 +290,7 @@ export function LabPage() {
         <LabCapabilityOverview />
 
         <section className="lab-template-gallery" aria-label="Starter gallery">
-          <div className="lab-template-gallery-heading"><div><h2 className="h-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
+          <div className="lab-template-gallery-heading"><div><h2 className="type-heading-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
           <div className="lab-template-gallery-grid">
             {LAB_STARTER_TEMPLATES.map((template) => (
               <article key={template.id} className="lab-template-card">
@@ -306,7 +313,7 @@ export function LabPage() {
         </section>
 
         <div className="lab-projects-heading">
-          <div><h2 className="h-2">Your projects</h2><span>{projects.length} saved</span></div>
+          <div><h2 id="lab-projects" className="type-heading-2" tabIndex={-1}>Your projects</h2><span>{projects.length} saved</span></div>
           <div className="lab-project-actions">
             <label className={`lab-archive-import-button ${creating ? 'is-disabled' : ''}`}>
               Import ZIP
@@ -327,10 +334,10 @@ export function LabPage() {
           <div className="lab-project-grid">
             {projects.map((item) => (
               <article key={item.id} className="lab-project-card-shell lab-project-card-wrap">
-                <button className="lab-project-card" type="button" onClick={() => navigate(`/lab/${item.id}`)}>
+                <Link className="lab-project-card" to={`/lab/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
                   <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / SANDPACK</span></span>
                   <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
-                </button>
+                </Link>
                 <button type="button" className="lab-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><LabIcon name="delete" /></button>
                 <div className="lab-project-card-actions">
                   <button type="button" disabled={creating} onClick={() => void remixExistingProject(item.id)}><LabIcon name="copy" /> Remix</button>
@@ -359,11 +366,11 @@ export function LabPage() {
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
         <p className="lab-home-note">
-          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation view</Link>
+          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation demo</Link>
         </p>
         <p className="lab-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
-    </main>
+    </div>
   );
 }
 

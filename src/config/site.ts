@@ -52,6 +52,21 @@ export function normalizeRoutePath(rawPath: string): string {
   return rawPath.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
 }
 
+/** Canonicalize known static paths without changing case-sensitive project IDs. */
+export function canonicalRoutePath(rawPath: string): string | undefined {
+  const path = normalizeRoutePath(rawPath);
+  if (path.toLowerCase().endsWith('/index.html')) return canonicalRoutePath(path.slice(0, -'/index.html'.length) || '/');
+  const known = [...PUBLIC_ROUTES, ...PRIVATE_ROUTES].find((route) => route.path.toLowerCase() === path.toLowerCase());
+  if (known) return known.path;
+  const project = /^\/lab\/([^/]+)$/i.exec(path);
+  return project ? `/lab/${project[1]}` : undefined;
+}
+
+export function isWorkspaceRoute(rawPath: string): boolean {
+  const path = canonicalRoutePath(rawPath) ?? normalizeRoutePath(rawPath);
+  return path === '/' || path === '/lab' || /^\/lab\/[^/]+$/.test(path) || path === '/chat' || path === '/login' || path === '/signup';
+}
+
 export function publicRouteFor(rawPath: string): RouteMetadata | undefined {
   const path = normalizeRoutePath(rawPath);
   return PUBLIC_ROUTES.find((route) => route.path === path);

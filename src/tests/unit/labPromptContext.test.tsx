@@ -50,6 +50,29 @@ describe('LabBuildModeControl', () => {
     expect(await screen.findByText(/no project files changed/i)).toBeInTheDocument();
   });
 
+  it('collapses advanced context by default and exposes it through a keyboard-operable control', () => {
+    const LabPromptComposer = loadComponent<LabPromptComposerType>('LabPromptComposer.tsx');
+    const Component = LabPromptComposer!;
+    render(<Component files={{ '/App.js': 'export default 1;', '/styles.css': 'body {}' }} activePath="/App.js" onContextReady={() => undefined} />);
+    const toggle = screen.getByRole('button', { name: /context & attachments/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-controls', 'lab-prompt-context');
+    expect(screen.queryByRole('checkbox', { name: 'styles.css' })).not.toBeInTheDocument();
+    toggle.focus();
+    expect(toggle).toHaveFocus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('checkbox', { name: 'App.js' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'styles.css' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'styles.css' }));
+    expect(screen.getByLabelText(/attach notes or reference files/i)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.queryByRole('checkbox', { name: 'styles.css' })).not.toBeInTheDocument();
+    expect(toggle).toHaveTextContent('2 files');
+    fireEvent.click(toggle);
+    expect(screen.getByRole('checkbox', { name: 'styles.css' })).toBeChecked();
+  });
+
   it('keeps Build generation unavailable until a safe inference service is connected', () => {
     const LabPromptComposer = loadComponent<LabPromptComposerType>('LabPromptComposer.tsx');
     expect(LabPromptComposer).toBeTypeOf('function');

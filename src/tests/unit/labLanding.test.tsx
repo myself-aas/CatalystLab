@@ -17,13 +17,17 @@ describe('public workspace landing', () => {
     renderLanding();
     expect(screen.getByRole('heading', { name: /make the first version/i })).toBeInTheDocument();
     expect(screen.getByText('feel like yours.')).toBeInTheDocument();
-    expect(screen.getByText(/not automatically generated into code/i)).toBeInTheDocument();
+    const disclosure = screen.getByText(/not automatically generated into code/i);
+    expect(disclosure.closest('form')).toBe(screen.getByRole('button', { name: /start a project/i }).closest('form'));
+    expect(screen.getByLabelText(/what are you building/i)).toHaveAttribute('aria-describedby', disclosure.id);
+    expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /clab build space/i })).toHaveLength(2);
   });
 
   it('starts sign-up with a selected ready-to-use template', () => {
     renderLanding();
-    fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard/i }));
+    fireEvent.click(screen.getByRole('button', { name: /calm team analytics dashboard.*use this starter/i }));
     expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A calm analytics dashboard for a small team');
     expect(sessionStorage.getItem('clab.pendingTemplateId')).toBe('team-dashboard');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -37,6 +41,15 @@ describe('public workspace landing', () => {
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
     expect(sessionStorage.getItem('clab.pendingBrief')).toBe('A neighborhood bakery with an online menu');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps an unsent brief when the same-page brand is clicked', () => {
+    renderLanding();
+    const brief = screen.getByLabelText(/what are you building/i);
+    fireEvent.change(brief, { target: { value: 'Keep this draft' } });
+    fireEvent.click(screen.getAllByRole('link', { name: /clab build space/i })[0]);
+    expect(screen.getByLabelText(/what are you building/i)).toBe(brief);
+    expect(brief).toHaveValue('Keep this draft');
   });
 
   it('provides separate linkable login and account creation pages', () => {

@@ -20,7 +20,7 @@ const seedMessages: ChatcnMessage[] = [
       { type: 'step-start' },
       {
         type: 'text',
-        text: '**Welcome to clab chat.** This thread is the chatcn `chatbot` block driven by local structural state — suggestions, attachments, the model picker and the stick-to-bottom conversation are all live; replies are streamed echoes, because no model is wired.',
+        text: '**Welcome to clab chat.** This is a local conversation demo driven by the chatcn `chatbot` block — suggestions, attachments, the model picker and the stick-to-bottom conversation are live; replies are streamed echoes, because no model is wired.',
       },
     ],
   },
@@ -167,6 +167,7 @@ export function ConversationPage() {
       <SEOHead title="Conversation demo" description="Local conversation demo; replies are echoes and no model is connected." canonicalPath="/chat" robots="noindex, nofollow" />
       <Chatbot
         chat={chat}
+        title="Conversation demo"
         fullHeight
         suggestions={suggestions}
         models={models}
@@ -174,7 +175,7 @@ export function ConversationPage() {
         onModelChange={setModel}
         footer={
           <span className="chatcn-text-13 text-chatcn-fg-subtle">
-            Local demo thread — replies are streamed echoes, no model is wired.
+            Local demo thread — replies are streamed echoes, no model is wired. The standalone Worker-backed chat is separate.
           </span>
         }
         headerActions={

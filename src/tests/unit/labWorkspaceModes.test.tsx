@@ -31,6 +31,36 @@ describe('LabWorkspace builder modes', () => {
     expect(onProjectChange).toHaveBeenCalledTimes(initialSaveCalls);
   });
 
+  it('uses roving keyboard tabs on narrow screens without removing editor or inspector actions', () => {
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: query === '(max-width: 900px)', media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false }));
+    try {
+      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+      const editor = screen.getByRole('tab', { name: 'Editor' });
+      const preview = screen.getByRole('tab', { name: 'Preview' });
+      const inspector = screen.getByRole('tab', { name: 'Inspector' });
+      expect(editor).toHaveAttribute('aria-selected', 'true');
+      expect(editor).toHaveAttribute('tabindex', '0');
+      expect(preview).toHaveAttribute('tabindex', '-1');
+      expect(screen.getByRole('tabpanel', { name: 'Editor' })).toHaveAttribute('id', 'lab-workspace-panel-editor');
+      expect(screen.queryByRole('tabpanel', { name: 'Preview' })).not.toBeInTheDocument();
+      editor.focus();
+      fireEvent.keyDown(editor, { key: 'ArrowRight' });
+      expect(preview).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Preview' })).toBeInTheDocument();
+      fireEvent.keyDown(preview, { key: 'End' });
+      expect(inspector).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Inspector' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Enable selection' }));
+      expect(preview).toHaveAttribute('aria-selected', 'true');
+      expect(preview).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.keyDown(preview, { key: 'Home' });
+      expect(editor).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Editor' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'styles.css' })).toBeInTheDocument();
+    } finally { matchMedia.mockRestore(); }
+  });
+
   it('flushes pending saves and restores with the latest autosave revision', async () => {
     const revision = { id: 'revision-1', projectId: project.id, revision: 1, name: project.name, files: project.files, source: 'manual', createdAt: '2026-12-17T00:00:00.000Z' };
     const restored = { ...project, revision: 4, name: 'Restored canvas', files: { '/App.js': 'restored', '/styles.css': 'body {}' } };
@@ -48,6 +78,24 @@ describe('LabWorkspace builder modes', () => {
     } finally {
       fetchMock.mockRestore();
     }
+  });
+
+  it('exposes history disclosure state and returns focus to its trigger', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ revisions: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    try {
+      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+      const trigger = screen.getByRole('button', { name: 'History' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveAttribute('aria-controls', 'lab-project-history');
+      fireEvent.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('heading', { name: 'Project history' })).toHaveFocus();
+      await screen.findByText('No saved checkpoints yet.');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveFocus();
+      expect(screen.queryByRole('region', { name: 'Project history' })).not.toBeInTheDocument();
+    } finally { fetchMock.mockRestore(); }
   });
 
   it('loads revision history from the owner-scoped project endpoint when opened', async () => {

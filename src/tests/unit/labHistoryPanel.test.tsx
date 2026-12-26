@@ -21,4 +21,14 @@ describe('LabHistoryPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /restore original canvas/i }));
     expect(onRestore).toHaveBeenCalledWith(revisions[0]);
   });
+
+  it('focuses the heading on open and supports keyboard close', () => {
+    const onClose = vi.fn();
+    render(<LabHistoryPanel {...props} onClose={onClose} onRestore={vi.fn()} />);
+    const heading = screen.getByRole('heading', { name: 'Project history' });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(heading).toHaveFocus();
+    fireEvent.keyDown(heading, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 });

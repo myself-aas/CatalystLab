@@ -5,7 +5,7 @@ import { ENTITY_NAME, LEGAL_MAILBOX, SUPPORT_MAILBOX } from '../config/site';
 
 const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
   <section className="mt-8">
-    <h2 className="h-3">{title}</h2>
+    <h2 className="type-heading-3">{title}</h2>
     <div className="mt-2 space-y-3 text-[0.92rem] leading-relaxed text-[var(--color-ink-soft)]">{children}</div>
   </section>
 );
@@ -14,7 +14,7 @@ export const PrivacyPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
     <SEOHead title="Privacy Policy" description="How CatalystLab Build Space handles account, project, preview and browser data, and its current advertising disclosure." canonicalPath="/privacy" />
     <p className="kicker kicker--amber">Build Space · Effective 2026-12-24</p>
-    <h1 className="h-1 mt-2">Privacy policy</h1>
+    <h1 className="type-heading-1 mt-2">Privacy policy</h1>
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
 
     <Section title="Account and project data">

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
 import { isFirebaseConfigured } from '../lib/firebaseConfig';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 import { labDestination } from './labNavigation';
+import { trapDialogFocus } from './dialogFocus';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string }) {
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/' }: { initialMode?: 'sign-in' | 'sign-up'; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string }) {
   const mode = initialMode;
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -13,6 +14,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const [brief, setBrief] = useState('');
   const [authOpen, setAuthOpen] = useState(openOnMount);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState('');
@@ -24,19 +26,18 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     if (openOnMount) setAuthOpen(true);
   }, [initialMode, openOnMount]);
 
+  const closeAuth = useCallback(() => {
+    setAuthOpen(false);
+    if (standalone) {
+      navigate(closeTo, { replace: true });
+      window.requestAnimationFrame(() => document.getElementById('main-content')?.focus());
+    }
+  }, [closeTo, navigate, standalone]);
+
   useEffect(() => {
-    if (!authOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButtonRef.current?.focus();
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAuthOpen(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      previousFocus?.focus();
-    };
-  }, [authOpen]);
+    if (!authOpen || !dialogRef.current) return;
+    return trapDialogFocus(dialogRef.current, closeButtonRef.current, closeAuth);
+  }, [authOpen, closeAuth]);
 
   function beginBuild(briefOverride = brief.trim(), templateId: LabStarterTemplateId = 'designer-portfolio') {
     const trimmedBrief = briefOverride.trim();
@@ -48,7 +49,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       // Authentication still works if browser storage is unavailable.
     }
     setError('');
-    navigate('/signup');
+    // An explicit brief/starter starts a new project; an empty CTA on a project deep link resumes it.
+    navigate('/signup', !trimmedBrief && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -112,10 +114,10 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   return (
     <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
-        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+        <Link className="lab-brand" to="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
-        </a>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
+        </Link>
         <nav className="lab-landing-nav" aria-label="Main navigation">
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
@@ -149,8 +151,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             <span><LabIcon name="code" /> React workspace</span>
             <button className="lab-brief-submit" type="submit">Start a project <LabIcon name="arrow_forward" /></button>
           </div>
+          <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
         </form>
-        <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
 
         <div className="lab-landing-preview" aria-label="Preview of the code and live preview workspace">
           <div className="lab-preview-topbar">
@@ -181,7 +183,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
       </section>
 
-      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title">
+      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title" tabIndex={-1}>
         <div className="lab-section-heading">
           <p className="lab-landing-eyebrow">A clear path from idea to interface</p>
           <h2 id="workflow-title">Keep the making part simple.</h2>
@@ -193,14 +195,14 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         </div>
       </section>
 
-      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title">
+      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title" tabIndex={-1}>
         <div className="lab-section-heading">
           <p className="lab-landing-eyebrow">A few places to begin</p>
           <h2 id="starting-title">Start with a direction.</h2>
         </div>
         <div className="lab-example-grid">
           {LAB_STARTER_TEMPLATES.map((template, index) => (
-            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)} aria-label={`Use ${template.title} starter`}>
+            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
               <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
                 <span className="starter-preview-window">
                   <span className="starter-preview-top"><i /><i /><i /><b>{template.id === 'designer-portfolio' ? 'FIELDNOTES.STUDIO' : template.id === 'team-dashboard' ? 'MONDAY / OVERVIEW' : 'COMMON GROUND'}</b></span>
@@ -209,7 +211,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                   {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
                 </span>
               </span>
-              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span><strong>{template.title}</strong><span className="lab-example-description">{template.description}</span><span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="lab-example-description">{template.description}</span>{' '}<span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
@@ -221,21 +223,21 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       </section>
 
       <footer className="lab-landing-footer">
-        <a className="lab-brand" href="/" aria-label="clab Build Space home">
+        <Link className="lab-brand" to="/">
           <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong><small>BUILD SPACE</small></span>
-        </a>
+          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
+        </Link>
         <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
         <div><Link to="/blog">Guides</Link><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
       </footer>
 
       {authOpen && (
-        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}>
-          <section className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading">
-            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label="Close sign in" onClick={() => setAuthOpen(false)}><LabIcon name="close" /></button>
+        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>
+          <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
+            <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
             <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
             <p className="kicker kicker--amber">clab / Workspace</p>
-            <h2 id="lab-auth-heading" className="h-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
+            <h2 id="lab-auth-heading" className="type-heading-2">{mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
             <p className="lab-auth-copy">{mode === 'sign-in' ? 'Sign in to pick up where you left off.' : 'Create an account to open your private React workspace.'}</p>
 
             <form className="lab-auth-form" onSubmit={submit}>

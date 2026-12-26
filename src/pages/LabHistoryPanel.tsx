@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { LabFiles } from './labTemplates';
 import { compareRevisionFiles, type LabProjectRevision } from './labHistory';
 import './lab-history.css';
@@ -12,10 +13,16 @@ interface LabHistoryPanelProps {
 }
 
 export function LabHistoryPanel({ revisions, currentFiles, onRestore, open, error, onClose }: LabHistoryPanelProps) {
-  if (!open) return null;
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!open || !headingRef.current) return;
+    headingRef.current.focus({ preventScroll: true });
+    headingRef.current.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }, [open]);
+
   return (
-    <section className="lab-history-panel" aria-label="Project history">
-      <header><div><h2>Project history</h2><p>Compare code checkpoints and restore one as a new revision.</p></div><span>Code history only</span><button type="button" onClick={onClose}>Close</button></header>
+    <section id="lab-project-history" className="lab-history-panel" aria-label="Project history" hidden={!open} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
+      <header><div><h2 id="lab-project-history-title" ref={headingRef} tabIndex={-1}>Project history</h2><p>Compare code checkpoints and restore one as a new revision.</p></div><span>Code history only</span><button type="button" onClick={onClose}>Close</button></header>
       {error && <p role="alert">{error}</p>}
       {revisions.length === 0 && !error ? <p>No saved checkpoints yet.</p> : null}
       <div className="lab-history-list">
@@ -44,7 +51,7 @@ export function LabHistoryPanel({ revisions, currentFiles, onRestore, open, erro
           );
         })}
       </div>
-      <p className="lab-history-disclaimer">Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
+      <p className="lab-history-disclaimer"><strong>Note:</strong> Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
     </section>
   );
 }

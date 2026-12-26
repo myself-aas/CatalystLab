@@ -68,7 +68,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           <button type="button" className="btn btn--amber btn--sm" onClick={this.reset}>
             <RotateCcw size={14} aria-hidden="true" /> Try again
           </button>
-          <Link to="/" className="btn btn--ghost btn--sm">
+          <Link to="/" className="btn btn--ghost btn--sm" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) this.reset(); }}>
             <Home size={14} aria-hidden="true" /> Back to Build Space
           </Link>
         </div>

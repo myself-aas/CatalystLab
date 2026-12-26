@@ -1,9 +1,11 @@
-import React, { Suspense, useEffect } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import React, { Suspense } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MaterialWebLoader } from './components/MaterialWebLoader';
 import { BrandSplashMark } from './components/BrandSplashMark';
 import { PublicFooter, PublicHeader } from './components/PublicChrome';
+import { RouteNavigation } from './components/RouteNavigation';
+import { canonicalRoutePath, isWorkspaceRoute } from './config/site';
 import { LabPage } from './pages/LabPage';
 import { AuthPage } from './pages/AuthPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -25,51 +27,41 @@ const PageFallback: React.FC = () => (
   </div>
 );
 
-const ScrollToTop: React.FC = () => {
-  const { pathname } = useLocation();
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [pathname]);
-  return null;
-};
-
 export const App: React.FC = () => {
   const location = useLocation();
-  const isWorkspace =
-    location.pathname === '/' ||
-    location.pathname === '/lab' ||
-    location.pathname.startsWith('/lab/') ||
-    location.pathname === '/chat' ||
-    location.pathname === '/login' ||
-    location.pathname === '/signup';
+  const canonical = canonicalRoutePath(location.pathname);
+  const redirect = canonical && canonical !== location.pathname;
+  const isWorkspace = isWorkspaceRoute(canonical ?? location.pathname);
 
   return (
     <div className={`app-shell flex min-h-screen flex-col ${isWorkspace ? 'lab-app-shell' : 'bg-[var(--color-paper)]'}`}>
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:m-2 focus:rounded-lg focus:bg-[var(--color-ink)] focus:px-4 focus:py-3 focus:text-white">
         Skip to main content
       </a>
-      <ScrollToTop />
+      <RouteNavigation />
       <MaterialWebLoader />
       {!isWorkspace && <PublicHeader />}
 
-      <main id="main-content" className={`flex-1 w-full ${isWorkspace ? 'lab-route-main' : ''}`}>
-        <ErrorBoundary variant="route">
+      <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${isWorkspace ? 'lab-route-main' : ''}`}>
+        <ErrorBoundary key={location.pathname} variant="route">
           <Suspense fallback={<PageFallback />}>
-            <Routes location={location} key={location.pathname}>
-              <Route path="/" element={<LabPage />} />
-              <Route path="/lab" element={<LabPage />} />
-              <Route path="/lab/:projectId" element={<LabPage />} />
-              <Route path="/login" element={<AuthPage />} />
-              <Route path="/signup" element={<AuthPage />} />
-              <Route path="/chat" element={<ConversationPage />} />
-              <Route path="/blog" element={<BlogPage />} />
-              <Route path="/blog/:slug" element={<BlogArticlePage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/contact" element={<ContactPage />} />
-              <Route path="/privacy" element={<PrivacyPage />} />
-              <Route path="/terms" element={<TermsPage />} />
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+            {redirect ? <Navigate to={{ pathname: canonical, search: location.search, hash: location.hash }} replace state={location.state} /> : (
+              <Routes location={location} key={location.pathname}>
+                <Route path="/" element={<LabPage />} />
+                <Route path="/lab" element={<LabPage />} />
+                <Route path="/lab/:projectId" element={<LabPage />} />
+                <Route path="/login" element={<AuthPage />} />
+                <Route path="/signup" element={<AuthPage />} />
+                <Route path="/chat" element={<ConversationPage />} />
+                <Route path="/blog" element={<BlogPage />} />
+                <Route path="/blog/:slug" element={<BlogArticlePage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/contact" element={<ContactPage />} />
+                <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/terms" element={<TermsPage />} />
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            )}
           </Suspense>
         </ErrorBoundary>
       </main>

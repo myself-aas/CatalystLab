@@ -22,6 +22,8 @@ describe('chatcn chatbot page', () => {
     ).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Ask anything/)).toBeInTheDocument();
     expect(screen.getByText('Demo Echo')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Conversation demo' })).toBeInTheDocument();
+    expect(screen.getByText(/standalone Worker-backed chat is separate/i)).toBeInTheDocument();
   });
 
   it('streams an echo reply for a sent message', async () => {

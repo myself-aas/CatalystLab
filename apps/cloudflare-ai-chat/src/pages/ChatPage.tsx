@@ -19,7 +19,7 @@ export function ChatPage() {
   const endOfMessages = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    endOfMessages.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    endOfMessages.current?.scrollIntoView({ behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'end' });
   }, [messages]);
 
   async function sendMessage(event?: FormEvent) {
@@ -93,7 +93,7 @@ export function ChatPage() {
   return (
     <main className="app-shell">
       <aside className="sidebar">
-        <Link className="brand" to="/" aria-label="CatalystLab AI Chat home">
+        <Link className="brand" to="/">
           <span className="brand-mark" aria-hidden="true">C</span>
           <span>Catalyst<span className="brand-light">Lab</span></span>
         </Link>
