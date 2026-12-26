@@ -551,7 +551,7 @@
 .lab-brief-submit:hover { transform: translateY(-1px); background: #3b453b; }
 .lab-brief-submit:focus-visible, .lab-landing-signin:focus-visible, .lab-example-card:focus-visible, .lab-auth-close:focus-visible { outline: 3px solid rgba(199,123,55,.65); outline-offset: 3px; }
 .lab-brief-submit svg { font-size: 1.1rem; }
-.lab-brief-disclosure { max-width: 47rem; margin: 0.65rem auto 0; color: var(--landing-muted); text-align: center; font-size: 0.75rem; line-height: 1.5; }
+.lab-brief-disclosure { max-width: 47rem; margin: 0.65rem 0.25rem 0; color: var(--landing-muted); text-align: left; font-size: 0.75rem; line-height: 1.5; }
 .lab-landing-preview {
   max-width: 57rem;
   margin: 3.2rem auto 0;

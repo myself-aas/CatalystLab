@@ -150,8 +150,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             <span><LabIcon name="code" /> React workspace</span>
             <button className="lab-brief-submit" type="submit">Start a project <LabIcon name="arrow_forward" /></button>
           </div>
+          <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
         </form>
-        <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
 
         <div className="lab-landing-preview" aria-label="Preview of the code and live preview workspace">
           <div className="lab-preview-topbar">

@@ -360,7 +360,7 @@ export function LabPage() {
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
         <p className="lab-home-note">
-          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation view</Link>
+          Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation demo</Link>
         </p>
         <p className="lab-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>

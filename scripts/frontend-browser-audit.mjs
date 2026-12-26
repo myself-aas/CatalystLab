@@ -150,6 +150,8 @@ async function collect(page, state) {
     const landingReadability = document.querySelector('.lab-landing') && !document.querySelector('.lab-auth-dialog') ? {
       text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.lab-landing-footer p', footerLink: '.lab-landing-footer > div a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
       controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .lab-brief-submit, .lab-landing-footer > div a')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
+      briefInForm: Boolean(document.querySelector('.lab-brief-composer .lab-brief-disclosure')),
+      briefGap: document.querySelector('.lab-brief-disclosure') && document.querySelector('.lab-brief-submit') ? round(document.querySelector('.lab-brief-disclosure').getBoundingClientRect().top - document.querySelector('.lab-brief-submit').getBoundingClientRect().bottom) : null,
     } : undefined;
     const surfaceReadability = {
       text: Object.fromEntries(Object.entries({ authCopy: '.lab-auth-copy', authPrivacy: '.lab-auth-privacy', authProvider: '.lab-auth-provider-note', authLegal: '.lab-auth-legal', save: '.lab-save-indicator', file: '.lab-file-rail li button', inspector: '.lab-inspector-empty p', prompt: '.lab-prompt-composer textarea', promptLabel: '.lab-prompt-label' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
@@ -167,7 +169,7 @@ async function collect(page, state) {
     const tablist = document.querySelector('.lab-workspace-tabs');
     const fileList = document.querySelector('.lab-file-rail ul');
     const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
-    const standalone = document.querySelector('.app-shell');
+    const standalone = document.querySelector('.chat-panel');
     const standaloneReadability = standalone ? {
       hint: css(document.querySelector('.composer-hint')),
       composerBackground: getComputedStyle(document.querySelector('.composer')).backgroundColor,
@@ -217,8 +219,9 @@ async function collect(page, state) {
     await page.keyboard.press('Enter');
     skipLink = await page.evaluate(() => ({ target: document.activeElement?.id, hash: location.hash }));
   }
-  const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation view' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
+  const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation demo' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
   const standaloneBrand = state.name === 'standalone-chat' ? await page.getByRole('link', { name: 'CatalystLab' }).count() : undefined;
+  const chatBoundary = state.name === 'chat' ? { title: await page.getByRole('heading', { name: 'Conversation demo' }).count(), standalone: await page.getByText(/standalone Worker-backed chat is separate/i).count() } : undefined;
   let promptError;
   let previewFits;
   let panelNavigation;
@@ -259,7 +262,7 @@ async function collect(page, state) {
       previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight), frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, errors };
 }
 
 async function run(state) {
@@ -308,8 +311,10 @@ if (gate) {
       const readability = result.landingReadability;
       if (!readability || Object.entries({ nav: 14, workflow: 14, starter: 14, starterMeta: 12, brief: 12, footer: 12, footerLink: 14, input: 16 }).some(([name, minimum]) => (readability.text[name] ?? 0) < minimum)) failures.push(`${result.name} ${result.width}: landing text below readable floors`);
       if (readability?.controls.some((control) => control.width < 44 || control.height < 44)) failures.push(`${result.name} ${result.width}: landing control below 44px`);
+      if (!readability?.briefInForm || readability.briefGap > 24) failures.push(`${result.name} ${result.width}: brief limitation is not next to the CTA`);
       if (result.accessibility?.violations.some((violation) => violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: landing target size violation`);
     }
+    if (result.name === 'chat' && (result.chatBoundary?.title !== 1 || result.chatBoundary?.standalone !== 1)) failures.push(`${result.name} ${result.width}: root chat does not identify the demo boundary`);
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
     if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
     if (result.name === 'login' || result.name === 'signup') {

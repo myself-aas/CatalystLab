@@ -36,6 +36,7 @@ describe('account-scoped project list', () => {
   it('uses distinct SWR keys when the authenticated account changes', async () => {
     render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
+    expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-a'], expect.any(Function));
     act(() => listener?.({ uid: 'owner-b' } as User));
     expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-b'], expect.any(Function));

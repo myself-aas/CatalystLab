@@ -17,7 +17,10 @@ describe('public workspace landing', () => {
     renderLanding();
     expect(screen.getByRole('heading', { name: /make the first version/i })).toBeInTheDocument();
     expect(screen.getByText('feel like yours.')).toBeInTheDocument();
-    expect(screen.getByText(/not automatically generated into code/i)).toBeInTheDocument();
+    const disclosure = screen.getByText(/not automatically generated into code/i);
+    expect(disclosure.closest('form')).toBe(screen.getByRole('button', { name: /start a project/i }).closest('form'));
+    expect(screen.getByLabelText(/what are you building/i)).toHaveAttribute('aria-describedby', disclosure.id);
+    expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /clab build space/i })).toHaveLength(2);
   });
