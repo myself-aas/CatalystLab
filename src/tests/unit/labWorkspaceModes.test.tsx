@@ -50,6 +50,24 @@ describe('LabWorkspace builder modes', () => {
     }
   });
 
+  it('exposes history disclosure state and returns focus to its trigger', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ revisions: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    try {
+      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+      const trigger = screen.getByRole('button', { name: 'History' });
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveAttribute('aria-controls', 'lab-project-history');
+      fireEvent.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('heading', { name: 'Project history' })).toHaveFocus();
+      await screen.findByText('No saved checkpoints yet.');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger).toHaveFocus();
+      expect(screen.queryByRole('region', { name: 'Project history' })).not.toBeInTheDocument();
+    } finally { fetchMock.mockRestore(); }
+  });
+
   it('loads revision history from the owner-scoped project endpoint when opened', async () => {
     const response = new Response(JSON.stringify({ revisions: [{
       id: 'revision-1', projectId: project.id, revision: 1, name: project.name,

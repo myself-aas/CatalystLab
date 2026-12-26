@@ -90,9 +90,22 @@ async function collect(page, state) {
   else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
   if (state.name === 'workspace' || state.name === 'history') await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
+  let historyFocus;
   if (state.name === 'history') {
     await page.getByRole('button', { name: 'History' }).click();
     await page.getByRole('region', { name: 'Project history' }).waitFor();
+    const history = page.getByRole('region', { name: 'Project history' });
+    const heading = history.getByRole('heading', { name: 'Project history' });
+    const headingFocused = await heading.evaluate((element) => element === document.activeElement);
+    const expanded = await page.getByRole('button', { name: 'History' }).getAttribute('aria-expanded');
+    const controls = await page.getByRole('button', { name: 'History' }).getAttribute('aria-controls');
+    await page.keyboard.press('Escape');
+    const triggerFocused = await page.getByRole('button', { name: 'History' }).evaluate((element) => element === document.activeElement);
+    const collapsed = await page.getByRole('button', { name: 'History' }).getAttribute('aria-expanded');
+    const hidden = !(await history.isVisible());
+    await page.getByRole('button', { name: 'History' }).click();
+    await history.waitFor();
+    historyFocus = { headingFocused, expanded, controls, triggerFocused, collapsed, hidden };
   }
   await page.waitForTimeout(300);
   if (screenshots && (state.width === 1440 || state.width === 390 || state.name === 'standalone-chat')) {
@@ -177,7 +190,7 @@ async function collect(page, state) {
     await page.locator('.lab-prompt-error').waitFor();
     promptError = await page.locator('.lab-prompt-error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
   }
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, promptError, errors };
+  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, dashboardLink, skipLink, authFocus, historyFocus, promptError, errors };
 }
 
 async function run(state) {
@@ -216,6 +229,7 @@ if (gate) {
   for (const result of results) {
     if (result.name !== 'standalone-chat' && (result.mainCount !== 1 || !result.mainTopLevel)) failures.push(`${result.name} ${result.width}: expected one top-level main`);
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
+    if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
     if (result.name === 'login' || result.name === 'signup') {
       const focus = result.authFocus;
       if (!focus?.initial?.close || focus.backward?.href !== '/terms' || !focus.forward?.close || focus.cycle?.some((item) => !item.inside)) failures.push(`${result.name} ${result.width}: auth focus escaped or did not wrap`);

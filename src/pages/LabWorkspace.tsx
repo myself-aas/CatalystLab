@@ -136,6 +136,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   const [revisions, setRevisions] = useState<LabProjectRevision[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyError, setHistoryError] = useState('');
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const previewRef = useRef<ComponentRef<typeof SandpackPreview> | null>(null);
   const lastFiles = useRef(JSON.stringify(sourceFiles(sandpack.files, paths)));
 
@@ -236,6 +237,11 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
     }
   }
 
+  function closeHistory() {
+    setHistoryOpen(false);
+    historyTriggerRef.current?.focus({ preventScroll: true });
+  }
+
   async function restoreRevision(revision: LabProjectRevision) {
     try {
       if (beforeRestore && !await beforeRestore()) {
@@ -313,7 +319,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           <span className={`lab-save-indicator lab-save-indicator--${saveStatus}`} role="status">
             <span className="lab-save-dot" />{visibleStatus}
           </span>
-          <button className="lab-tool-button" type="button" onClick={() => void openHistory()}><LabIcon name="history" /><span>History</span></button>
+          <button ref={historyTriggerRef} className="lab-tool-button" type="button" aria-expanded={historyOpen} aria-controls="lab-project-history" onClick={() => historyOpen ? closeHistory() : void openHistory()}><LabIcon name="history" /><span>History</span></button>
           <md-outlined-button onclick={onClose}>
             <LabIcon name="folder_open" slot="icon" /> Projects
           </md-outlined-button>
@@ -418,7 +424,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           </div>
         </div>
       )}
-      <LabHistoryPanel revisions={revisions} currentFiles={currentFiles} open={historyOpen} error={historyError} onClose={() => setHistoryOpen(false)} onRestore={(revision) => void restoreRevision(revision)} />
+      <LabHistoryPanel revisions={revisions} currentFiles={currentFiles} open={historyOpen} error={historyError} onClose={closeHistory} onRestore={(revision) => void restoreRevision(revision)} />
     </div>
   );
 }
