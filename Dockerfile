@@ -46,7 +46,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/scripts ./scripts
-COPY --from=build --chown=node:node /app/server/db/001_lab_platform.sql ./server/db/001_lab_platform.sql
+COPY --from=build --chown=node:node /app/server/db/*.sql ./server/db/
 
 USER node
 EXPOSE 3000

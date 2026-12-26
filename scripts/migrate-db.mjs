@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import pg from 'pg';
@@ -15,11 +15,14 @@ if (!connectionString) {
 
 const client = new pg.Client({ connectionString });
 try {
-  const migration = await readFile(path.resolve(process.cwd(), 'server/db/001_lab_platform.sql'), 'utf8');
+  const directory = path.resolve(process.cwd(), 'server/db');
+  const files = (await readdir(directory)).filter((name) => /^\d+.*\.sql$/.test(name)).sort();
+  if (!files.length) throw new Error('No workspace migrations were found.');
+  const migrations = await Promise.all(files.map((name) => readFile(path.join(directory, name), 'utf8')));
   await client.connect();
   await client.query('BEGIN');
   try {
-    await client.query(migration);
+    for (const migration of migrations) await client.query(migration);
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');

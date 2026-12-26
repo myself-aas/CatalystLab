@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { LabWorkspace } from '../../pages/LabWorkspace';
@@ -48,8 +48,9 @@ describe('workspace editor snapshots', () => {
     const initial = project();
     initial.files = { ...initial.files, '/package.json': SANDBOX_TEMPLATES.react.files['/package.json'].code, '/public/index.html': 'custom html' };
     render(<LabWorkspace {...baseProps} project={initial} onProjectChange={onProjectChange} />);
-    expect(screen.queryByText('package.json')).not.toBeInTheDocument();
-    expect(screen.getByText('public/index.html')).toBeInTheDocument();
+    const fileRail = within(screen.getByRole('complementary', { name: 'Project files' }));
+    expect(fileRail.queryByText('package.json')).not.toBeInTheDocument();
+    expect(fileRail.getByText('public/index.html')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit source' }));
     await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith({ '/App.js': 'EDITED', '/styles.css': 'body {}', '/public/index.html': 'custom html' }, 'Project'));
   });
