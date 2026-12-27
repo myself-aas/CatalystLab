@@ -16,6 +16,20 @@ export interface CredentialPermission { id: string; name?: string; scope?: strin
 export interface CredentialPolicy { effect?: string; permissionGroups: CredentialPermission[]; resources?: unknown }
 export interface CredentialToken { id: string; name?: string; status?: string; issuedOn?: string; lastUsedOn?: string; expiryState: 'none' | 'explicit'; expiryField: 'absent' | 'null' | 'present'; expiresOn?: string; policies?: CredentialPolicy[] }
 export interface RotationProof { run: unknown; credential: unknown; acceptance: unknown }
+export interface TokenDetailInspection {
+  status: 'passed' | 'blocked';
+  tokenId?: string;
+  endpoint?: string;
+  credential?: 'separate-read' | 'ci-self';
+  attempts: Array<{ credential: 'separate-read' | 'ci-self'; status: 'passed' | 'blocked'; issue?: string }>;
+  token?: {
+    id: string; name?: string; status?: string; issuedOn?: string; expiryField: 'absent' | 'null' | 'present' | 'invalid'; expiresOn?: string;
+    policyCount: number; groupCount: number;
+    policies: Array<{ effect?: string; groupCount: number; groups: Array<{ id?: string; name?: string; scopes?: string[] }>; resources?: Record<string, string> }>;
+  };
+  catalog?: { endpoint: string; status: 'passed' | 'blocked'; groupCount?: number; issue?: string };
+  issues: string[];
+}
 export interface CredentialAudit {
   status: 'passed' | 'open' | 'blocked';
   accountId: string;
@@ -30,6 +44,7 @@ export interface CredentialAudit {
   identity: { method?: 'verify' | 'last-used'; id?: string; name?: string; possibleUserApiKey: boolean; conflict?: string };
   ci?: CredentialToken;
   legacy?: CredentialToken;
+  detail?: { endpoint: string; credential: 'separate-read' | 'ci-self'; policyCount?: number; groupCount?: number; catalogUsed: boolean };
   scopeComparison?: { intended: readonly string[]; actual: string[]; missing: string[]; extra: string[] };
   replacement?: { name: boolean; scopes: boolean; resources: boolean; expiry: boolean; ready: boolean };
   mutation: { requested: boolean; writeTokenAvailable: boolean; selfWriteAvailable: boolean; routingRunId?: string; revocationVerified: boolean; actions: string[]; errors: string[] };
@@ -234,13 +249,13 @@ async function verify(token: string, fetchImpl: typeof fetch): Promise<Credentia
   return { errors };
 }
 
-async function selfDetail(id: string, token: string, fetchImpl: typeof fetch): Promise<Record<string, unknown>> {
+async function selfDetail(id: string, token: string, fetchImpl: typeof fetch): Promise<{ endpoint: string; raw: Record<string, unknown> }> {
   const errors: string[] = [];
   for (const endpoint of [`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${id}`, `/user/tokens/${id}`]) {
     try {
       const result = record((await cloudflare(endpoint, token, fetchImpl)).result);
       if (text(result.id) !== id) throw new Error(`${endpoint} returned a different or missing token ID.`);
-      return result;
+      return { endpoint, raw: result };
     } catch (error) { errors.push(message(error)); }
   }
   throw new Error(errors.join('; '));
@@ -255,6 +270,69 @@ async function permissionNames(readToken: string, fetchImpl: typeof fetch): Prom
     const name = text(item.name);
     return id && name ? [[id, name] as const] : [];
   }));
+}
+
+function detailResources(value: unknown): Record<string, string> | undefined {
+  const resources = resourceObject(value);
+  if (!resources) return undefined;
+  return Object.fromEntries(Object.entries(resources).filter(([key, selector]) => key.length <= 200 && typeof selector === 'string' && selector.length <= 200) as Array<[string, string]>);
+}
+
+export async function inspectTokenDetail(options: { token: string; readToken?: string; tokenId?: string; includeCatalog?: boolean; fetchImpl?: typeof fetch }): Promise<TokenDetailInspection> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const ciToken = options.token.trim();
+  const reader = options.readToken?.trim();
+  const separate = reader && reader !== ciToken ? reader : undefined;
+  const safeMessage = (error: unknown) => [ciToken, separate].filter((value): value is string => Boolean(value)).reduce((value, secret) => value.replaceAll(secret, '[REDACTED]'), message(error));
+  const result: TokenDetailInspection = { status: 'blocked', attempts: [], issues: [] };
+  const requested = options.tokenId?.trim();
+  if (requested && !/^[A-Za-z0-9_-]{1,128}$/.test(requested)) { result.issues.push('The requested Cloudflare token ID contains invalid characters.'); return result; }
+  const tokenId = requested || (ciToken ? (await verify(ciToken, fetchImpl)).id : undefined);
+  if (!tokenId) { result.issues.push('The CI credential could not be verified and no explicit token ID was supplied.'); return result; }
+  const endpoint = `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${tokenId}`;
+  result.tokenId = tokenId;
+  result.endpoint = endpoint;
+  let raw: Record<string, unknown> | undefined;
+  let bearer: string | undefined;
+  for (const [credential, value] of (separate ? [['separate-read', separate], ...(ciToken ? [['ci-self', ciToken]] : [])] : ciToken ? [['ci-self', ciToken]] : []) as Array<['separate-read' | 'ci-self', string]>) {
+    try {
+      const response = record((await cloudflare(endpoint, value, fetchImpl)).result);
+      if (text(response.id) !== tokenId) throw new Error(`Cloudflare token detail returned a different or missing ID for ${tokenId}.`);
+      raw = response;
+      bearer = value;
+      result.credential = credential;
+      result.attempts.push({ credential, status: 'passed' });
+      break;
+    } catch (error) { result.attempts.push({ credential, status: 'blocked', issue: safeMessage(error) }); }
+  }
+  if (!raw || !bearer) { result.issues.push('Exact account token detail could not be read; grant counts and expiry are unverified.'); return result; }
+  const rawPolicies = Array.isArray(raw.policies) ? raw.policies : undefined;
+  const policies = (rawPolicies ?? []).map((value) => {
+    const policy = record(value);
+    const rawGroups = Array.isArray(policy.permission_groups) ? policy.permission_groups : [];
+    const groups = rawGroups.map((value) => {
+      const group = record(value);
+      const scopes = group.scopes ?? record(group.meta).scopes;
+      return { ...(text(group.id) ? { id: text(group.id) } : {}), ...(text(group.name) ? { name: text(group.name) } : {}), ...(typeof scopes === 'string' && text(scopes) ? { scopes: [text(scopes)!] } : Array.isArray(scopes) && scopes.some((scope) => typeof scope === 'string' && scope.trim()) ? { scopes: scopes.filter((scope): scope is string => typeof scope === 'string' && Boolean(scope.trim())) } : {}) };
+    });
+    const resources = detailResources(policy.resources);
+    return { ...(text(policy.effect) ? { effect: text(policy.effect) } : {}), groupCount: rawGroups.length, groups, ...(resources ? { resources } : {}) };
+  });
+  const expiry = raw.expires_on;
+  const expiryField = expiry === undefined ? 'absent' : expiry === null ? 'null' : iso(expiry) ? 'present' : 'invalid';
+  result.token = { id: tokenId, ...(text(raw.name) ? { name: text(raw.name) } : {}), ...(text(raw.status) ? { status: text(raw.status) } : {}), ...(iso(raw.issued_on) ? { issuedOn: iso(raw.issued_on) } : {}), expiryField, ...(iso(expiry) ? { expiresOn: iso(expiry) } : {}), policyCount: rawPolicies?.length ?? 0, groupCount: policies.reduce((total, policy) => total + policy.groupCount, 0), policies };
+  if (!rawPolicies) result.issues.push('Cloudflare token detail did not include a policies array; grants cannot be assessed.');
+  if (expiryField === 'invalid') result.issues.push('Cloudflare token detail returned an invalid expires_on value.');
+  if (options.includeCatalog) {
+    const catalogEndpoint = `/accounts/${PHASE1_ACCOUNT_ID}/tokens/permission_groups`;
+    try {
+      const response = await cloudflare(catalogEndpoint, bearer, fetchImpl);
+      if (!Array.isArray(response.result)) throw new Error('Cloudflare permission catalog did not return an array.');
+      result.catalog = { endpoint: catalogEndpoint, status: 'passed', groupCount: response.result.length };
+    } catch (error) { result.catalog = { endpoint: catalogEndpoint, status: 'blocked', issue: safeMessage(error) }; }
+  }
+  result.status = result.issues.length ? 'blocked' : 'passed';
+  return result;
 }
 
 export function routingProofIssues(proof: RotationProof | undefined, ciId: string, runId: string, now = new Date()): string[] {
@@ -302,8 +380,9 @@ export async function auditCredential(options: { token: string; readToken?: stri
   if (audit.verification.id && (audit.listing.status !== 'passed' || !audit.tokens.some((item) => item.id === audit.verification.id))) {
     try {
       const detail = await selfDetail(audit.verification.id, options.token, fetchImpl);
-      raw.set(audit.verification.id, detail);
-      const own = token(detail);
+      raw.set(audit.verification.id, detail.raw);
+      const own = token(detail.raw);
+      audit.detail = { endpoint: detail.endpoint, credential: 'ci-self', catalogUsed: false };
       audit.ci = own;
       audit.identity.name = own.name;
       if (own.id === LEGACY_TOKEN_ID) audit.legacy = own;
@@ -341,9 +420,11 @@ export async function auditCredential(options: { token: string; readToken?: stri
     const listed = audit.tokens.find((item) => item.id === audit.identity.id);
     if (listed) {
       try {
-        const detail = record((await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${listed.id}`, detailToken, fetchImpl)).result);
+        const endpoint = `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${listed.id}`;
+        const detail = record((await cloudflare(endpoint, detailToken, fetchImpl)).result);
         raw.set(listed.id, detail);
         audit.ci = mergeToken(listed, token(detail));
+        audit.detail = { endpoint, credential: readToken && readToken !== options.token ? 'separate-read' : 'ci-self', catalogUsed: false };
       } catch (error) { audit.ci = listed; audit.issues.push(`CI token detail failed: ${message(error)}`); }
     }
   }
@@ -357,10 +438,12 @@ export async function auditCredential(options: { token: string; readToken?: stri
   if (audit.ci?.policies?.some((policy) => policy.permissionGroups.some((group) => !group.name))) {
     try {
       const names = await permissionNames(detailToken, fetchImpl);
+      if (audit.detail) audit.detail.catalogUsed = true;
       audit.ci.policies = audit.ci.policies.map((policy) => ({ ...policy, permissionGroups: policy.permissionGroups.map((group) => ({ ...group, ...(names.has(group.id) ? { name: names.get(group.id) } : {}) })) }));
     } catch (error) { audit.issues.push(`Permission-group names could not be resolved: ${message(error)}`); }
   }
   if (audit.ci) {
+    if (audit.detail) { audit.detail.policyCount = audit.ci.policies?.length ?? 0; audit.detail.groupCount = audit.ci.policies?.reduce((total, policy) => total + policy.permissionGroups.length, 0) ?? 0; }
     if (audit.ci.policies?.some((policy) => policy.permissionGroups.length)) {
       const comparison = scopeComparison(audit.ci);
       audit.scopeComparison = comparison;

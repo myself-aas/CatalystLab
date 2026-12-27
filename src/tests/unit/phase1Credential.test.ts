@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, INTENDED_PERMISSIONS, LEGACY_TOKEN_ID, PHASE1_ACCOUNT_ID, PHASE1_REFERENCE_RUN, PHASE1_ZONE_ID, routingProofIssues, type RotationProof } from '../../../scripts/phase1-credential';
+import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, inspectTokenDetail, INTENDED_PERMISSIONS, LEGACY_TOKEN_ID, PHASE1_ACCOUNT_ID, PHASE1_REFERENCE_RUN, PHASE1_ZONE_ID, routingProofIssues, type RotationProof } from '../../../scripts/phase1-credential';
 
 const CI = 'ci-token-fixture';
 const NOW = new Date('2030-01-01T12:00:00Z');
@@ -57,6 +57,38 @@ const routingRun = '123456';
 const proof = (credential: unknown): RotationProof => ({ run: { id: Number(routingRun), status: 'completed', conclusion: 'success', event: 'workflow_dispatch', path: '.github/workflows/phase1-live.yml' }, credential, acceptance: { status: 'passed', accountId: PHASE1_ACCOUNT_ID, zoneId: PHASE1_ZONE_ID, dnsRecords: 12, workerRoutes: 4, health: ['deploy-api', 'webhook-in', 'oauth-callback', 'tenant-router'].map((worker) => ({ worker, status: 200 })), certificates: Object.fromEntries(['anything', 'api', 'hooks', 'auth'].map((host) => [host, { authorized: true, subjectAltName: 'DNS:catalystlab.tech, DNS:*.catalystlab.tech' }])), marketing: { 'catalystlab.tech': { status: 200 }, 'www.catalystlab.tech': { status: 200 } }, deeper: { http: '000' } } });
 
 describe('Phase 1 CI credential hygiene', () => {
+  it('inspects exact token detail without counting the global permission catalog as grants', async () => {
+    const target = 'candidate-fixture';
+    const groups = scopes.map((name, index) => ({ id: `permission-${index}`, name }));
+    const detail = { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', issued_on: NOW.toISOString(), expires_on: null, policies: [
+      { effect: 'allow', permission_groups: [groups[2]], resources: { [accountResource]: '*' } },
+      { effect: 'allow', permission_groups: [groups[0], groups[1], groups[3], groups[4]], resources: { [zoneResource]: '*' } },
+    ] };
+    const catalog = [...groups, ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog only ${index}` }))];
+    const fixture = fake({ detail: { [target]: detail }, permissionNames: catalog });
+    const result = await inspectTokenDetail({ token: 'fixture-routing', readToken: 'fixture-read', tokenId: target, includeCatalog: true, fetchImpl: fixture.fetcher });
+    expect(result).toMatchObject({ status: 'passed', endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${target}`, credential: 'separate-read', token: { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', expiryField: 'null', policyCount: 2, groupCount: 5 }, catalog: { endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/permission_groups`, status: 'passed', groupCount: 397 } });
+    expect(result.token?.policies).toEqual([
+      { effect: 'allow', groupCount: 1, groups: [groups[2]], resources: { [accountResource]: '*' } },
+      { effect: 'allow', groupCount: 4, groups: [groups[0], groups[1], groups[3], groups[4]], resources: { [zoneResource]: '*' } },
+    ]);
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+    expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${target}`))).toMatchObject({ authorization: 'Bearer fixture-read' });
+    expect(fixture.calls.find((call) => call.url.endsWith('/permission_groups'))).toMatchObject({ authorization: 'Bearer fixture-read' });
+    expect(JSON.stringify(result)).not.toMatch(/fixture-routing|fixture-read|Catalog only/);
+  });
+
+  it('reports 397 grants when the exact token detail itself contains 397, independently of catalog size', async () => {
+    const target = 'broad-fixture';
+    const groups = Array.from({ length: 397 }, (_value, index) => ({ id: `grant-${index}`, name: `Grant ${index}` }));
+    const fixture = fake({ detail: { [target]: { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', policies: [{ effect: 'allow', permission_groups: groups, resources: { 'com.cloudflare.api.account.*': '*' } }] } }, permissionNames: [{ id: 'catalog-only', name: 'Catalog only' }] });
+    const result = await inspectTokenDetail({ token: 'fixture-routing', tokenId: target, includeCatalog: true, fetchImpl: fixture.fetcher });
+    expect(result).toMatchObject({ status: 'passed', credential: 'ci-self', token: { policyCount: 1, groupCount: 397, expiryField: 'absent' }, catalog: { status: 'passed', groupCount: 1 } });
+    expect(result.token?.policies[0].groups).toHaveLength(397);
+    expect(result.token?.policies[0].resources).toEqual({ 'com.cloudflare.api.account.*': '*' });
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
   it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
     const fixture = fake();
     const result = await audit(fixture);
@@ -135,6 +167,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.listing).toMatchObject({ attempted: false, status: 'not-attempted', reason: expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN') });
     expect(result.verification.id).toBe(CI);
     expect(result.ci?.name).toBe(EXPECTED_CI_TOKEN_NAME);
+    expect(result.detail).toEqual({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'ci-self', policyCount: 1, groupCount: 5, catalogUsed: false });
     expect(result.status).toBe('passed');
     expect(fixture.calls.some((call) => call.url.includes('/tokens?'))).toBe(false);
     expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${CI}`))).toMatchObject({ authorization: 'Bearer fixture-routing' });
@@ -232,12 +265,14 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(true);
   });
 
-  it('resolves permission IDs from the catalog when names are omitted', async () => {
+  it('resolves permission IDs from the catalog without adding its unrelated 392 groups to token grants', async () => {
     const unnamed = policy().map((item) => ({ ...item, permission_groups: item.permission_groups.map(({ id }) => ({ id })) }));
-    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: unnamed })], permissionNames: scopes.map((name, index) => ({ id: `permission-${index}`, name })) });
+    const catalog = [...scopes.map((name, index) => ({ id: `permission-${index}`, name })), ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog only ${index}` }))];
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: unnamed })], permissionNames: catalog });
     const result = await audit(fixture);
     expect(result.status).toBe('passed');
     expect(result.scopeComparison?.actual).toEqual(scopes.toSorted());
+    expect(result.detail).toMatchObject({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'separate-read', policyCount: 1, groupCount: 5, catalogUsed: true });
   });
 
   it('requires exact account/zone resources and rejects wildcard, wrong-zone and missing account selectors', async () => {
@@ -312,8 +347,12 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(workflow).toContain('PHASE1_ROUTING_RUN_ID: ${{ inputs.routing_run_id }}');
     expect(workflow).toContain('gh run download "$ROUTING_RUN_ID"');
     expect(workflow).toContain('CLOUDFLARE_TOKEN_WRITE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_WRITE_API_TOKEN }}');
+    expect(workflow).toContain('token_id:');
+    expect(workflow).toContain('PHASE1_TOKEN_ID: ${{ inputs.token_id }}');
+    expect(workflow).toContain('npm run phase1:live -- token-detail');
     expect(workflow).toContain('npm run phase1:live -- credential');
     expect(workflow).toContain('phase1-credential-evidence');
+    expect(workflow).toContain('token-detail.json');
     expect(workflow).not.toContain('wrangler deploy');
     expect(PHASE1_REFERENCE_RUN.id).toBe('52110077347');
   });

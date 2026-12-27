@@ -123,8 +123,8 @@ Zone → SSL and Certificates → Read
 | Name | `clab-ops-ci` (not `clab-ops`; exact name is checked) |
 | Account resource | `74d241df16b8aaa80914e3dbb6e16758` only, for Account → Workers Scripts → Edit; Cloudflare does not support a zone resource for this account-scoped permission |
 | Zone resource | `catalystlab.tech` only, zone ID `b7891f7284db0f965348db77264f43de`; no `*` zone/account selector or additional zones |
-| Expiry | 90 days from issuance (within one day for dashboard date precision); candidate `d21afde8d5a60491142f3307a1db1b25` had no expiry set. The expiry of an accepted replacement is **pending** and must be recorded after creation, never inferred |
-| GitHub secret | The operator updated `CLOUDFLARE_API_TOKEN` in exact `Production`; run 52134574571 verified a new ID but rejected its policies and expiry. The secret still needs a correctly scoped replacement; do not put the value in Git/chat |
+| Expiry | 90 days from issuance (within one day for dashboard date precision); prior audit 52134574571 reported no expiry for candidate `d21afde8d5a60491142f3307a1db1b25`. The exact token-detail diagnostic must confirm this; never infer an expiry |
+| GitHub secret | The operator updated `CLOUDFLARE_API_TOKEN` in exact `Production`; run 52134574571 verified a new ID and reported 397 groups. The grant source was disputed; use the exact token-detail diagnostic before concluding the token is broad or asking for another token. Do not put the value in Git/chat |
 | Old token | `raspy-wildflower-87d1`, ID `ff2422c5443d66ab0d0c68e4ed3d25c7`; remains active pending replacement verification and routing 7/7; it was not revoked |
 | Owner | `Ashif Ahmed Shuvo` / `myself-aas` (`74d241df16b8aaa80914e3dbb6e16758`) |
 
@@ -178,7 +178,7 @@ EXIT=1
 | Read-only listing | The separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` was unavailable. The guarded run created a throwaway with only `Account → API Tokens → Read`, used it to list account tokens, and revoked it; `created=true, revoked=true`. Its value was never logged or stored. The routing token was not broadened. |
 | Mutation, separately guarded | The credential-only workflow defaults to read-only. `confirm=APPLY` sets 90 days from the operation only when CI identity is established and no expiry is set, preserving existing policies/resources. It prefers separate `Production` secret `CLOUDFLARE_TOKEN_WRITE_API_TOKEN`; if absent, it may use the verified CI token’s already-present `Account → API Tokens → Write` permission only to update itself, without adding scopes. The live run used that existing permission. The historical token is CI and was not revoked. No calendar event is maintained. |
 | Owner | Ashif Ahmed Shuvo / `myself-aas` (Cloudflare account owner). |
-| Current replacement check | Read-only run [52134574571](https://github.com/myself-aas/CatalystLab/actions/runs/52134574571) printed `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)` and verified the new Production secret as `clab-ops-ci`, ID `d21afde8d5a60491142f3307a1db1b25`. The strict gate failed: **397 permission groups / 392 extra**, zone permissions not restricted to `catalystlab.tech` (`b7891f7284db0f965348db77264f43de`), and **no expiry set**. No token was revoked and no routing rerun was started; an accepted replacement and its expiry remain pending. The prior runs [52132585896](https://github.com/myself-aas/CatalystLab/actions/runs/52132585896) and [52128762233](https://github.com/myself-aas/CatalystLab/actions/runs/52128762233) showed the old token still installed before this update. |
+| Current replacement check | Read-only run [52134574571](https://github.com/myself-aas/CatalystLab/actions/runs/52134574571) printed `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)` and verified the new Production secret as `clab-ops-ci`, ID `d21afde8d5a60491142f3307a1db1b25`. The strict audit **reported** 397 permission groups / 392 extra, non-exact zone resources and no expiry; these reports are not treated as definitive until the exact account token-detail endpoint confirms them. No token was revoked and no routing rerun was started. The prior runs [52132585896](https://github.com/myself-aas/CatalystLab/actions/runs/52132585896) and [52128762233](https://github.com/myself-aas/CatalystLab/actions/runs/52128762233) showed the old token still installed before this update. |
 
 The read-only account-token list and CI self-verification requests use different credentials. The list is paginated; no token value belongs in chat or Git. If Cloudflare denies self-detail for the five-scope replacement, set a separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` with only Account → API Tokens → Read on account `74d241df16b8aaa80914e3dbb6e16758`; this is an audit credential, not part of the five-scope CI token. Automated legacy revocation also requires a separate `CLOUDFLARE_TOKEN_WRITE_API_TOKEN` with Account → API Tokens → Write on that account; otherwise revoke manually in Cloudflare after the same proof. Neither separate credential is available in the sandbox.
 
@@ -189,9 +189,10 @@ curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   https://api.cloudflare.com/client/v4/accounts/74d241df16b8aaa80914e3dbb6e16758/tokens/verify
 ```
 
-After updating the Production secret, run the credential workflow read-only, then rerun guarded Phase 1 routing. Only after both pass may the old token be revoked:
+After updating the Production secret, run the credential workflow read-only, then rerun guarded Phase 1 routing. If the permission count is disputed, first request exact account token detail; it reports policy count, raw grant count, names, resources and expiry separately from the global catalog. The separate reader is preferred; if unavailable, the CI token may read its own exact ID. The catalog is optional and never contributes to grant counts. No token is created, changed or revoked by this diagnostic.
 
 ```sh
+gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f token_id=d21afde8d5a60491142f3307a1db1b25
 gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
 gh workflow run phase1-live.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY
 # After the routing run succeeds, use its numeric run ID (separate writer required):
