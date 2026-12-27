@@ -1,8 +1,8 @@
 # CLab — Phase 0 / 1 / 2 remediation status
 
-Branch: `arena/fdd6f17e-catalystlab` · PR: [#90](https://github.com/myself-aas/CatalystLab/pull/90) · assessment date: **2026-12-24 UTC** (the sandbox clock reported 2026-12-27 UTC; that discrepancy is preserved in raw routing evidence).
+Branch: `arena/fdd6f17e-catalystlab` · baseline PR: [#90](https://github.com/myself-aas/CatalystLab/pull/90) (merged before these remediation commits) · remediation PR: [#91](https://github.com/myself-aas/CatalystLab/pull/91) · assessment date: **2026-12-24 UTC** (the sandbox clock reported 2026-12-27 UTC; that discrepancy is preserved in raw routing evidence).
 
-**Legend:** `PASS` means the stated local or supplied evidence meets the criterion. `DEFERRED` means an external blocker is named and owned; it is not a pass, nor a claim that live infrastructure is broken. `FAIL` would mean a known failure that is not blocked by external access; none is known. All 25 items are present. Live Cloudflare/D1 changes and provider registrations were not performed. Phase 3 is not started.
+**Legend:** `PASS` means the stated local or supplied evidence meets the criterion. `DEFERRED` means an external blocker is named and owned; it is not a pass, nor a claim that live infrastructure is broken. `FAIL` would mean a known failure that is not blocked by external access; none is known. All 25 items are present: **9 PASS, 16 DEFERRED, 0 FAIL**. Live Cloudflare/D1 changes and provider registrations were not performed. Phase 3 is not started.
 
 ## Phase 0 — feasibility and baseline (10)
 
