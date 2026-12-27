@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
+import { lookup, resolve6 } from 'node:dns/promises';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { IncomingHttpHeaders } from 'node:http';
 import https from 'node:https';
@@ -290,15 +290,15 @@ export function permissiveCurl(host: string, pathname: string, run: (args: strin
       const colon = line.indexOf(':');
       if (colon < 1) return [];
       const name = line.slice(0, colon).trim().toLowerCase();
-      return ['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via'].includes(name) ? [{ name, value: line.slice(colon + 1).trim() }] : [];
+      return ['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via', 'cache-control', 'x-robots-tag'].includes(name) ? [{ name, value: line.slice(colon + 1).trim() }] : [];
     });
     return { status, headers, bodySnippet };
   };
-  const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1']];
+  const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1'], ['--ipv6', '--http1.1']];
   const directErrors: string[] = [];
   for (const flags of direct) {
     try { const result = capture(run([...base('/dev/null'), ...flags, `https://${host}${pathname}`])); return { status: result.status, headers: result.headers, transport: 'direct', tlsSni: host }; }
-    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail)) throw error; }
+    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail) && !(directErrors.length > 1 && /could not resolve host|network is unreachable|no route to host/i.test(detail))) throw error; }
   }
   // A fatal SNI alert happens before -k can act. Keep the HTTP Host identical and try covered SNI/no-SNI transports.
   if (host !== `a.b.${ZONE}`) throw new Error(directErrors.join(' '));
@@ -321,7 +321,7 @@ export function permissiveCurl(host: string, pathname: string, run: (args: strin
 }
 
 function diagnosticHeaders(headers: IncomingHttpHeaders): HeaderPair[] {
-  return Object.entries(headers).flatMap(([name, value]) => !['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via'].includes(name) || value === undefined ? [] : [{ name, value: Array.isArray(value) ? value.join(', ') : value }]);
+  return Object.entries(headers).flatMap(([name, value]) => !['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via', 'cache-control', 'x-robots-tag'].includes(name) || value === undefined ? [] : [{ name, value: Array.isArray(value) ? value.join(', ') : value }]);
 }
 
 function noSniHttp(address: string, host: string, pathname: string): Promise<HttpCapture> {
@@ -347,7 +347,9 @@ function noSniHttp(address: string, host: string, pathname: string): Promise<Htt
 async function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
   let addresses: string[] = [];
   if (host === `a.b.${ZONE}`) {
-    try { addresses = [...new Set((await lookup(host, { all: true })).map((item) => item.address))].slice(0, 2); } catch { /* direct curl reports DNS failures; no-SNI is only a fallback */ }
+    const ipv4 = await lookup(host, { all: true, family: 4 }).then((items) => items.map((item) => item.address)).catch(() => []);
+    const ipv6 = await resolve6(host).catch(() => []);
+    addresses = [...new Set([...ipv4.slice(0, 1), ...ipv6.slice(0, 1), ...ipv4.slice(1, 2)])];
   }
   try { return permissiveCurl(host, pathname, undefined, addresses); }
   catch (error) {
