@@ -527,8 +527,8 @@ async function tokenDetail(token: string, directory: string): Promise<void> {
   for (const attempt of value.attempts) if (attempt.issue) await summary(`- ${attempt.credential}: ${attempt.issue}`);
   for (const [index, policy] of (value.token?.policies ?? []).entries()) {
     const names = policy.groups.map((group) => group.name ?? group.id ?? '(unnamed)');
-    const resources = JSON.stringify(policy.resources ?? {});
-    const policyLine = `Policy ${index + 1}: effect=${policy.effect ?? 'unavailable'}; groups=${policy.groupCount}; resources=${resources}.`;
+    const resources = policy.resources === undefined ? '(absent)' : JSON.stringify(policy.resources);
+    const policyLine = `Policy ${index + 1}: effect=${policy.effect ?? 'unavailable'}; groups=${policy.groupCount}; resourcesType=${policy.resourcesType}; resources=${resources}.`;
     await summary(`- ${policyLine}`);
     if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::${policyLine.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     if (names.length <= 10) await summary(`  - Granted names: ${names.join(', ') || '(none)'}.`);

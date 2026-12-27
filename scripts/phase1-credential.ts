@@ -25,7 +25,7 @@ export interface TokenDetailInspection {
   token?: {
     id: string; name?: string; status?: string; issuedOn?: string; expiryField: 'absent' | 'null' | 'present' | 'invalid'; expiresOn?: string;
     policyCount: number; groupCount: number; uniqueGroupIdCount: number; uniqueGroupNameCount: number;
-    policies: Array<{ effect?: string; groupCount: number; groups: Array<{ id?: string; name?: string; scopes?: string[] }>; resources?: Record<string, string> }>;
+    policies: Array<{ effect?: string; groupCount: number; groups: Array<{ id?: string; name?: string; scopes?: string[] }>; resourcesType: 'absent' | 'null' | 'json-string' | 'string' | 'object' | 'array' | 'invalid'; resources?: unknown }>;
   };
   catalog?: { endpoint: string; status: 'passed' | 'blocked'; groupCount?: number; issue?: string };
   issues: string[];
@@ -272,10 +272,24 @@ async function permissionNames(readToken: string, fetchImpl: typeof fetch): Prom
   }));
 }
 
-function detailResources(value: unknown): Record<string, string> | undefined {
-  const resources = resourceObject(value);
-  if (!resources) return undefined;
-  return Object.fromEntries(Object.entries(resources).filter(([key, selector]) => key.length <= 200 && typeof selector === 'string' && selector.length <= 200) as Array<[string, string]>);
+function detailResources(value: unknown, secrets: string[]): { type: 'absent' | 'null' | 'json-string' | 'string' | 'object' | 'array' | 'invalid'; value?: unknown } {
+  const sanitize = (item: unknown, depth = 0): unknown => {
+    if (depth > 8) return '[TRUNCATED]';
+    if (typeof item === 'string') return secrets.includes(item) ? '[REDACTED]' : item.length <= 500 ? item : '[TRUNCATED]';
+    if (item === null || typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item))) return item;
+    if (Array.isArray(item)) return item.slice(0, 100).map((entry) => sanitize(entry, depth + 1));
+    if (item && typeof item === 'object') return Object.fromEntries(Object.entries(item).slice(0, 100).map(([key, entry]) => [secrets.includes(key) ? '[REDACTED]' : key.slice(0, 200), sanitize(entry, depth + 1)]));
+    return '[UNSUPPORTED]';
+  };
+  if (value === undefined) return { type: 'absent' };
+  if (value === null) return { type: 'null', value: null };
+  if (typeof value === 'string') {
+    try { const parsed = JSON.parse(value) as unknown; if (parsed && typeof parsed === 'object') return { type: 'json-string', value: sanitize(parsed) }; } catch { /* preserve non-JSON strings below */ }
+    return { type: 'string', value: sanitize(value) };
+  }
+  if (Array.isArray(value)) return { type: 'array', value: sanitize(value) };
+  if (value && typeof value === 'object') return { type: 'object', value: sanitize(value) };
+  return { type: 'invalid', value: sanitize(value) };
 }
 
 export async function inspectTokenDetail(options: { token: string; readToken?: string; tokenId?: string; includeCatalog?: boolean; fetchImpl?: typeof fetch }): Promise<TokenDetailInspection> {
@@ -315,8 +329,8 @@ export async function inspectTokenDetail(options: { token: string; readToken?: s
       const scopes = group.scopes ?? record(group.meta).scopes;
       return { ...(text(group.id) ? { id: text(group.id) } : {}), ...(text(group.name) ? { name: text(group.name) } : {}), ...(typeof scopes === 'string' && text(scopes) ? { scopes: [text(scopes)!] } : Array.isArray(scopes) && scopes.some((scope) => typeof scope === 'string' && scope.trim()) ? { scopes: scopes.filter((scope): scope is string => typeof scope === 'string' && Boolean(scope.trim())) } : {}) };
     });
-    const resources = detailResources(policy.resources);
-    return { ...(text(policy.effect) ? { effect: text(policy.effect) } : {}), groupCount: rawGroups.length, groups, ...(resources ? { resources } : {}) };
+    const resources = detailResources(policy.resources, [ciToken, separate].filter((value): value is string => Boolean(value)));
+    return { ...(text(policy.effect) ? { effect: text(policy.effect) } : {}), groupCount: rawGroups.length, groups, resourcesType: resources.type, ...(resources.type === 'absent' ? {} : { resources: resources.value }) };
   });
   const expiry = raw.expires_on;
   const expiryField = expiry === undefined ? 'absent' : expiry === null ? 'null' : iso(expiry) ? 'present' : 'invalid';

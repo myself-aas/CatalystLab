@@ -69,8 +69,8 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await inspectTokenDetail({ token: 'fixture-routing', readToken: 'fixture-read', tokenId: target, includeCatalog: true, fetchImpl: fixture.fetcher });
     expect(result).toMatchObject({ status: 'passed', endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${target}`, credential: 'separate-read', token: { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', expiryField: 'null', policyCount: 2, groupCount: 5 }, catalog: { endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/permission_groups`, status: 'passed', groupCount: 397 } });
     expect(result.token?.policies).toEqual([
-      { effect: 'allow', groupCount: 1, groups: [groups[2]], resources: { [accountResource]: '*' } },
-      { effect: 'allow', groupCount: 4, groups: [groups[0], groups[1], groups[3], groups[4]], resources: { [zoneResource]: '*' } },
+      { effect: 'allow', groupCount: 1, groups: [groups[2]], resourcesType: 'object', resources: { [accountResource]: '*' } },
+      { effect: 'allow', groupCount: 4, groups: [groups[0], groups[1], groups[3], groups[4]], resourcesType: 'object', resources: { [zoneResource]: '*' } },
     ]);
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
     expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${target}`))).toMatchObject({ authorization: 'Bearer fixture-read' });
@@ -95,6 +95,14 @@ describe('Phase 1 CI credential hygiene', () => {
     const fixture = fake({ detail: { [target]: { id: target, policies: [{ permission_groups: [group] }, { permission_groups: [group] }] } } });
     const result = await inspectTokenDetail({ token: 'fixture-routing', tokenId: target, fetchImpl: fixture.fetcher });
     expect(result.token).toMatchObject({ policyCount: 2, groupCount: 2, uniqueGroupIdCount: 1, uniqueGroupNameCount: 1 });
+  });
+
+  it('preserves non-string resource selectors from exact token detail rather than reporting an empty object', async () => {
+    const target = 'nested-resource-fixture';
+    const resources = { 'com.cloudflare.api.account.zone.*': { '*': '*' } };
+    const fixture = fake({ detail: { [target]: { id: target, policies: [{ permission_groups: [{ id: 'zone-read', name: 'Zone Read' }], resources }] } } });
+    const result = await inspectTokenDetail({ token: 'fixture-routing', tokenId: target, fetchImpl: fixture.fetcher });
+    expect(result.token?.policies[0]).toMatchObject({ resourcesType: 'object', resources });
   });
 
   it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
