@@ -254,6 +254,15 @@ describe('Phase 1 CI credential hygiene', () => {
     expect((await audit(split)).status).toBe('passed');
   });
 
+  it('counts a same-name permission at the wrong scope as extra and accepts explicit correct scope names', async () => {
+    const wrong = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account: SSL and Certificates Read']) })] });
+    const result = await audit(wrong);
+    expect(result.scopeComparison?.extra).toEqual(['Account: SSL and Certificates Read']);
+    expect(result.replacement?.scopes).toBe(false);
+    const explicit = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy(['Zone: Workers Routes Write', 'Zone: DNS Write', 'Account: Workers Scripts Write', 'Zone: Zone Read', 'Zone: SSL and Certificates Read']) })] });
+    expect((await audit(explicit)).status).toBe('passed');
+  });
+
   it('requires 90 days from issuance, not merely any future expiry', async () => {
     const short = fake({ tokens: [ci({ expires_on: '2030-01-31T12:00:00Z' })] });
     const result = await audit(short);
