@@ -99,10 +99,10 @@ export function auditRoutingDns(snapshot: unknown): { status: 'blocked' | 'compl
   return { status: 'complete', issues };
 }
 
-interface LiveRoute { pattern?: string; script?: string }
-interface LiveDomain { hostname?: string; service?: string }
-interface CertificatePack { type?: string; hosts?: string[]; status?: string }
-interface LiveState { routes: LiveRoute[]; domains: LiveDomain[]; certificatePacks: CertificatePack[]; dns: unknown }
+export interface LiveRoute { id?: string; pattern?: string; script?: string }
+export interface LiveDomain { id?: string; hostname?: string; service?: string; environment?: string; zone_id?: string }
+export interface CertificatePack { type?: string; hosts?: string[]; status?: string }
+export interface LiveState { routes: LiveRoute[]; domains: LiveDomain[]; certificatePacks: CertificatePack[]; dns: unknown }
 
 export function auditLiveRouting(state: LiveState): string[] {
   const issues: string[] = [];
@@ -132,26 +132,38 @@ export function auditLiveRouting(state: LiveState): string[] {
 
 interface CloudflarePayload { success?: boolean; result?: unknown; result_info?: { page?: number; total_pages?: number; total_count?: number }; errors?: Array<{ code?: number; message?: string }> }
 
-async function cloudflare(endpoint: string, token: string, fetchImpl: typeof fetch): Promise<CloudflarePayload> {
+export class CloudflareApiError extends Error {
+  constructor(public readonly status: number, public readonly endpoint: string, public readonly code?: number) {
+    super(`Cloudflare live API request failed (HTTP ${status}${code === undefined ? '' : `, code ${code}`}, ${endpoint}).`);
+    this.name = 'CloudflareApiError';
+  }
+}
+
+export async function cloudflare(endpoint: string, token: string, fetchImpl: typeof fetch, options: { method?: string; body?: unknown } = {}): Promise<CloudflarePayload> {
+  const method = options.method ?? 'GET';
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   let response: Response;
-  try { response = await fetchImpl(`https://api.cloudflare.com/client/v4${endpoint}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }); }
-  catch { throw new Error(`Cloudflare live API request failed before a response was received (${endpoint}).`); }
+  try { response = await fetchImpl(`https://api.cloudflare.com/client/v4${endpoint}`, { method, headers, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }) }); }
+  catch { throw new Error(`Cloudflare live API request failed before a response was received (${method} ${endpoint}).`); }
   let payload: CloudflarePayload;
-  try { payload = await response.json() as CloudflarePayload; } catch { throw new Error(`Cloudflare live API returned invalid JSON (HTTP ${response.status}, ${endpoint}).`); }
+  try { payload = await response.json() as CloudflarePayload; } catch { throw new Error(`Cloudflare live API returned invalid JSON (HTTP ${response.status}, ${method} ${endpoint}).`); }
   if (!response.ok || payload.success !== true) {
     const error = payload.errors?.find((item) => typeof item.code === 'number');
-    throw new Error(`Cloudflare live API request failed (HTTP ${response.status}${error?.code === undefined ? '' : `, code ${error.code}`}, ${endpoint}).`);
+    throw new CloudflareApiError(response.status, `${method} ${endpoint}`, error?.code);
   }
   return payload;
 }
 
-async function liveList(endpoint: string, token: string, fetchImpl: typeof fetch): Promise<Array<Record<string, unknown>>> {
+export async function liveList(endpoint: string, token: string, fetchImpl: typeof fetch): Promise<Array<Record<string, unknown>>> {
   const results: Array<Record<string, unknown>> = [];
   let page = 1;
   let totalPages = 1;
+  let base = 1;
+  let first = true;
   let totalCount: number | undefined;
   do {
-    const suffix = page === 1 ? '' : `${endpoint.includes('?') ? '&' : '?'}page=${page}`;
+    const suffix = first ? '' : `${endpoint.includes('?') ? '&' : '?'}page=${page}`;
     const payload = await cloudflare(`${endpoint}${suffix}`, token, fetchImpl);
     if (!Array.isArray(payload.result)) throw new Error(`Cloudflare live API returned an invalid list (${endpoint}).`);
     results.push(...payload.result.map((item) => object(item) ?? {}));
@@ -160,13 +172,15 @@ async function liveList(endpoint: string, token: string, fetchImpl: typeof fetch
       if (!Number.isInteger(meta.total_pages) || meta.total_pages < 0 || meta.total_pages > 100) throw new Error(`Cloudflare live API returned invalid pagination (${endpoint}).`);
       totalPages = meta.total_pages;
     }
+    if (first && meta?.page === 0) { base = 0; page = 0; }
     if (meta?.page !== undefined && meta.page !== page) throw new Error(`Cloudflare live API returned an unexpected page (${endpoint}).`);
     if (meta?.total_count !== undefined) {
       if (!Number.isInteger(meta.total_count) || meta.total_count < 0 || (totalCount !== undefined && totalCount !== meta.total_count)) throw new Error(`Cloudflare live API returned inconsistent totals (${endpoint}).`);
       totalCount = meta.total_count;
     }
+    first = false;
     page += 1;
-  } while (page <= totalPages);
+  } while (page < base + totalPages);
   if (totalCount !== undefined && results.length !== totalCount) throw new Error(`Cloudflare live API did not return every result (${endpoint}).`);
   return results;
 }
@@ -178,17 +192,25 @@ export async function fetchLiveRouting(options: { token: string; zoneId?: string
   if (!/^[a-f0-9]{32}$/i.test(zoneId)) throw new Error('CLOUDFLARE_ZONE_ID must be a 32-character hexadecimal zone ID.');
   const zone = object((await cloudflare(`/zones/${zoneId}`, options.token, fetchImpl)).result);
   if (zone?.name !== ZONE) throw new Error(`Cloudflare live API did not return zone ${ZONE}.`);
-  const accountId = options.accountId ?? object(zone.account)?.id;
+  if (zone.status !== undefined && zone.status !== 'active') throw new Error(`Cloudflare live API returned zone status ${String(zone.status)}; expected active.`);
+  const zoneAccount = object(zone.account)?.id;
+  if (options.accountId && zoneAccount !== options.accountId) throw new Error(`Cloudflare live API zone account does not match expected account ${options.accountId}.`);
+  const accountId = options.accountId ?? zoneAccount;
   if (typeof accountId !== 'string' || !accountId) throw new Error('Cloudflare live API did not return an account ID.');
+  const domainsEndpoint = `/accounts/${accountId}/workers/domains`;
+  const domainsRequest = liveList(domainsEndpoint, options.token, fetchImpl).catch((error: unknown) => {
+    if (error instanceof CloudflareApiError && error.status === 404) return liveList(`${domainsEndpoint}/records`, options.token, fetchImpl);
+    throw error;
+  });
   const [routes, domains, certificatePacks, dns] = await Promise.all([
     liveList(`/zones/${zoneId}/workers/routes`, options.token, fetchImpl),
-    liveList(`/accounts/${accountId}/workers/domains`, options.token, fetchImpl),
+    domainsRequest,
     liveList(`/zones/${zoneId}/ssl/certificate_packs?status=all`, options.token, fetchImpl),
     exportDnsBaseline({ token: options.token, zoneId, fetchImpl }),
   ]);
   return {
-    routes: routes.map((route) => ({ pattern: typeof route.pattern === 'string' ? route.pattern : undefined, script: typeof route.script === 'string' ? route.script : undefined })),
-    domains: domains.map((domain) => ({ hostname: typeof domain.hostname === 'string' ? domain.hostname : undefined, service: typeof domain.service === 'string' ? domain.service : undefined })),
+    routes: routes.map((route) => ({ id: typeof route.id === 'string' ? route.id : undefined, pattern: typeof route.pattern === 'string' ? route.pattern : undefined, script: typeof route.script === 'string' ? route.script : undefined })),
+    domains: domains.map((domain) => ({ id: typeof domain.id === 'string' ? domain.id : undefined, hostname: typeof domain.hostname === 'string' ? domain.hostname : undefined, service: typeof domain.service === 'string' ? domain.service : undefined, environment: typeof domain.environment === 'string' ? domain.environment : undefined, zone_id: typeof domain.zone_id === 'string' ? domain.zone_id : undefined })),
     certificatePacks: certificatePacks.map((pack) => ({ type: typeof pack.type === 'string' ? pack.type : undefined, status: typeof pack.status === 'string' ? pack.status : undefined, hosts: Array.isArray(pack.hosts) ? pack.hosts.filter((host): host is string => typeof host === 'string') : [] })),
     dns,
   };

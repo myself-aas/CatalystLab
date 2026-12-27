@@ -2,7 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { auditLiveRouting, auditRoutingConfigs, auditRoutingDns, fetchLiveRouting, readRoutingConfigs } from '../../../scripts/phase1-routing';
+import { auditLiveRouting, auditRoutingConfigs, auditRoutingDns, cloudflare, fetchLiveRouting, readRoutingConfigs } from '../../../scripts/phase1-routing';
 
 const configs = () => ({
   marketing: { name: 'catalystlab', main: './server/cloudflare-worker.ts', env: { production: { name: 'catalystlab', workers_dev: false, preview_urls: false, vars: { APP_ORIGIN: 'https://www.catalystlab.tech' }, routes: [{ pattern: 'catalystlab.tech', custom_domain: true }, { pattern: 'www.catalystlab.tech', custom_domain: true }] } } },
@@ -143,6 +143,27 @@ describe('Phase 1 routing config audit', () => {
     expect(state.routes).toEqual([]);
     expect(new Headers(fetchImpl.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer fixture-token');
     await expect(fetchLiveRouting({ token: '', fetchImpl })).rejects.toThrow('CLOUDFLARE_API_TOKEN is required for live routing; no live claim.');
+  });
+
+  it('supports the alternate Custom Domains list endpoint and preserves mutation bodies without leaking tokens', async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/zones/0123456789abcdef0123456789abcdef')) return Response.json({ success: true, result: { id: '0123456789abcdef0123456789abcdef', name: 'catalystlab.tech', account: { id: 'account-fixture' } } });
+      if (url.pathname.endsWith('/workers/domains')) return Response.json({ success: false, errors: [{ code: 10000 }] }, { status: 404 });
+      if (url.pathname.endsWith('/workers/domains/records')) return Response.json({ success: true, result: [{ hostname: 'catalystlab.tech', service: 'catalystlab' }], result_info: { page: 0, total_pages: 1, total_count: 1 } });
+      if (url.pathname.endsWith('/workers/routes')) return Response.json({ success: true, result: [] });
+      if (url.pathname.endsWith('/ssl/certificate_packs')) return Response.json({ success: true, result: [] });
+      if (url.pathname.endsWith('/dns_records')) return Response.json({ success: true, result: [], result_info: { page: 1, total_pages: 1, total_count: 0 } });
+      if (url.pathname.endsWith('/fixture')) {
+        expect(init?.method).toBe('POST');
+        expect(init?.body).toBe('{"pattern":"fixture"}');
+        return Response.json({ success: false, errors: [{ code: 10000, message: 'fixture-token' }] }, { status: 403 });
+      }
+      throw new Error('unexpected endpoint');
+    });
+    const state = await fetchLiveRouting({ token: 'fixture-token', zoneId: '0123456789abcdef0123456789abcdef', fetchImpl });
+    expect(state.domains).toEqual([{ hostname: 'catalystlab.tech', service: 'catalystlab', id: undefined, environment: undefined, zone_id: undefined }]);
+    await expect(cloudflare('/fixture', 'fixture-token', fetchImpl, { method: 'POST', body: { pattern: 'fixture' } })).rejects.toThrow('HTTP 403, code 10000, POST /fixture');
   });
 
   it('reports blocked authoritative DNS without treating it as an empty zone', () => {

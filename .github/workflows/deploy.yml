@@ -83,14 +83,20 @@ jobs:
           npm run check:bundle
 
       - name: Smoke the artifact locally
+        shell: bash
         run: |
           NODE_ENV=production PORT=3000 node dist/server.cjs > /tmp/server.log 2>&1 &
           SERVER_PID=$!
-          trap 'kill -TERM "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -40 /tmp/server.log; fi; kill -TERM "$SERVER_PID" 2>/dev/null || true; exit "$status"' EXIT
+          ready=0
           for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:3000/api/health > /dev/null 2>&1 && break
+            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null 2>&1; then ready=1; break; fi
             sleep 1
           done
+          if [ "$ready" != "1" ]; then
+            echo '::error::dist/server.cjs did not answer /api/health within 30s'
+            exit 1
+          fi
           node scripts/verify-deployment.mjs http://127.0.0.1:3000
 
       - name: Upload dist artifact

@@ -25,6 +25,8 @@ async function main() {
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
   const accounts = cloudflareAccounts(raw);
+  const expected = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  if (expected && !accounts.some((account) => account.id === expected)) throw new Error(`Wrangler authenticated but did not return expected Cloudflare account ${expected}.`);
   const output = formatCloudflareAccounts(accounts);
   console.log(output);
   if (process.env.GITHUB_ACTIONS === 'true') {

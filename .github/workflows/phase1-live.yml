@@ -1,0 +1,98 @@
+name: Phase 1 live routing
+
+# Manual, guarded production mutation. The four edge Workers only are deployed;
+# the existing marketing Worker and apex/www Custom Domains are never changed.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type APPLY exactly to mutate Production routing'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase1-live-production
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply and verify Phase 1 (Production)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: Production
+    env:
+      CI: 'true'
+      CLOUDFLARE_ACCOUNT_ID: '74d241df16b8aaa80914e3dbb6e16758'
+      CLOUDFLARE_ZONE_ID: 'b7891f7284db0f965348db77264f43de'
+      BUILD_SHA: ${{ github.sha }}
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - name: Require exact APPLY confirmation
+        shell: bash
+        env:
+          CONFIRMATION: ${{ inputs.confirm }}
+        run: |
+          if [ "${CONFIRMATION:-}" != 'APPLY' ]; then
+            echo '::error::Refusing production mutation: type APPLY exactly.'
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify credential and exact account
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo '::error::CLOUDFLARE_API_TOKEN is unavailable to this job; check the exact Production environment secret.'
+            exit 1
+          fi
+          npx wrangler whoami --json | node scripts/verify-cloudflare-credential.mjs
+
+      - name: Check token expiry without changing the provisional calendar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run phase1:live -- expiry
+
+      - name: Audit checked-in routing
+        run: npm run audit:phase1
+
+      - name: Preflight ownership and capture raw marketing headers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run phase1:live -- preflight
+
+      - name: Deploy four edge Workers and reconcile DNS/routes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PHASE1_CONFIRMATION: ${{ inputs.confirm }}
+        run: npm run phase1:live -- apply
+
+      - name: Assert live DNS, routes, health, TLS and marketing preservation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run phase1:live -- accept
+
+      - name: Upload Phase 1 evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phase1-live-evidence
+          path: ${{ runner.temp }}/phase1-live-evidence/
+          if-no-files-found: warn
+          retention-days: 14
