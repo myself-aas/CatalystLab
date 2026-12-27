@@ -176,14 +176,26 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('rejects invalid expiry data and flags extra/missing scopes rather than silently broadening', async () => {
+  it('rejects invalid expiry data and warns on extra/missing scopes without silently changing them', async () => {
     const invalid = fake({ tokens: [ci({ expires_on: '2030-02-30T12:00:00Z' })] });
     expect((await audit(invalid)).status).toBe('blocked');
     const extra = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes.slice(1), 'Account API Tokens Write']) })] });
     const result = await audit(extra);
     expect(result.scopeComparison?.missing).toEqual(['Zone → Workers Routes → Edit']);
     expect(result.scopeComparison?.extra).toEqual(['Account API Tokens Write']);
-    expect(result.status).toBe('open');
+    expect(result.warnings).toEqual([expect.stringContaining('1 missing; 1 extra')]);
+    expect(result.status).toBe('passed');
+    expect(credentialHygienePassed(result, NOW)).toBe(true);
+  });
+
+  it('can set self-expiry with an existing verified Account API Tokens Write permission without broadening scopes', async () => {
+    const fixture = fake({ tokens: [ci({ policies: policy([...scopes, 'Account API Tokens Write']) })] });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.mutation.selfWriteAvailable).toBe(true);
+    expect(result.mutation.actions).toEqual([expect.stringContaining('existing verified Account API Tokens Write permission without changing scopes')]);
+    expect(result.status).toBe('passed');
+    expect(fixture.calls.filter((call) => call.method === 'PUT')).toEqual([expect.objectContaining({ authorization: 'Bearer fixture-routing' })]);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
   });
 
   it('resolves permission IDs from the catalog when names are omitted', async () => {

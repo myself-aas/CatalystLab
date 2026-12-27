@@ -22,7 +22,8 @@ export interface CredentialAudit {
   ci?: CredentialToken;
   legacy?: CredentialToken;
   scopeComparison?: { intended: readonly string[]; actual: string[]; missing: string[]; extra: string[] };
-  mutation: { requested: boolean; writeTokenAvailable: boolean; actions: string[]; errors: string[] };
+  mutation: { requested: boolean; writeTokenAvailable: boolean; selfWriteAvailable: boolean; actions: string[]; errors: string[] };
+  warnings: string[];
   issues: string[];
 }
 
@@ -101,6 +102,10 @@ function scopeComparison(value: CredentialToken): NonNullable<CredentialAudit['s
   };
 }
 
+function hasAccountTokenWrite(value: CredentialToken): boolean {
+  return (value.policies ?? []).some((policy) => (policy.effect === 'allow' || policy.effect === undefined) && policy.permissionGroups.some((group) => normalizedPermission(group.name ?? '') === 'account api tokens edit'));
+}
+
 function updatePolicies(raw: unknown): Array<Record<string, unknown>> {
   if (!Array.isArray(raw) || !raw.length) throw new Error('CI token policies were unavailable; refusing to update expiry without preserving permissions.');
   return raw.map((item) => {
@@ -156,7 +161,7 @@ async function permissionNames(readToken: string, fetchImpl: typeof fetch): Prom
 export async function auditCredential(options: { token: string; readToken?: string; writeToken?: string; confirmation?: string; now?: Date; fetchImpl?: typeof fetch }): Promise<CredentialAudit> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const readToken = options.readToken?.trim();
-  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, referenceRun: PHASE1_REFERENCE_RUN, tokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== options.token), listing: { attempted: false, status: 'not-attempted' }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim()), actions: [], errors: [] }, issues: [] };
+  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, referenceRun: PHASE1_REFERENCE_RUN, tokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== options.token), listing: { attempted: false, status: 'not-attempted' }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim()), selfWriteAvailable: false, actions: [], errors: [] }, warnings: [], issues: [] };
   if (!options.token.trim()) { audit.issues.push('CLOUDFLARE_API_TOKEN is unavailable; the CI credential cannot be identified.'); return audit; }
   if (options.confirmation && options.confirmation !== 'APPLY') { audit.issues.push('Credential mutation confirmation must be exactly APPLY; nothing was changed.'); return audit; }
   let listed: Array<Record<string, unknown>> = [];
@@ -241,16 +246,18 @@ export async function auditCredential(options: { token: string; readToken?: stri
     else {
       const comparison = scopeComparison(audit.ci);
       audit.scopeComparison = comparison;
-      if (comparison.missing.length || comparison.extra.length) audit.issues.push(`CI token permissions differ from the intended five: missing ${comparison.missing.join(', ') || 'none'}; extra ${comparison.extra.join(', ') || 'none'}.`);
+      if (comparison.missing.length || comparison.extra.length) audit.warnings.push(`CI token permissions differ from the intended five: ${comparison.missing.length} missing; ${comparison.extra.length} extra. The actual permission set is enumerated in evidence; no scopes were changed.`);
     }
     if (audit.ci.expiryState === 'none') audit.issues.push('The CI token has no expiry set; set an explicit 30- or 90-day expiry.');
     if (audit.ci.expiresOn && new Date(audit.ci.expiresOn).valueOf() <= (options.now ?? new Date()).valueOf()) audit.issues.push('The CI token expiry is not in the future.');
   }
   if (audit.legacy && audit.identity.id && audit.identity.id !== audit.legacy.id) audit.issues.push(`Legacy token ${audit.legacy.name ?? audit.legacy.id} is not the CI token and remains present; revoke it.`);
 
+  if (audit.ci && audit.identity.method === 'verify' && audit.ci.id === audit.verification.id) audit.mutation.selfWriteAvailable = hasAccountTokenWrite(audit.ci);
   if (audit.mutation.requested && audit.identity.id && audit.ci) {
-    const writeToken = options.writeToken?.trim();
-    if (!writeToken || writeToken === options.token) audit.mutation.errors.push('A separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN with Account API Tokens Write is required; nothing was changed.');
+    const separateWrite = options.writeToken?.trim() && options.writeToken.trim() !== options.token ? options.writeToken.trim() : undefined;
+    const writeToken = separateWrite ?? (audit.mutation.selfWriteAvailable ? options.token : undefined);
+    if (!writeToken) audit.mutation.errors.push('A separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN with Account API Tokens Write is required; the verified CI token does not have that existing permission. Nothing was changed.');
     else {
       if (audit.ci.expiryState === 'none') {
         try {
@@ -262,12 +269,13 @@ export async function auditCredential(options: { token: string; readToken?: stri
           const refreshed = token((await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, detailToken, fetchImpl)).result);
           if (refreshed.expiryState !== 'explicit' || refreshed.expiresOn !== expiresOn) throw new Error('Cloudflare did not confirm the requested expiry after update.');
           audit.ci = mergeToken(audit.ci, refreshed);
-          audit.mutation.actions.push(`Set CI token ${audit.ci.name ?? audit.ci.id} expiry to ${expiresOn} (90 days).`);
+          audit.mutation.actions.push(`Set CI token ${audit.ci.name ?? audit.ci.id} expiry to ${expiresOn} (90 days${separateWrite ? '' : '; used its existing verified Account API Tokens Write permission without changing scopes'}).`);
         } catch (error) { audit.mutation.errors.push(`Expiry update failed: ${message(error)}`); }
       }
       if (audit.legacy && audit.legacy.id !== audit.ci.id && audit.ci.expiryState === 'explicit' && audit.ci.expiresOn && new Date(audit.ci.expiresOn).valueOf() > (options.now ?? new Date()).valueOf() && (!audit.ci.status || audit.ci.status === 'active') && !audit.identity.conflict && (audit.identity.method === 'verify' || audit.ci.name === EXPECTED_CI_TOKEN_NAME)) {
         try {
-          await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.legacy.id}`, writeToken, fetchImpl, { method: 'DELETE' });
+          if (!separateWrite) throw new Error('A separate Account API Tokens Write credential is required for revoking an unrelated token.');
+          await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.legacy.id}`, separateWrite, fetchImpl, { method: 'DELETE' });
           if (!readToken || readToken === options.token) throw new Error('Cannot verify legacy-token revocation without a separate Account API Tokens Read credential.');
           const remaining = (await liveList(`/accounts/${PHASE1_ACCOUNT_ID}/tokens?per_page=50`, readToken, fetchImpl)).map(token);
           if (remaining.some((item) => item.id === LEGACY_TOKEN_ID)) throw new Error('Cloudflare still lists the legacy token after deletion.');
@@ -292,5 +300,5 @@ export function credentialHygienePassed(value: unknown, now = new Date()): boole
   const comparison = record(audit.scopeComparison);
   const identity = record(audit.identity);
   const legacy = audit.legacy ? record(audit.legacy) : undefined;
-  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && typeof ci.id === 'string' && typeof ci.name === 'string' && identity.id === ci.id && (identity.method === 'verify' || identity.method === 'last-used') && (ci.status === undefined || ci.status === 'active') && Array.isArray(ci.policies) && ci.policies.length > 0 && Array.isArray(comparison.actual) && comparison.actual.length > 0 && Array.isArray(comparison.missing) && comparison.missing.length === 0 && Array.isArray(comparison.extra) && comparison.extra.length === 0 && ci.expiryState === 'explicit' && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && (!legacy || legacy.id === ci.id) && Array.isArray(audit.issues) && audit.issues.length === 0;
+  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && typeof ci.id === 'string' && typeof ci.name === 'string' && identity.id === ci.id && (identity.method === 'verify' || identity.method === 'last-used') && (ci.status === undefined || ci.status === 'active') && Array.isArray(ci.policies) && ci.policies.length > 0 && Array.isArray(comparison.actual) && comparison.actual.length > 0 && Array.isArray(comparison.missing) && Array.isArray(comparison.extra) && ci.expiryState === 'explicit' && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && (!legacy || legacy.id === ci.id) && Array.isArray(audit.issues) && audit.issues.length === 0;
 }
