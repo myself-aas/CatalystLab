@@ -133,6 +133,17 @@ export function safeHeaders(headers: HeaderPair[]): HeaderPair[] {
   return headers.map(({ name, value }) => ({ name, value: safeValue(name, value) }));
 }
 
+function headerDifferences(before: HeaderPair[], after: HeaderPair[]): string[] {
+  const left = normalizeHeaders(before);
+  const right = normalizeHeaders(after);
+  const names = [...new Set([...left, ...right].map((header) => header.name))].sort();
+  return names.flatMap((name) => {
+    const oldValues = left.filter((header) => header.name === name).map((header) => header.value);
+    const newValues = right.filter((header) => header.name === name).map((header) => header.value);
+    return stable(oldValues) === stable(newValues) ? [] : [`${name}: ${JSON.stringify(oldValues)} -> ${JSON.stringify(newValues)}`];
+  });
+}
+
 export function compareMarketing(baseline: Phase1Baseline, current: Record<string, HttpCapture>): string[] {
   const issues: string[] = [];
   for (const hostname of MARKETING) {
@@ -140,7 +151,8 @@ export function compareMarketing(baseline: Phase1Baseline, current: Record<strin
     const after = current[hostname];
     if (!before || !after) { issues.push(`${hostname}: missing marketing header capture.`); continue; }
     if (before.status !== after.status) issues.push(`${hostname}: marketing status changed from ${before.status} to ${after.status}.`);
-    if (stable(normalizeHeaders(before.headers)) !== stable(normalizeHeaders(after.headers))) issues.push(`${hostname}: marketing headers changed beyond the four volatile values.`);
+    const differences = headerDifferences(before.headers, after.headers);
+    if (differences.length) issues.push(`${hostname}: marketing headers changed beyond the four volatile values (${differences.join('; ')}).`);
   }
   return issues;
 }
@@ -365,6 +377,7 @@ function health(hostname: string, worker: string, pattern: string, sha: string, 
 }
 
 export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, baseline: Phase1Baseline, sha: string, options: { attempts?: number; intervalMs?: number; sleep?: (milliseconds: number) => Promise<void>; onError?: (error: unknown, attempt: number) => void } = {}): Promise<Record<string, unknown>> {
+  let progressReported = false;
   return retry(async () => {
     const state = await cloud.state();
     const issues = [...auditLiveRouting(state), ...comparePreserved(state, baseline)];
@@ -377,6 +390,7 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     const healthResults = await Promise.all(hosts.map(async ({ hostname, target }) => health(hostname, target.worker, target.pattern, sha, await network.http(hostname, '/__health', true))));
     const root = await network.http(`anything.${ZONE}`, '/');
     if (root.status !== 404) throw new Error(`anything.${ZONE}/ returned HTTP ${root.status}; expected the intentional 404.`);
+    if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
     const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });
     const marketingIssues = compareMarketing(baseline, marketing);
     if (marketingIssues.length) throw new Error(marketingIssues.join('\n'));
@@ -449,6 +463,7 @@ async function main(args: string[]): Promise<void> {
     if (configIssues.length) throw new Error(configIssues.join('\n'));
     const baseline = await preflightPhase1(cloud, liveNetwork, { buildSha: settings.sha, runId: settings.runId });
     await evidence(settings.evidenceDir, 'baseline', { ...baseline, marketing: Object.fromEntries(Object.entries(baseline.marketing).map(([hostname, capture]) => [hostname, { status: capture.status, headers: safeHeaders(capture.headers) }])) });
+    for (const hostname of MARKETING) if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::${hostname} baseline HTTP ${baseline.marketing[hostname].status}: ${JSON.stringify(safeHeaders(baseline.marketing[hostname].headers)).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     console.log('[phase1-live] Preflight: ownership and raw apex/www headers captured; no cloud mutation.');
     return;
   }
