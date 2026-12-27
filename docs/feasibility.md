@@ -4,8 +4,8 @@
 
 - Local Phase 0 deliverables: `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, `docs/integrations.md`, `docs/phase-0-1-2-status.md`, this document, and a local baseline audit/export utility.
 - Decision: `ASSET_STORE=supabase`, declared in all environment templates and the root/tenant Worker configs. R2 activation was attempted; no account access was available, so this is a conservative fallback, not a claim that the account requires a card.
-- External Phase 0 steps remain open: Cloudflare account/Workers plan and D1 ID, authoritative DNS, Universal SSL, account-specific Supabase plan/card confirmation and separate project decision, GitHub App registration, OAuth client registration, Vercel PAT, and Discord application creation. The budget/asset-store decision is locally satisfied; production verification remains blocked.
-- Phase 1 local Worker handlers, production-only route configurations, tests, local/live read-only routing audits and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
+- External Phase 0 steps remain open: Cloudflare account/Workers plan and D1 ID, authoritative DNS export in the sandbox, account-specific Supabase plan/card confirmation and separate project decision, GitHub App registration, OAuth client registration, Vercel PAT, and Discord application creation. Universal SSL was verified historically by guarded Phase 1; the sandbox itself has no authenticated export. The budget/asset-store decision is locally satisfied; remaining production verification is gated.
+- Phase 1 local Worker handlers, production-only route configurations, tests, local/live read-only routing audits and `docs/routing.md` are implemented. Historical guarded Phase 1 live routing passed 7/7; v2 credential/routing proof remains open. The root marketing Worker default remains unchanged. This local Phase 2 correction performed no cloud mutation; only live D1 remains gated.
 - No credentials were requested, stored, or echoed. The Cloudflare token must be supplied through the environment by the account owner; never paste it into chat or Git.
 
 ## 1. R2 activation — attempted, blocked
@@ -46,9 +46,9 @@ The requested database name is `clab-control-plane`. `wrangler.d1.jsonc` declare
 - Conservative reserved labels: `@` (apex), `www` and `staging` (repository references), `api`, `hooks`, `auth` (plan control-plane names). The exporter adds every existing relative DNS name and the first label of deeper names when authenticated; Phase 1 audit now asserts that the reserved-label set is a superset of the derived labels.
 - After configuring Cloudflare access outside chat, run `npm run audit:phase0 -- --export-dns`. It discovers the active zone if `CLOUDFLARE_ZONE_ID` is absent, paginates all records, verifies counts, and atomically replaces the baseline only after success. `npm run audit:phase0 -- --require-complete` is the strict external gate.
 
-## 5. Universal SSL — not verified
+## 5. Universal SSL — sandbox unverified; historical live verification recorded
 
-No Cloudflare account access means the certificate status and exact coverage could not be checked in this session. The user reports certificate-pack inspection returned HTTP `403` because the previous token lacked SSL read scope; the exact response body was not supplied. The published [Universal SSL limitations](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/ssl/edge-certificates/universal-ssl/limitations.mdx) cover apex and first-level subdomains only on a full setup; deeper names must not be represented as covered. No certificate or DNS route was changed. The existing apex/www marketing Custom Domains remain untouched in the cloud and are now represented accurately in local Wrangler configuration.
+No Cloudflare account access means the certificate status and exact coverage could not be checked in the sandbox. The user reports certificate-pack inspection returned HTTP `403` because the previous token lacked SSL read scope; the exact response body was not supplied. Historical guarded Phase 1 runs subsequently verified an active Universal pack and first-level coverage, including `*.catalystlab.tech`; deeper names are not covered. The published [Universal SSL limitations](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/ssl/edge-certificates/universal-ssl/limitations.mdx) cover apex and first-level subdomains only on a full setup. No certificate or DNS route was changed in this local correction. The existing apex/www marketing Custom Domains remain untouched in the cloud and are represented accurately in local Wrangler configuration.
 
 ## 6. GitHub App — not registered
 
@@ -73,7 +73,7 @@ The Arena Discord connector returned `unsupported`; no application ID, public ke
 
 ## 9–10. Budget and current state
 
-- `BUDGET.md` records all 11 Part 2 resources with `verified` plus an ISO date or `assumed` plus a named fallback; it also records preliminary 10/100/1,000-tenant projections and the first modeled ceiling.
+- `BUDGET.md` records all 11 Part 2 resources with `verified` plus an ISO date or `assumed` plus a named fallback; it also records preliminary 10/100/1,000-tenant projections with selected Supabase Storage egress as the first modeled ceiling, and distinguishes assumptions from absent traffic telemetry.
 - `docs/current-state.md` records what exists, what the plan replaces, and what is kept. Existing Neon workspace persistence and Supabase Auth are preserved; no dual-write migration is implied.
 
 ## Local verification
@@ -86,4 +86,4 @@ The Arena Discord connector returned `unsupported`; no application ID, public ke
 
 ## Next gate
 
-Complete the external prerequisites above, especially Cloudflare account authentication, D1 creation, DNS export and SSL verification. Do not publish Phase 1 routing changes until those facts are reconciled and Phase 0 external acceptance is explicitly complete. The local budget/asset-store gate and Phase 1 code can pass independently; that is not proof that external feasibility or live routing is complete. See [`docs/routing.md`](routing.md) for the remaining checks and rollback.
+Complete the external prerequisites above, especially Cloudflare account authentication, D1 creation and DNS export. Historical guarded Phase 1 routing passed and verified SSL; v2 replacement and 7/7 rerun remain open before revoking either old token. Local Phase 2 is unblocked and does not require the replacement token; only live D1 remains gated behind Phase 0 and Phase 1 credential/routing proof. The local budget/asset-store gate and Phase 1 code do not prove external feasibility or v2 routing. See [`docs/routing.md`](routing.md) for the remaining checks and rollback.

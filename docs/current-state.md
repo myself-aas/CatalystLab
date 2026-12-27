@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 establishes the baseline and feasibility audit; Phase 1 adds local routing scaffolding and configuration without publishing or changing live infrastructure; Phase 2 adds a local D1 control-plane schema. The latest remediation explicitly authorized Phase 2 while live Phase 1 remains blocked; no cloud mutation was performed.
+This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 establishes the baseline and feasibility audit; Phase 1 adds routing scaffolding and configuration (historical guarded live routing passed, while v2 credential/routing proof remains open); local Phase 2 adds and verifies a D1 control-plane schema. Local Phase 2 does not require the token; only live D1 remains gated. No cloud mutation was performed in this local correction.
 
 ## What exists today
 
@@ -21,7 +21,7 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 
 ## What the plan replaces or adds
 
-- Phase 1 adds separate tenant-router, deploy-api, webhook-in and oauth-callback handlers with local health endpoints; no live routes were published. The existing Worker’s API proxy is not a tenant publishing control plane.
+- Phase 1 adds separate tenant-router, deploy-api, webhook-in and oauth-callback handlers with local health endpoints; historical guarded Actions published and verified the four routes. The existing Worker’s API proxy is not a tenant publishing control plane; no routing operation was performed in this local correction.
 - D1 control-plane schema and local tooling are added in Phase 2; a live D1 ID is still unavailable. A tenant asset store, repository bindings runtime, connector credentials, queues, artifact indexing and generation gates are not implemented in the root product. The plan introduces them sequentially.
 - The target control-plane registry is D1, not Supabase or Neon. The current Neon workspace project/revision store remains authoritative for existing workspace data; do not dual-write it into D1 or Supabase. Any future migration requires an explicit boundary and data reconciliation.
 - The plan’s asset-store decision is `ASSET_STORE=supabase` until R2 account activation is proven. No R2 bucket or Supabase Storage bucket was created during this baseline.
@@ -29,7 +29,7 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 
 ## What is kept
 
-- Current public marketing routes and apex/www Custom Domain attachments; no DNS or route was changed. The `catalystlab` Worker and unrelated `researchwithme` / `researchwithme-outbox` scripts are kept.
+- Current public marketing routes and apex/www Custom Domain attachments; historical Phase 1 preserved them, and this local correction changed no DNS or route. The `catalystlab` Worker and unrelated `researchwithme` / `researchwithme-outbox` scripts are kept.
 - Existing React/Vite workspace, Sandpack boundary, owner authorization, revision checks and tests.
 - Existing Supabase Auth integration and public build-time configuration model; do not replace it with tenant cookies or a second identity store.
 - Existing Express/Neon workspace persistence, public route registry, and separate AI chat app.
@@ -41,5 +41,5 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 - The Supabase connector exposes project/health data but not subscription plan, billing method, or egress usage. No new project was created. The plan’s separate Free-project provisioning step remains open; reuse of the connected project is a documented candidate, not a claim that it is Free or a new tenant-data project.
 - The plan says D1 Free Time Travel is 30 days; current public D1 limits document 7 days on Free (30 days on Paid). The budget records the published Free value.
 - The plan’s `static` landing template and `static_form` classifier rule for `landing` are distinct categories; reconcile that classification when Phase 11/12 is reached rather than changing behavior during Phase 0.
-- Phase 1 live acceptance remains blocked: Cloudflare account access, authoritative DNS export, wildcard/route ownership and Universal SSL verification are prerequisites for publishing. The user reports certificate-pack inspection returned HTTP 403 due missing SSL read scope; the exact response body was not supplied. The local route and Worker tests are separate from that external gate.
-- Sequencing deviation: the latest user instruction explicitly authorizes Phase 2 local schema work while Phase 1 live operations are blocked. No live changes are performed, and Phase 3 is not implemented; `ASSET_STORE=supabase` is decided and documented.
+- Phase 1 historical live routing passed; the replacement credential/routing gate is still open: v2 must pass read-only credential verification and routing 7/7 before both old tokens are revoked. The authoritative DNS export remains blocked in the sandbox; the historical user-reported certificate-pack 403 was a missing SSL read scope, not the later guarded live certificate verification. The local route and Worker tests are separate from that external gate.
+- Sequencing: local Phase 2 is explicitly unblocked and does not require the replacement token; only live D1 remains gated behind Phase 0 and Phase 1 credential/routing proof. No live changes were performed in this correction, and Phase 3 is not implemented; `ASSET_STORE=supabase` is decided and documented.

@@ -48,7 +48,12 @@ describe('Phase 2 local D1 control plane', () => {
       { name: 'idx_connections_owner' }, { name: 'idx_generations_prompt' }, { name: 'idx_targets_app' },
     ]);
     const plans = run('scripts/control-plane-db.ts', ['plans', '--persist-to', temporary]);
-    expect(plans).toContain('USING INDEX idx_apps_subdomain');
+    const exactRouting = "EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'";
+    expect(plans).toContain(`[routing] ${exactRouting}`);
+    expect(query(exactRouting)[0].results).toEqual([
+      expect.objectContaining({ detail: 'SEARCH apps USING INDEX idx_apps_subdomain (subdomain=?)' }),
+    ]);
+    expect(plans).toContain('SEARCH apps USING INDEX idx_apps_subdomain (subdomain=?)');
     expect(plans).toContain('USING INDEX idx_connections_expiry');
     expect(plans).toContain('USING INDEX idx_artifacts_retrieve');
     expect(plans).not.toContain('SCAN apps');

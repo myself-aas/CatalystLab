@@ -62,7 +62,7 @@ tenant-router
    ├─ parse hostname → label; reject reserved / invalid / multi-label
    ├─ caches.default.match()          ← hot path: ~0 CPU, 0 D1 rows
    │     └─ miss → D1 indexed point lookup → caches.default.put(60s)
-   ├─ asset fetch: AssetStore (R2 | Supabase Storage) — one interface
+   ├─ asset fetch: AssetStore (Supabase selected | R2 future) — one interface
    ├─ SPA fallback → index.html
    └─ headers: per-profile CSP, Cache-Control, ETag, X-Robots-Tag
 
@@ -77,9 +77,9 @@ oauth-callback ── state verify → code exchange → encrypt → D1
 GENERATION ENGINE (control plane, not request path)
    classify → retrieve skeletons → fetch edit targets → patch → gates → capture
         │                                                              │
-        └──────────────── artifact library (D1 + Vectorize + R2) ◄─────┘
+        └──────────────── artifact library (D1 + Vectorize + assets) ◄─────┘
 
-D1 (control plane)   Supabase (identity · tenant data · fallback assets)
+D1 (control plane)   Supabase (identity · tenant data · selected assets)
 ```
 
 ---
@@ -90,9 +90,9 @@ All figures are Workers Free plan / free tiers. Verify each in Phase 0.
 
 | Resource | Free ceiling | Consequence for design |
 |---|---|---|
-| **Workers requests** | **100,000 / day** (resets 00:00 UTC; over-limit = Error 1027) | The binding constraint. ~4 requests per page view → ~25,000 page views/day platform-wide. Every connector call and webhook consumes this budget. |
+| **Workers requests** | **100,000 / day** (resets 00:00 UTC; over-limit = Error 1027) | ~4 requests per page view → ~25,000 page views/day platform-wide; a later ceiling under the selected Supabase egress model. Every connector call and webhook consumes this budget. |
 | **Workers CPU** | **10 ms per invocation** | **You cannot unzip, parse, or transform an archive inside a Worker.** No tarball extraction, no large JSON parsing, no image processing. |
-| **Workers subrequests** | **50 external `fetch()`** + 1,000 to Cloudflare services, per invocation | Hard cap on fan-out. A connector needing 60 API calls must be chunked across Queue messages. |
+| **Workers subrequests** | **50 external `fetch()`** + 1,000 to Cloudflare services, per invocation | Every external Supabase asset origin fetch counts. Hard cap on fan-out; a connector needing 60 API calls must be chunked across Queue messages. |
 | **D1** | 5M rows read/day, 100,000 rows written/day, 5 GB total, 10 databases | **Queries FAIL when exceeded** (enforced since 2026-09-01) until midnight UTC. Router and connector layer must degrade, never 500. |
 | **KV** | 100,000 reads/day, **1,000 writes/day**, 1,000 deletes/day, 1 GB | Writes are scarce. Never use KV for counters, sessions, or per-request state. |
 | **R2** | 10 GB-month, 1M Class A ops/month, 10M Class B ops/month, free egress | **Activation may require a billing profile with a payment method.** Verify before designing around it. |
@@ -100,7 +100,7 @@ All figures are Workers Free plan / free tiers. Verify each in Phase 0.
 | **Durable Objects** | 5 GB storage, 5M rows read/day, 100k written/day | Available on Free. Use sparingly for per-tenant serialization if needed. |
 | **Cron Triggers** | Included | Cache warming, token refresh, Supabase keep-alive, budget rollups, webhook retry sweeps. |
 | **GitHub Actions** | 2,000 min/month private repos, unlimited public | Free CI. Use it for all CPU-heavy work. |
-| **Supabase** | ~500 MB Postgres, ~1 GB storage, 2 active projects, **pauses after ~7 days inactivity**, no backups | Verify current numbers at supabase.com/pricing before committing. |
+| **Supabase** | ~500 MB Postgres, ~1 GB Storage, ~5 GB database egress and ~5 GB cached Storage egress/month, 2 active projects, **pauses after ~7 days inactivity**, no backups | Selected `ASSET_STORE=supabase`: Storage egress is the first modeled ceiling; ~5,000 page loads/month at 1 MB origin egress/page, and ~500 apps at 2 MB/app retained. See `BUDGET.md` for assumptions and cache sensitivity. |
 
 **Explicitly unavailable — do not design around them:** Workers Paid, Workers for Platforms, Containers, Analytics Engine, Load Balancing, Argo, Cache Reserve, Advanced Certificate Manager, Total TLS, Cloudflare for SaaS, Zero Trust paid seats, GitHub Enterprise, Vercel Pro, any paid connector tier.
 
@@ -137,9 +137,9 @@ Violating any of these is a defect, not a tradeoff.
 | OAuth state / PKCE verifiers | **D1, 10-min TTL** | Single-use, verifiable |
 | Webhook deliveries (idempotency) | **D1** | Dedupe keys, 7-day retention |
 | Audit log | **D1** | Append-only |
-| Artifact library (templates, sections, components, CSS) | **D1 metadata + R2 bodies + Vectorize embeddings** | Retrieval needs vectors; bodies are large |
+| Artifact library (templates, sections, components, CSS) | **D1 metadata + asset-store bodies (selected Supabase Storage; R2 unselected) + Vectorize embeddings** | Retrieval needs vectors; bodies are large |
 | Generation records (prompt hash, patch, gates, token counts) | **D1** | Instrumentation and cache |
-| Tenant asset bytes | **R2 if activatable, else Supabase Storage** | Behind one `AssetStore` interface |
+| Tenant asset bytes | **Supabase Storage (selected); R2 unverified and unselected** | Behind one `AssetStore` interface |
 | User identity, sessions | **Supabase Auth** | Do not build auth |
 | Tenant app data | **Supabase Postgres** | D1 is the control plane |
 | Analytics rollups | **D1** (written by Cron) | Analytics Engine is paid |
@@ -156,14 +156,14 @@ The useful axis is not "what kind of site is it" but "what does it need at runti
 
 | Category | Examples | Needs | Verdict |
 |---|---|---|---|
-| Marketing / landing | Product page, SaaS homepage | R2 assets only | Ideal |
-| Personal / portfolio | Dev portfolio, photographer gallery | R2 assets | Ideal |
-| Blog (SSG) | Astro/Hugo/Eleventy output | R2 assets | Ideal |
-| Documentation | API docs, handbook | R2 + client-side search index | Ideal |
-| Link-in-bio / one-pager | Creator links, event page | R2 assets | Ideal |
-| Resume / CV | Static PDF + HTML | R2 assets | Ideal |
-| Menu / catalog (read-only) | Restaurant menu, price list | R2 assets | Ideal |
-| Coming-soon / waitlist page | Pre-launch | R2 + one form endpoint | Ideal |
+| Marketing / landing | Product page, SaaS homepage | Supabase Storage assets only (selected) | Ideal |
+| Personal / portfolio | Dev portfolio, photographer gallery | Supabase Storage assets | Ideal |
+| Blog (SSG) | Astro/Hugo/Eleventy output | Supabase Storage assets | Ideal |
+| Documentation | API docs, handbook | Supabase Storage + client-side search index | Ideal |
+| Link-in-bio / one-pager | Creator links, event page | Supabase Storage assets | Ideal |
+| Resume / CV | Static PDF + HTML | Supabase Storage assets | Ideal |
+| Menu / catalog (read-only) | Restaurant menu, price list | Supabase Storage assets | Ideal |
+| Coming-soon / waitlist page | Pre-launch | Supabase Storage + one form endpoint | Ideal |
 
 Zero CPU risk, zero D1 rows on the hot path, cacheable forever. This is the platform's sweet spot.
 
@@ -351,7 +351,7 @@ interface CapabilityFlags {
 - `curl -I https://www.catalystlab.tech` → unaffected marketing site
 - `curl -I https://a.b.catalystlab.tech` → ordinary curl `000`, no HTTP response (TLS alert 40; deeper names need paid ACM)
 
-**Current credential gate:** An authorized operator must API-create `clab-ops-ci-v2` with two policies, five grants, exact account/zone resources and `expires_on: "2027-03-27T00:00:00Z"`; verify exact detail before GitHub `Production` installation. The read-only credential workflow must pass, then Phase 1 must pass 7/7 with that verified ID before revoking both old tokens. See `docs/routing.md` for the 404-grant vs five-grant diagnostic and operator handoff.
+**Current credential gate:** An authorized operator must API-create `clab-ops-ci-v2` with two policies, five grants, exact account/zone resources and explicit `expires_on: "2027-03-27T00:00:00Z"` in the API request body; dashboard expiry selection failed on both prior tokens. Verify exact detail before GitHub `Production` installation. The read-only credential workflow must pass, then Phase 1 must pass 7/7 with that verified ID before revoking both old tokens. See `docs/routing.md` for the 404-grant vs five-grant diagnostic and operator handoff.
 
 **Rollback:** Delete the wildcard record and route; control-plane routes are independent.
 
@@ -373,7 +373,7 @@ interface CapabilityFlags {
 
 **Files:** `migrations/*.sql`, `scripts/seed.ts`, `docs/query-plans.md`
 
-**Acceptance:** Migrations run clean from empty. The exact query is `EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'`; it must show `USING INDEX idx_apps_subdomain`, never `SCAN apps`. Rows-read-per-request documented. Live D1 remains gated behind Phase 0 and the Phase 1 credential/routing proof.
+**Acceptance:** Migrations run clean from empty. The exact query is `EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'`; it must show `USING INDEX idx_apps_subdomain`, never `SCAN apps`. Rows-read-per-request documented. Local Phase 2 is unblocked and does not require the token; only live D1 remains gated behind Phase 0 and the Phase 1 credential/routing proof.
 
 **Rollback:** `wrangler d1 delete` + recreate.
 
@@ -383,13 +383,21 @@ interface CapabilityFlags {
 
 ## PHASE 3 — Asset store abstraction
 
-**Goal:** One interface, two backends, so the R2 decision never blocks progress.
+**Goal:** One interface, two backends, so the R2 decision never blocks progress. `ASSET_STORE=supabase` is selected; R2 remains unverified and unselected. This is the future Phase 3 contract, not an implementation in Phase 2.
 
 **Steps:**
 
-1. Define the interface:
+1. Define the interface with the shared obligations below (not only in `SupabaseAssetStore`):
 
 ```ts
+/**
+ * Shared read contract: every read (get and head, including ranges) checks
+ * caches.default.match() before origin; only a miss may call the backend.
+ * Hashed assets: public, max-age=31536000, immutable; HTML: no-cache.
+ * On an origin cache miss, increment a per-app D1 egress counter so no noisy
+ * tenant can exhaust the shared allowance. R2 may no-op origin egress metering
+ * (free egress); it must still honor the shared cache and header contract.
+ */
 export interface AssetStore {
   put(key: string, body: ReadableStream | ArrayBuffer, opts: { contentType: string; cacheControl: string }): Promise<void>;
   get(key: string, range?: { offset: number; length?: number }): Promise<{ body: ReadableStream; etag: string; size: number } | null>;
@@ -398,18 +406,20 @@ export interface AssetStore {
 }
 ```
 
-2. Implement `R2AssetStore` and `SupabaseAssetStore`.
+2. Implement `R2AssetStore` and `SupabaseAssetStore`; Supabase is selected now. R2 can no-op applicable Supabase-origin obligations (including origin egress metering and external-`fetch()` accounting for its binding), not the common cache/header rules. Backend choice must not require callers to know about metering.
 3. Select via `ASSET_STORE` env var. **No call site may import a concrete implementation.**
 4. Layout: `apps/<app_id>/<version_id>/<relative-path>`.
-5. Cache headers: `public, max-age=31536000, immutable` for content-hashed assets; `no-cache` for HTML.
+5. Cache headers: `public, max-age=31536000, immutable` for content-hashed assets; `no-cache` for HTML. Every `get`/`head` read must call `caches.default.match()` before contacting origin, including range reads; only a cache miss can reach origin. Preserve range/conditional semantics and do not let a partial response poison a full-response cache entry.
+6. The Supabase implementation increments a **per-app D1 egress counter on origin cache miss** (a miss of `caches.default` that reaches the origin), not on an edge hit. Every origin miss triggers a counter update: count transferred response bytes against that app (zero for a failed/no-body origin request); enforce a per-app cap before further origin reads so one noisy tenant cannot exhaust the shared allowance. At that cap, use cached content or a static/429 response, not a platform-wide failure. Use D1, not KV, for durable counters. R2 may no-op egress metering because its egress is free; the interface obligation and cache behavior remain.
+7. Add a **hard build gate**: reject entry HTML referencing **more than 40 distinct same-origin asset URLs** (40 passes; 41 fails). Count asset references, not navigation links; deduplicate repeated references to the same asset. Every external Supabase asset `fetch()` consumes the **50 external subrequests per invocation** ceiling; reserve 10 for HTML, control-plane or other calls if fan-out is coalesced. The gate applies to both backends; R2 does not consume external `fetch()` quota for its native binding.
 
 **Files:** `src/storage/index.ts`, `src/storage/r2.ts`, `src/storage/supabase.ts`
 
-**Acceptance:** The same test suite passes against both backends. Switching `ASSET_STORE` requires no code change.
+**Acceptance:** The same test suite passes against both backends. Switching `ASSET_STORE` requires no code change. Tests must prove cache-before-origin for `get`/`head` (including a range), hashed/HTML headers, per-app origin-miss metering/noisy-tenant isolation (or documented R2 no-op), and rejection of entry HTML with 41 same-origin asset references. These are Phase 3 tests to add when implementation starts.
 
 **Rollback:** Revert the env var.
 
-**Budget:** R2 Class A/B ops, or Supabase storage + egress.
+**Budget:** Selected Supabase: ~1 GB Storage, ~5 GB/month metered Storage egress; 50 external `fetch()` per invocation. R2 Class A/B ops and free egress are a future, unselected alternative.
 
 ---
 
@@ -424,7 +434,7 @@ export interface AssetStore {
 3. CLI uploads **file-by-file** or in bounded batches to `POST /api/apps/:id/files`. One small write per invocation.
 4. Worker validates the manifest, writes via `AssetStore`, inserts `versions`, flips `status = active`, updates `apps.current_version`.
 5. Enqueue → consumer purges `caches.default` for the hostname and warms the route.
-6. Document quota math: a 200-file deploy ≈ 200 requests (0.2% of daily budget) + 200 Class A ops. Cap deploys per user per day accordingly.
+6. Document quota math: a 200-file deploy ≈ 200 upload requests (0.2% of the daily Worker budget) with file-by-file uploads; selected Supabase has no R2 Class A ops, but retained Storage and origin egress still apply. The 200 Class A ops are a future R2-only alternative, not a selected cost. Cap deploys per user per day accordingly.
 
 **Files:** `src/api/apps.ts`, `src/api/files.ts`, `packages/cli/src/deploy.ts`, `src/queue/postdeploy.ts`
 
@@ -432,7 +442,7 @@ export interface AssetStore {
 
 **Rollback:** `versions.status = superseded`; repoint `apps.current_version`.
 
-**Budget:** ~200 requests + 200 Class A ops per deploy.
+**Budget:** ~200 upload requests per 200-file deploy; selected Supabase also consumes retained Storage and, on later origin reads, metered egress. R2’s 200 Class A ops are unselected.
 
 ---
 
@@ -949,7 +959,7 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 
 1. Workers Logs + `wrangler tail` for debugging.
 2. **Cron every 15 min:** read D1 `rows_read`/`rows_written` deltas, write a rollup row, alert at 70% of any ceiling.
-3. **Surface live:** requests today / 100,000 · D1 rows read / 5M · rows written / 100k · KV writes / 1,000 · R2 storage / 10 GB · Queue ops / 10,000 · GitHub Actions minutes / 2,000.
+3. **Surface live:** requests today / 100,000 · D1 rows read / 5M · rows written / 100k · KV writes / 1,000 · selected Supabase Storage / ~1 GB and metered Storage egress / ~5 GB/month (separate from DB egress) · Queue ops / 10,000 · GitHub Actions minutes / 2,000. R2 storage / 10 GB is an unselected alternative; no usage is claimed without telemetry.
 4. **Supabase keep-alive:** Cron pings daily so the free project does not pause after ~7 days of inactivity. Without this, logins break silently.
 5. **Supabase backup:** free tier has no backups. Nightly Cron exports critical tables to the asset bucket or a private GitHub repo via API.
 6. **Per-connector metrics:** calls, failures, p50/p95, breaker state — D1 rollups.
@@ -1212,4 +1222,4 @@ Each one silently destroys the design.
 
 # PART 14 — FIRST ACTION
 
-Begin with **Phase 0, step 1**: attempt R2 activation and record the exact outcome. Everything downstream branches on that single fact.
+Begin with **Phase 0, step 1**: attempt R2 activation and record the exact outcome. The recorded selection is `ASSET_STORE=supabase`; R2 remains unverified and unselected. Local Phase 2 does not wait for that account verification or the replacement token; only live D1 remains gated.
