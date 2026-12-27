@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "zone": "catalystlab.tech",
+  "source": "workspace-placeholder",
+  "status": "blocked",
+  "recordCount": null,
+  "records": [],
+  "reservedLabels": [
+    "@",
+    "api",
+    "auth",
+    "hooks",
+    "staging",
+    "www"
+  ],
+  "reason": "Cloudflare authentication unavailable; Wrangler did not access the zone. The empty records array means unverified, not an empty DNS zone. Listed labels are known from the plan or repository, not a complete DNS export."
+}

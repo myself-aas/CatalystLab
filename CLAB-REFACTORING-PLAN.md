@@ -1,0 +1,1211 @@
+# CLAB — MASTER REFACTORING PLAN
+
+## Multi-tenant webapp publishing platform on `catalystlab.tech`
+
+### Target: zero-cost stack · template-first generation · retrieval-driven token economy
+
+---
+
+## Document control
+
+| Field | Value |
+|---|---|
+| Project | CLab (Catalyst Lab) |
+| Zone | `catalystlab.tech` |
+| Plan type | Refactoring plan (assumes an existing codebase) |
+| Stack constraint | Zero cost — no funding, no credit card |
+| Audience | AI coding agent + human reviewer |
+| Version | 1.0 |
+
+---
+
+# PART 0 — HOW TO USE THIS DOCUMENT
+
+This is a **refactoring plan**, not a greenfield spec. Each phase assumes an existing codebase and states:
+
+- **Verify first** — what to inspect before changing anything
+- **Target state** — what "done" looks like
+- **Steps** — ordered, concrete, executable
+- **Files** — what is created or modified
+- **Acceptance** — the test that proves it
+- **Rollback** — how to undo
+- **Budget** — which free-tier ceiling it consumes
+
+**Execution rules for the agent:**
+
+1. Do not start a phase until the previous phase's acceptance criteria pass.
+2. Do not skip Phase 0. It can invalidate the entire architecture.
+3. Do not write application code before Phase 8. Phases 1–7 are infrastructure and security; building the generation engine on an unstable base guarantees a rewrite.
+4. Every phase ends with a commit, a passing test, and an updated `BUDGET.md`.
+5. When a phase's "Verify first" reveals the codebase differs from the assumption, **reconcile in writing before coding**.
+
+---
+
+# PART 1 — TARGET ARCHITECTURE
+
+```
+                        ┌─────────────────────────────────────────────┐
+                        │ CONTROL-PLANE HOSTNAMES (explicit records)  │
+                        │ api.catalystlab.tech    → deploy-api        │
+                        │ hooks.catalystlab.tech  → webhook-in        │
+                        │ auth.catalystlab.tech   → oauth-callback    │
+                        │ (more-specific routes beat the wildcard)    │
+                        └─────────────────────────────────────────────┘
+
+Browser ── https://alice.catalystlab.tech
+   │
+   ▼  Cloudflare edge
+   │  DNS:   AAAA * → 100::  (Proxied, dummy origin)
+   │  Route: *.catalystlab.tech/*  →  tenant-router   [10 ms CPU budget]
+   ▼
+tenant-router
+   ├─ parse hostname → label; reject reserved / invalid / multi-label
+   ├─ caches.default.match()          ← hot path: ~0 CPU, 0 D1 rows
+   │     └─ miss → D1 indexed point lookup → caches.default.put(60s)
+   ├─ asset fetch: AssetStore (R2 | Supabase Storage) — one interface
+   ├─ SPA fallback → index.html
+   └─ headers: per-profile CSP, Cache-Control, ETag, X-Robots-Tag
+
+deploy-api ──┬── GitHub App (installation tokens, 1h TTL)
+             ├── Connector framework (OAuth2+PKCE, AES-GCM at rest)
+             ├── MCP client (Streamable HTTP, ≤5 tool calls/invocation)
+             └── Queue → post-deploy: purge, warm, rollup
+
+webhook-in  ── HMAC-SHA256 (GitHub) / Ed25519 (Discord) → dedupe → enqueue → ACK
+oauth-callback ── state verify → code exchange → encrypt → D1
+
+GENERATION ENGINE (control plane, not request path)
+   classify → retrieve skeletons → fetch edit targets → patch → gates → capture
+        │                                                              │
+        └──────────────── artifact library (D1 + Vectorize + R2) ◄─────┘
+
+D1 (control plane)   Supabase (identity · tenant data · fallback assets)
+```
+
+---
+
+# PART 2 — FREE-TIER CEILINGS (treat as physics, not guidelines)
+
+All figures are Workers Free plan / free tiers. Verify each in Phase 0.
+
+| Resource | Free ceiling | Consequence for design |
+|---|---|---|
+| **Workers requests** | **100,000 / day** (resets 00:00 UTC; over-limit = Error 1027) | The binding constraint. ~4 requests per page view → ~25,000 page views/day platform-wide. Every connector call and webhook consumes this budget. |
+| **Workers CPU** | **10 ms per invocation** | **You cannot unzip, parse, or transform an archive inside a Worker.** No tarball extraction, no large JSON parsing, no image processing. |
+| **Workers subrequests** | **50 external `fetch()`** + 1,000 to Cloudflare services, per invocation | Hard cap on fan-out. A connector needing 60 API calls must be chunked across Queue messages. |
+| **D1** | 5M rows read/day, 100,000 rows written/day, 5 GB total, 10 databases | **Queries FAIL when exceeded** (enforced since 2026-09-01) until midnight UTC. Router and connector layer must degrade, never 500. |
+| **KV** | 100,000 reads/day, **1,000 writes/day**, 1,000 deletes/day, 1 GB | Writes are scarce. Never use KV for counters, sessions, or per-request state. |
+| **R2** | 10 GB-month, 1M Class A ops/month, 10M Class B ops/month, free egress | **Activation may require a billing profile with a payment method.** Verify before designing around it. |
+| **Queues** | 10,000 operations/day, 24h retention, 10,000 queues | Available on Free. Your only async fan-out mechanism. |
+| **Durable Objects** | 5 GB storage, 5M rows read/day, 100k written/day | Available on Free. Use sparingly for per-tenant serialization if needed. |
+| **Cron Triggers** | Included | Cache warming, token refresh, Supabase keep-alive, budget rollups, webhook retry sweeps. |
+| **GitHub Actions** | 2,000 min/month private repos, unlimited public | Free CI. Use it for all CPU-heavy work. |
+| **Supabase** | ~500 MB Postgres, ~1 GB storage, 2 active projects, **pauses after ~7 days inactivity**, no backups | Verify current numbers at supabase.com/pricing before committing. |
+
+**Explicitly unavailable — do not design around them:** Workers Paid, Workers for Platforms, Containers, Analytics Engine, Load Balancing, Argo, Cache Reserve, Advanced Certificate Manager, Total TLS, Cloudflare for SaaS, Zero Trust paid seats, GitHub Enterprise, Vercel Pro, any paid connector tier.
+
+---
+
+# PART 3 — INVARIANTS
+
+Violating any of these is a defect, not a tradeoff.
+
+1. **One wildcard DNS record, one wildcard route.** No per-tenant DNS, certs, or routes. Ever.
+2. **Tenant code is untrusted.** Every uploaded byte, imported repo, and connector response is hostile input.
+3. **No tenant may ever obtain a connector token, OAuth refresh token, GitHub installation token, or platform secret.** Credentials exist only in the control plane.
+4. **No Worker invocation may exceed 10 ms CPU.** CPU-bound work moves to the CLI, GitHub Actions, or a bounded Queue consumer.
+5. **No dual writes.** Every fact has exactly one authoritative store.
+6. **Raw CSS values exist only in `tokens.css`.** Everything else references `var(--…)`.
+7. **The agent never re-emits unchanged code.** Edits are patches against retrieved artifacts.
+8. **Structure is shareable; content is not.** Only scrubbed structural artifacts enter the shared library.
+9. **Free-tier exhaustion degrades, never 500s.** D1 quota errors serve cached content or a static page.
+10. **Gates are cheaper than instructions.** Enforce quality in code, not in the prompt.
+
+---
+
+# PART 4 — DATA OWNERSHIP MATRIX
+
+| Fact | Authoritative store | Rationale |
+|---|---|---|
+| App registry (id, subdomain, owner, status) | **D1** | Edge-local, no cold start, no pausing, 30-day Time Travel |
+| Version manifest (asset prefix, entry, size, status) | **D1** | Read on deploy, not per request |
+| Subdomain reservations (TTL holds) | **D1** | Needs atomic `UNIQUE` |
+| Routing lookup (hostname → app) | **D1**, fronted by Cache API | 5M rows/day ample; cache absorbs hot path |
+| Repo bindings (app ↔ GitHub) | **D1** | Control-plane fact |
+| Connector registry, connections, scopes | **D1** | Control-plane fact |
+| Encrypted connector tokens | **D1 (ciphertext only)** | Never KV (no encryption at rest, 1k writes/day) |
+| OAuth state / PKCE verifiers | **D1, 10-min TTL** | Single-use, verifiable |
+| Webhook deliveries (idempotency) | **D1** | Dedupe keys, 7-day retention |
+| Audit log | **D1** | Append-only |
+| Artifact library (templates, sections, components, CSS) | **D1 metadata + R2 bodies + Vectorize embeddings** | Retrieval needs vectors; bodies are large |
+| Generation records (prompt hash, patch, gates, token counts) | **D1** | Instrumentation and cache |
+| Tenant asset bytes | **R2 if activatable, else Supabase Storage** | Behind one `AssetStore` interface |
+| User identity, sessions | **Supabase Auth** | Do not build auth |
+| Tenant app data | **Supabase Postgres** | D1 is the control plane |
+| Analytics rollups | **D1** (written by Cron) | Analytics Engine is paid |
+
+**Anti-pattern:** mirroring the app registry into Supabase "for safety." Guaranteed drift. A Supabase copy must be a read-only projection rebuilt by Cron.
+
+---
+
+# PART 5 — WEBSITE CATEGORY TAXONOMY
+
+The useful axis is not "what kind of site is it" but "what does it need at runtime."
+
+## Tier 0 — Pure static (fully supported, zero backend)
+
+| Category | Examples | Needs | Verdict |
+|---|---|---|---|
+| Marketing / landing | Product page, SaaS homepage | R2 assets only | Ideal |
+| Personal / portfolio | Dev portfolio, photographer gallery | R2 assets | Ideal |
+| Blog (SSG) | Astro/Hugo/Eleventy output | R2 assets | Ideal |
+| Documentation | API docs, handbook | R2 + client-side search index | Ideal |
+| Link-in-bio / one-pager | Creator links, event page | R2 assets | Ideal |
+| Resume / CV | Static PDF + HTML | R2 assets | Ideal |
+| Menu / catalog (read-only) | Restaurant menu, price list | R2 assets | Ideal |
+| Coming-soon / waitlist page | Pre-launch | R2 + one form endpoint | Ideal |
+
+Zero CPU risk, zero D1 rows on the hot path, cacheable forever. This is the platform's sweet spot.
+
+## Tier 1 — Static + a form endpoint (fully supported)
+
+| Category | Needs | Verdict |
+|---|---|---|
+| Contact form | One control-plane endpoint → D1 or connector | Supported |
+| Waitlist / email capture | Endpoint + Supabase table | Supported |
+| Survey / quiz / poll | Endpoint + D1 | Supported |
+| Feedback / bug report | Endpoint + D1 | Supported |
+| RSVP / registration | Endpoint + D1 | Supported |
+| Newsletter signup | Endpoint + external ESP connector | Supported (sending is the constraint, not capture) |
+
+One POST per submission, no CPU risk. Cap submissions per tenant per day.
+
+## Tier 2 — Client-side SPA (fully supported)
+
+| Category | Examples | Verdict |
+|---|---|---|
+| Productivity tools | Todo, notes, kanban, pomodoro | Supported (localStorage) |
+| Calculators / converters | Loan, unit, tax | Supported |
+| Editors | Markdown, JSON, regex tester | Supported |
+| Dev utilities | Base64, JWT decoder, diff viewer | Supported |
+| Games | Canvas/WebGL, puzzle, arcade | Supported |
+| Data viz | Charts over static JSON | Supported |
+| Study tools | Flashcards, spaced repetition | Supported |
+| Generators | Color palette, QR, CSS | Supported |
+
+Needs SPA fallback routing and a safe CSP. CPU stays on the client.
+
+## Tier 3 — Data-backed app (supported via Supabase Postgres)
+
+| Category | Examples | Verdict |
+|---|---|---|
+| CRM / contacts | Lead tracker, client list | Supported |
+| Inventory / stock | Small-business stock tracker | Supported |
+| Booking / appointments | Salon, clinic, tutor slots | Supported |
+| Finance tracking | Expenses, invoices, budgets | Supported |
+| Habit / fitness tracking | Streaks, workouts | Supported |
+| Project management | Tasks, boards, sprints | Supported |
+| Job board / directory | Listings + filters | Supported |
+| LMS / course platform | Lessons, progress | Caveat: 500 MB DB cap |
+| Community forum | Threads, posts | Caveat: DB cap + moderation burden |
+| Marketplace | Listings, messaging | Caveat: needs payments → Tier 7 |
+
+Requires Supabase Auth + RLS. Tenant app data goes in Supabase, never D1.
+
+## Tier 4 — Auth-gated / multi-user (supported, higher risk)
+
+| Category | Examples | Verdict |
+|---|---|---|
+| Membership site | Gated content | Supported (gating only) |
+| Customer portal | Ticket status, account view | Supported |
+| Admin panel | Internal CRUD | Supported |
+| Internal tool | Ops dashboard | Supported |
+| Multi-tenant SaaS | The platform itself | Caveat: needs real isolation |
+
+Gate behind review. Vibe-coded auth is the most common source of broken access control.
+
+## Tier 5 — Integration-backed (supported, rate-limited)
+
+| Category | Connector | Verdict |
+|---|---|---|
+| Notion-as-CMS blog | Notion API | Supported (cache aggressively) |
+| Google Sheets as CMS | Sheets API | Supported (cache 5–15 min) |
+| Airtable-backed directory | Airtable API | Supported |
+| Docs generated from a repo | GitHub Contents API | Supported |
+| Deploy status dashboard | Vercel / Cloudflare API | Supported |
+| Notification app | Slack / Discord webhook | Supported |
+| Supabase-backed dashboard | Supabase REST | Supported |
+
+Every one is an external subrequest against the 50-per-invocation cap. Cache is mandatory.
+
+## Tier 6 — AI-powered (partially supported — verify quotas first)
+
+| Category | Verdict |
+|---|---|
+| Chatbot / RAG over own docs | Caveat: needs Workers AI + Vectorize; confirm free allocation |
+| Summarizer / rewriter | Caveat: same |
+| Semantic search | Caveat: Vectorize free tier is small |
+| Image generation | Caveat: per-request cost; not viable at scale on free |
+| AI agent with tool calls | Caveat: bounded to ~5 tool calls per invocation |
+
+Do not advertise this tier until actual free-tier consumption is measured.
+
+## Tier 7 — Not hostable on this stack
+
+| Category | Why it fails |
+|---|---|
+| Video streaming / transcoding | Stream is paid; 10 ms CPU forbids transcoding |
+| Large media / file hosting | R2 free tier is 10 GB total; Supabase 1 GB |
+| E-commerce with payments | Needs Stripe/Paddle KYC + webhook infra |
+| Outbound email at scale | Email Routing is inbound; outbound needs a paid or third-party ESP |
+| Real-time collaboration | Needs Durable Objects + WebSockets; free DO limits make this fragile |
+| Server-side rendering of large pages | 10 ms CPU ceiling |
+| PDF / image / CSV processing server-side | 10 ms CPU ceiling |
+| Arbitrary server processes / containers | Containers are paid |
+| Search over large corpora | Vectorize free tier is too small |
+| Anything needing `*.sub.catalystlab.tech` | Universal SSL covers first level only |
+
+## Category enum and capability flags
+
+```ts
+type Category =
+  | "static"        // Tier 0 — no backend
+  | "static_form"   // Tier 1 — one endpoint
+  | "spa"           // Tier 2 — client-side only
+  | "data_app"      // Tier 3 — Supabase Postgres + Auth
+  | "gated"         // Tier 4 — auth required, review gate
+  | "integration"   // Tier 5 — connectors, cache mandatory
+  | "ai";           // Tier 6 — quota-gated, opt-in
+
+interface CapabilityFlags {
+  spa: boolean;              // enable index.html fallback
+  needsApi: boolean;         // route /api/* to control plane
+  needsDb: boolean;          // provision/attach Supabase
+  needsAuth: boolean;        // require Supabase Auth
+  connectors: string[];      // allowlisted connector slugs
+  cacheTtl: number;          // seconds — mandatory for "integration"
+  cpuRisk: "low" | "medium" | "high";
+  requiresReview: boolean;   // true for "gated" and "ai"
+  cspProfile: "web" | "discord";
+}
+```
+
+---
+
+# WORKSTREAM A — EDGE & SERVING
+
+## PHASE 0 — Baseline audit and feasibility gates
+
+**Goal:** Establish what is actually true before designing around it.
+
+**Steps:**
+
+1. **Attempt R2 activation.** Record the exact outcome. If a billing profile with a payment method is required, set `ASSET_STORE=supabase` and stop designing around R2.
+2. **Create a Supabase free project.** Record actual limits: DB size, storage, egress, project cap, inactivity-pause window. Record whether a card was required.
+3. **Create a D1 database.** Confirm the account is on Workers Free. Record the plan explicitly.
+4. **Enumerate all DNS records** on `catalystlab.tech`. Export to `docs/dns-baseline.json`. Every existing label becomes reserved.
+5. **Confirm Universal SSL status.** It must cover apex + first-level subdomains only.
+6. **Register a GitHub App** (not an OAuth App). Record App ID, client ID, client secret, webhook secret, private key.
+7. **Register OAuth clients** for Google, Notion, Vercel, Supabase. Record each provider's verification requirement and unverified-app user cap.
+8. **Create a Discord application.** Record application ID, public key, bot token.
+9. **Write `BUDGET.md`** containing the Part 2 ceiling table, each row annotated `verified` or `assumed` with a fallback.
+10. **Write `docs/current-state.md`**: what exists today, what this plan replaces, what is kept.
+
+**Files:** `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, `docs/feasibility.md`
+
+**Acceptance:** Every row in `BUDGET.md` is `verified` or has a named fallback. `ASSET_STORE` is decided and recorded.
+
+**Rollback:** None needed — read-only plus one D1 database.
+
+**Budget:** 0 requests.
+
+---
+
+## PHASE 1 — Hostname and routing foundation
+
+**Goal:** Separate control-plane traffic from tenant traffic so the wildcard never swallows the API.
+
+**Verify first:** Does any Worker currently own `*.catalystlab.tech/*`? Are `api`, `hooks`, `auth` already in DNS?
+
+**Steps:**
+
+1. Add wildcard record: type `AAAA`, name `*`, content `100::`, **Proxied**.
+2. Add route `*.catalystlab.tech/*` → `tenant-router`.
+3. Add **explicit** proxied records + more-specific routes:
+   - `api.catalystlab.tech/*` → `deploy-api`
+   - `hooks.catalystlab.tech/*` → `webhook-in`
+   - `auth.catalystlab.tech/*` → `oauth-callback`
+4. Document route precedence: more-specific routes win over the wildcard.
+5. Implement `GET /__health` on each Worker: build SHA, route pattern, binding status, estimated remaining daily request budget.
+6. Disable `workers.dev` subdomains for all production Workers.
+7. Add `www.catalystlab.tech` handling — the wildcard does not cover it; it must keep serving the marketing site.
+
+**Files:** `wrangler.jsonc` (per Worker), `src/health.ts`, `docs/routing.md`
+
+**Acceptance:**
+
+- `curl -I https://anything.catalystlab.tech/__health` → 200, valid cert, no warning
+- `curl -I https://hooks.catalystlab.tech/__health` → reaches `webhook-in`, not the router
+- `curl -I https://www.catalystlab.tech` → unaffected marketing site
+- `curl -I https://a.b.catalystlab.tech` → clean 404 (deeper names need paid ACM)
+
+**Rollback:** Delete the wildcard record and route; control-plane routes are independent.
+
+**Budget:** 0.
+
+---
+
+## PHASE 2 — Control-plane schema
+
+**Goal:** A D1 schema where the router's only hot query is a single indexed point lookup.
+
+**Steps:**
+
+1. Create migrations under `migrations/0001_init.sql` … `0004_library.sql`.
+2. Apply the full schema (Part 8).
+3. **Prove index coverage:** run `EXPLAIN QUERY PLAN` on the routing lookup and paste the output into `docs/query-plans.md`. A table scan on `apps` is a defect — at 1,000 apps it burns 1,000 rows per cache miss.
+4. Write a seed script creating one demo tenant end-to-end.
+5. Add a `db:reset` script that drops and rebuilds from migrations.
+
+**Files:** `migrations/*.sql`, `scripts/seed.ts`, `docs/query-plans.md`
+
+**Acceptance:** Migrations run clean from empty. `EXPLAIN QUERY PLAN` shows `USING INDEX idx_apps_subdomain`. Rows-read-per-request documented.
+
+**Rollback:** `wrangler d1 delete` + recreate.
+
+**Budget:** ~10 rows written per seed run.
+
+---
+
+## PHASE 3 — Asset store abstraction
+
+**Goal:** One interface, two backends, so the R2 decision never blocks progress.
+
+**Steps:**
+
+1. Define the interface:
+
+```ts
+export interface AssetStore {
+  put(key: string, body: ReadableStream | ArrayBuffer, opts: { contentType: string; cacheControl: string }): Promise<void>;
+  get(key: string, range?: { offset: number; length?: number }): Promise<{ body: ReadableStream; etag: string; size: number } | null>;
+  head(key: string): Promise<{ etag: string; size: number; contentType: string } | null>;
+  deletePrefix(prefix: string): Promise<void>;
+}
+```
+
+2. Implement `R2AssetStore` and `SupabaseAssetStore`.
+3. Select via `ASSET_STORE` env var. **No call site may import a concrete implementation.**
+4. Layout: `apps/<app_id>/<version_id>/<relative-path>`.
+5. Cache headers: `public, max-age=31536000, immutable` for content-hashed assets; `no-cache` for HTML.
+
+**Files:** `src/storage/index.ts`, `src/storage/r2.ts`, `src/storage/supabase.ts`
+
+**Acceptance:** The same test suite passes against both backends. Switching `ASSET_STORE` requires no code change.
+
+**Rollback:** Revert the env var.
+
+**Budget:** R2 Class A/B ops, or Supabase storage + egress.
+
+---
+
+## PHASE 4 — Publish pipeline (CPU-safe)
+
+**Goal:** Publish without ever unzipping inside a Worker.
+
+**Steps:**
+
+1. `POST /api/apps` → validate subdomain → reserve → `apps` row `pending`.
+2. **Move all extraction to the client.** The CLI or GitHub Action: extracts, validates paths (reject `..`, absolute, symlinks), rejects files > 5 MiB, computes SHA-256, precompresses gzip/brotli, emits a manifest.
+3. CLI uploads **file-by-file** or in bounded batches to `POST /api/apps/:id/files`. One small write per invocation.
+4. Worker validates the manifest, writes via `AssetStore`, inserts `versions`, flips `status = active`, updates `apps.current_version`.
+5. Enqueue → consumer purges `caches.default` for the hostname and warms the route.
+6. Document quota math: a 200-file deploy ≈ 200 requests (0.2% of daily budget) + 200 Class A ops. Cap deploys per user per day accordingly.
+
+**Files:** `src/api/apps.ts`, `src/api/files.ts`, `packages/cli/src/deploy.ts`, `src/queue/postdeploy.ts`
+
+**Acceptance:** A 200-file deploy is live within 5 s of the final upload. `wrangler tail` shows no invocation above 10 ms CPU. Total requests for the deploy < 250.
+
+**Rollback:** `versions.status = superseded`; repoint `apps.current_version`.
+
+**Budget:** ~200 requests + 200 Class A ops per deploy.
+
+---
+
+## PHASE 5 — Runtime serving
+
+**Goal:** Survive 100,000 requests/day by making the cache the primary path.
+
+**Steps:**
+
+1. Router order of operations:
+   1. Normalize hostname; strip `.catalystlab.tech`; reject 0 or >1 labels; reject reserved.
+   2. `caches.default.match(request)` → serve on hit.
+   3. On miss: single indexed D1 lookup → build response → `caches.default.put()` with `s-maxage=60`.
+   4. **On D1 quota error: serve cache if present, else a static "temporarily unavailable" page. Never surface a raw D1 error.**
+   5. Asset resolution: exact → `<path>/index.html` → `<path>.html` → SPA fallback (only if flagged).
+   6. Headers: `Content-Type`, `ETag`, `If-None-Match` → 304, `Accept-Ranges` + range support, `X-Robots-Tag: noindex` on non-production.
+   7. `HEAD` and `OPTIONS` handled.
+2. Per-profile CSP (see Phase 7).
+3. Per-subdomain rate limiting; 429 with `Retry-After`.
+
+**Files:** `src/router/index.ts`, `src/router/resolve.ts`, `src/router/headers.ts`
+
+**Acceptance:** 304s work. Range requests work. A simulated D1 quota error degrades to cached content. One noisy tenant cannot exhaust the daily budget.
+
+**Rollback:** Route back to previous Worker version.
+
+**Budget:** This phase *is* the budget. Instrument it.
+
+---
+
+# WORKSTREAM B — SECURITY & IDENTITY
+
+## PHASE 6 — Crypto, secrets, sessions
+
+**Goal:** The foundation every integration depends on. Build before GitHub or connectors.
+
+**Steps:**
+
+1. **AES-256-GCM** via WebCrypto. Data key in Wrangler secrets, versioned (`key_version`) for rotation. Store ciphertext + IV + tag in D1.
+2. Never log plaintext. Never return plaintext to any client.
+3. Platform session: Supabase Auth issues identity; the platform issues a short-lived control-plane JWT scoped to `api.catalystlab.tech` only.
+4. Cookies: `Host-` prefixed, `SameSite=Strict`, `Secure`, **no `Domain` attribute, ever**.
+5. Key rotation procedure documented and tested: rotate → old ciphertext still decrypts via `key_version`.
+
+**Files:** `src/crypto/aead.ts`, `src/crypto/keys.ts`, `src/auth/session.ts`, `docs/key-rotation.md`
+
+**Acceptance:** Round-trip encrypt/decrypt passes. A rotated key still decrypts v1 ciphertext. No plaintext token appears in any log.
+
+**Rollback:** Keep `key_version`; revert the writer, not the reader.
+
+**Budget:** Negligible.
+
+---
+
+## PHASE 7 — Isolation and security hardening
+
+**Goal:** Prove tenants cannot reach each other or the control plane.
+
+**Steps:**
+
+1. **Registrable-domain decision.** Document and implement: serve tenant content from a separate registrable domain (e.g. `catalystlab-apps.dev`) rather than `*.catalystlab.tech`, because all subdomains of one registrable domain share cookie scope and `document.domain` relaxation creates cross-tenant risk. If the product requires `*.catalystlab.tech`, then: no `Domain=` cookies anywhere; platform cookies exact-host scoped; never trust a cookie because it arrived on a tenant subdomain.
+2. **Per-profile CSP.** `cspProfile: "web"` → `frame-ancestors 'none'`. `cspProfile: "discord"` → `frame-ancestors https://discord.com https://*.discordsays.com`. Profiles are template properties, not per-app strings.
+3. **Untrusted JS containment.** No platform cookies on tenant origins. Control-plane endpoints require the platform JWT and enforce `owner_id` on every query.
+4. **Header hygiene.** Strip `Server` / `X-Powered-By`. Set `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, minimal `Permissions-Policy`.
+5. **Abuse controls.** Per-owner app cap, per-app deploy rate cap, `suspended` status → 451, documented takedown flow.
+6. **Write `THREAT-MODEL.md`.**
+
+**Files:** `src/security/csp.ts`, `src/security/headers.ts`, `THREAT-MODEL.md`
+
+**Acceptance:** Automated tests prove (a) tenant A cannot resolve tenant B's route, (b) a cookie on `alice.` is not sent to `bob.`, (c) no tenant can read a connector token, (d) one tenant cannot exhaust the shared request budget, (e) `frame-ancestors` differs correctly per profile.
+
+**Rollback:** CSP profiles are additive; revert the profile map.
+
+**Budget:** 0.
+
+---
+
+# WORKSTREAM C — GENERATION ENGINE
+
+> This is the core of the token-economy refactor. Phases 8–13 replace any existing from-scratch generation path.
+
+## PHASE 8 — Artifact library and skeleton index
+
+**Goal:** Make retrieval possible. Without this, nothing downstream saves tokens.
+
+**Steps:**
+
+1. Create the `artifacts` table (Part 8).
+2. **Skeleton indexer.** For every template, section, component, and CSS module, emit a ~120-token signature:
+
+```jsonc
+{
+  "id": "section.hero.split",
+  "kind": "section",
+  "tags": ["hero", "split", "image-right", "cta"],
+  "tree": "stack > [eyebrow, h1, p, button] | media",
+  "classes": ["hero", "hero--split", "hero__media"],
+  "tokensUsed": ["--color-brand", "--radius-md", "--space-section"],
+  "props": { "align": "left|center", "media": "image|video|none" },
+  "loc": 84, "weightKb": 3.1,
+  "variantOf": null
+}
+```
+
+3. Store embeddings (Vectorize if the free allocation permits; otherwise a local vector column + cosine search in D1). **Verify the Vectorize free allocation before committing to it.**
+4. **Two-phase retrieval:**
+   - Phase A: top-8 skeletons (~1,000 tokens).
+   - Phase B: full bodies only for the 2–4 named edit targets (~2,500 tokens).
+5. **Hard retrieval budget enforced in the harness:** 1,000 tokens skeletons + 2,500 tokens bodies. Over budget → the agent edits what it has.
+6. Rank by `similarity × log(1 + usage_count) × lighthouse_factor` — a proven artifact beats a merely similar one.
+
+**Files:** `src/library/indexer.ts`, `src/library/retrieve.ts`, `scripts/index-artifacts.ts`
+
+**Acceptance:** Retrieval for "portfolio for a photographer" returns the correct section skeletons in the top 3. Retrieval cost measured and under 3,500 tokens.
+
+**Rollback:** Index is derived; drop and rebuild.
+
+**Budget:** Embedding calls only.
+
+---
+
+## PHASE 9 — Patch protocol and edit harness
+
+**Goal:** The agent emits diffs, not files. This is ~80% of the savings.
+
+**Steps:**
+
+1. Define the edit-op schema:
+
+```jsonc
+[
+  { "op": "patch", "file": "sections/hero.css",
+    "hunks": [{ "find": "--radius-md: 8px;", "replace": "--radius-md: 20px;" }] },
+  { "op": "patch", "file": "sections/hero.tsx",
+    "hunks": [{ "find": "<div className=\"hero__media\">",
+                "replace": "<div className=\"hero__media hero__media--bleed\">" }] },
+  { "op": "add", "file": "sections/hero.css",
+    "content": ".hero__media--bleed { margin-inline: calc(var(--gutter) * -1); }" },
+  { "op": "variant", "component": "button", "name": "ghost", "extends": "base",
+    "css": ".btn--ghost { background: transparent; border: 1px solid var(--color-border); }" },
+  { "op": "rewrite", "file": "sections/pricing.tsx", "content": "…" }
+]
+```
+
+2. **`find` must match exactly once.** Zero or multiple matches → reject the patch, force a re-read of that file.
+3. **Atomic application.** Any failure rolls back the entire generation. No half-edited trees.
+4. **`op: "rewrite"` is allowed** — the agent has full authoring freedom — but it is counted.
+5. Compute `rewrite_ratio = rewritten_files / touched_files`. Persist per generation.
+6. **Never re-emit unchanged code.** The harness already holds it.
+
+**Files:** `src/edit/apply.ts`, `src/edit/validate.ts`, `src/edit/ops.schema.json`
+
+**Acceptance:** Ambiguous `find` is rejected. A failed hunk leaves the tree byte-identical. `rewrite_ratio` is recorded. A 6-file edit costs < 1,000 output tokens.
+
+**Rollback:** Generations are forked; discard the fork.
+
+**Budget:** 0.
+
+---
+
+## PHASE 10 — Design tokens and CSS discipline
+
+**Goal:** Make a 10-token patch propagate across an entire app.
+
+**Steps:**
+
+1. Audit 3 templates. **Eliminate every raw value** outside `tokens.css` (`#3b82f6`, `13px`, `1.7`, `8px`). This is mechanical and non-negotiable.
+2. Define the token layers: `primitive` → `semantic` → `component`.
+3. Define `TokenPatch`:
+
+```ts
+interface TokenPatch {
+  preset: "minimal" | "editorial" | "playful" | "brutalist" | "luxury" | "technical";
+  color: { brand?: string; accent?: string; surface?: "light" | "dark" | "tinted" };
+  type:  { display?: string; body?: string; scale?: "compact" | "default" | "generous" };
+  radius?: "none" | "sm" | "md" | "lg" | "full";
+  motion?: "none" | "subtle" | "expressive";
+  density?: "tight" | "default" | "airy";
+}
+```
+
+4. **Sentiment → preset map** (deterministic table, not model judgment):
+
+| Signal | Preset | Radius | Motion | Type |
+|---|---|---|---|---|
+| clean, minimal, professional, corporate | `minimal` | `sm` | `subtle` | Inter/Geist, compact |
+| bold, playful, fun, colorful | `playful` | `lg` | `expressive` | rounded sans, generous |
+| elegant, luxury, premium, editorial | `luxury` | `none` | `subtle` | serif display, airy |
+| brutalist, raw, experimental | `brutalist` | `none` | `expressive` | mono/grotesk, tight |
+| developer, technical, api, docs | `technical` | `sm` | `none` | mono accents, compact |
+
+5. **Contrast is enforced in code.** After patching, compute WCAG contrast for every fg/bg pair; programmatically adjust until ≥ 4.5:1. Never ship a model-chosen color unvalidated.
+6. **Iconography is a preset choice, not generation:** one icon set per template (`lucide` default, `phosphor` playful, `heroicons` minimal). Never mix sets.
+7. Build the token→CSS compiler. The agent emits `TokenPatch`; the compiler emits CSS.
+
+**Files:** `design-system/tokens.css`, `src/design/patch.ts`, `src/design/contrast.ts`, `src/design/compile.ts`
+
+**Acceptance:** `grep -rE '#[0-9a-f]{3,6}|[0-9]+px' templates/ --exclude=tokens.css` returns zero hits. A `TokenPatch` restyles an entire app. Every generated palette passes 4.5:1.
+
+**Rollback:** Tokens are additive; revert the compiler.
+
+**Budget:** 0.
+
+---
+
+## PHASE 11 — Template library for the category taxonomy
+
+**Goal:** Enough depth to cover real prompts, without breadth that destroys retrieval accuracy.
+
+**Steps:**
+
+1. Implement the category enum and capability flags (Part 5).
+2. Build **3 templates only** for the highest-volume category (`static` → `landing`, `portfolio`, `blog`). Three proves the pipeline.
+3. Each template = `manifest.json` + `wireframe.json` + `tokens.json` + `sections/` + `opsProfile`.
+4. Wireframe is a **section tree**, not markup — the agent edits ~40 nodes instead of 2,000 lines of JSX.
+5. **Cap at ~12 templates per category.** Beyond that, selection accuracy drops and maintenance explodes. Depth (variants) beats breadth.
+6. Add `discord_activity` as a category with `requiresReview: true`, `cspProfile: "discord"`.
+
+**Template manifest:**
+
+```jsonc
+{
+  "id": "static.portfolio.v2",
+  "category": "static",
+  "subcategory": "portfolio",
+  "variants": ["minimal", "editorial", "brutalist"],
+  "capabilities": { "spa": false, "needsApi": false, "needsDb": false, "needsAuth": false },
+  "sections": ["hero", "about", "projects", "contact", "footer"],
+  "optionalSections": ["testimonials", "timeline", "skills", "writing"],
+  "components": ["nav", "card", "button", "grid", "form", "footer"],
+  "motion": { "runtime": "css", "preset": "fade-up", "reducedMotion": "respect" },
+  "budgets": { "jsKb": 40, "cssKb": 25, "lighthouse": 95, "lcpMs": 1800 },
+  "a11y": { "wcag": "AA", "focusVisible": true, "contrastMin": 4.5 },
+  "opsProfile": "static-basic",
+  "cspProfile": "web"
+}
+```
+
+**Wireframe:**
+
+```jsonc
+{
+  "root": { "layout": "stack", "gap": "section" },
+  "children": [
+    { "id": "hero", "component": "hero.split", "slots": { "eyebrow": "text", "headline": "text", "sub": "text", "cta": "button" } },
+    { "id": "projects", "component": "grid.cards", "repeat": { "source": "content.projects", "min": 3, "max": 12 } },
+    { "id": "contact", "component": "form.contact", "capability": "needsApi" }
+  ]
+}
+```
+
+**Files:** `templates/static.landing.v1/`, `templates/static.portfolio.v1/`, `templates/static.blog.v1/`
+
+**Acceptance:** All 3 templates pass every gate in Phase 13. Each has ≥ 3 variants. Skeleton index covers 100% of sections.
+
+**Rollback:** Templates are data; delete the directory.
+
+**Budget:** 0.
+
+---
+
+## PHASE 12 — Generation pipeline wiring
+
+**Goal:** The 7-stage pipeline, with token cost measured at every stage.
+
+**Steps:**
+
+1. **Stage 1 — Classify (no LLM).** Two-tier: keyword rules covering ~80% of prompts, then embedding kNN over template descriptions. Output exactly one `(category, subcategory)`. Below confidence threshold → **ask one clarifying question**; guessing costs more than asking.
+2. **Stage 2 — Select template.** Registry lookup. Zero tokens.
+3. **Stage 3 — Extract design intent.** One small LLM pass → validated `TokenPatch`. Reject anything outside the enum; clamp to nearest preset.
+4. **Stage 4 — Compose.** Deterministic: apply patch, enable/disable optional sections, reorder.
+5. **Stage 5 — Fill content.** One LLM pass scoped to slot schemas only.
+6. **Stage 6 — Wire capabilities.** Deterministic: capability flags → prebuilt wiring modules.
+7. **Stage 7 — Polish.** One LLM pass over the **diff**, never the whole tree.
+8. **Prompt-hash cache.** `idx_generations_prompt` — near-identical prompts reuse the prior generation. Cheapest possible optimization.
+9. Record `tokens_in`, `tokens_out`, `rewrite_ratio`, `retrieved_ids`, `gates` per generation.
+
+**Classifier rules:**
+
+```ts
+const RULES: Array<[RegExp, Category, Subcategory]> = [
+  [/\b(portfolio|resume|cv|about me)\b/i,          "static",      "portfolio"],
+  [/\b(landing|waitlist|coming soon|launch)\b/i,   "static_form", "landing"],
+  [/\b(blog|articles|posts|docs|documentation)\b/i,"static",      "blog"],
+  [/\b(dashboard|admin|analytics|charts)\b/i,      "spa",         "dashboard"],
+  [/\b(crm|contacts|leads|clients)\b/i,            "data_app",    "crm"],
+  [/\b(booking|appointment|schedule|slots)\b/i,    "data_app",    "booking"],
+  [/\b(login|members|gated|subscription)\b/i,      "gated",       "membership"],
+  [/\b(notion|sheets|airtable|sync)\b/i,           "integration", "connector_app"],
+  [/\b(chatbot|rag|summarize|ai)\b/i,              "ai",          "assistant"],
+];
+```
+
+**Target token profile:**
+
+| Stage | Tokens |
+|---|---|
+| Classify | 0 |
+| Select | 0 |
+| Intent | ~300 |
+| Compose | 0 |
+| Content | ~800 |
+| Capabilities | 0 |
+| Polish (diff) | ~600 |
+| **Total** | **~1,700** vs ~14,000 from scratch |
+
+**Files:** `src/generate/pipeline.ts`, `src/generate/classify.ts`, `src/generate/intent.ts`, `src/generate/compose.ts`
+
+**Acceptance:** A "portfolio for a photographer" prompt produces a published app in ~1,700 tokens with `rewrite_ratio` < 0.3. A near-duplicate prompt hits cache at ~50 tokens.
+
+**Rollback:** Feature-flag the pipeline; fall back to the previous path.
+
+**Budget:** LLM calls are external; Worker requests are control-plane only.
+
+---
+
+## PHASE 13 — Quality gates and capture loop
+
+**Goal:** Free authoring is safe only because gates are strict. And the library must grow without rotting.
+
+**Steps:**
+
+1. **Gates (all must pass or the app does not publish):**
+
+| Gate | Threshold |
+|---|---|
+| Lighthouse perf (mobile) | ≥ 90 |
+| LCP | ≤ 2.0 s |
+| JS bundle | ≤ `budgets.jsKb` |
+| CSS bundle | ≤ `budgets.cssKb` |
+| Contrast | every pair ≥ 4.5:1 (computed) |
+| axe-core | 0 critical, 0 serious |
+| CLS | ≤ 0.05 |
+| Visual regression | diff vs parent ≤ threshold, or explicitly approved |
+| `prefers-reduced-motion` | all non-essential motion disabled |
+
+2. **Capture on pass** — automatic, not manual review (manual review kills the loop at volume).
+3. **Capture granularity:**
+
+| Artifact | Rule |
+|---|---|
+| Whole template | ≥ 3 sections changed, or a new layout emerged |
+| Section | Added or materially restructured |
+| Component variant | New props or new visual mode |
+| CSS module | New classes that aren't one-offs |
+| Ops profile | CI/OIDC/connector wiring changed |
+
+4. **Scrubber — mandatory before staging.** Strip all text content, URLs, emails, phone numbers, names, addresses, tenant brand colors, logos, images, connector IDs, project refs, env values. **Structure is shareable; content is not.** Without this, user A's "Acme Corp — Book a demo with Sarah" becomes user B's homepage. That is a data-leak incident.
+5. **Similarity gate.** > 0.9 similar → merge as a variant, do not insert a sibling.
+6. **Usage decay.** Unused 90 days below threshold → `dormant`, excluded from retrieval, restorable.
+7. **Regression demotion.** An artifact causing gate failure in ≥ 2 generations is auto-demoted with the failing gate recorded.
+8. **Provenance** on every artifact: `generation_id`, `author_model`, `created_at`.
+
+**Files:** `src/gates/*.ts`, `src/library/scrub.ts`, `src/library/promote.ts`, `src/library/similarity.ts`
+
+**Acceptance:** A generation failing contrast never publishes. A promoted artifact contains zero tenant strings (assert with a PII regex suite). A 0.95-similar artifact merges instead of inserting.
+
+**Rollback:** `status = 'demoted'`; retrieval excludes it immediately.
+
+**Budget:** Gate runs are CI, not Workers.
+
+---
+
+# WORKSTREAM D — INTEGRATIONS
+
+## PHASE 14 — GitHub integration
+
+**Goal:** Create, import, pull, push, workflows, webhooks — using a GitHub App, never an OAuth App.
+
+**Permissions:** `Contents: RW`, `Metadata: R`, `Workflows: RW`, `Pull requests: RW`, `Webhooks: RW`, `Administration: RW` (repo creation). Request minimum; document each.
+
+**Steps:**
+
+1. **Connect/install.** `/auth/github/install` → signed `state`. `/auth/github/callback` → verify state (single-use, 10-min TTL, deleted on read) → store `installation_id`. Mint installation tokens on demand; **never persist them** (1h TTL, persistence is pure risk).
+2. **Repo create.** `POST /user/repos` with `auto_init: false`, private by default → write `repo_bindings` → enqueue seed commit.
+3. **Import (pull).** **Never download and extract a tarball in a Worker.** Two CPU-safe paths, implement both:
+   - Preferred: write a workflow into the user's repo; GitHub Actions checks out, builds, uploads artifacts file-by-file.
+   - Fallback: the CLI clones, builds, uploads. The browser never extracts.
+   - Handle monorepos via `root_path`; non-default branches via `branch`.
+4. **Push (platform → repo).** Use the **Git Data API** (blobs → tree → commit → ref), not the Contents API. **Chunk into Queue messages of ≤ 40 blobs** — blob creation is one external subrequest per file and the free cap is 50 per invocation.
+5. **Workflows.** Trigger via `workflow_dispatch`; observe `workflow_run`; map `conclusion` → app status. Ship a canonical `deploy.yml` using a per-run short-lived deploy token, never a long-lived PAT.
+6. **Webhooks.** `POST https://hooks.catalystlab.tech/github`.
+   - Verify `X-Hub-Signature-256` = `sha256=` + HMAC-SHA256(raw body, secret) with **constant-time comparison**.
+   - **Read `await request.text()` once**, verify, then parse. Never re-serialize before verifying.
+   - Idempotency on `X-GitHub-Delivery`.
+   - Respond fast: verify → dedupe → `QUEUE.send()` → 202. Never work inline.
+   - Events: `push`, `pull_request`, `workflow_run`, `installation`, `installation_repositories`, `repository`.
+
+**Files:** `src/github/*.ts`, `.github/workflows/deploy.yml.tmpl`, `src/webhooks/github.ts`
+
+**Acceptance:** Import a 500-file repo → live subdomain, no Worker over 10 ms CPU. Push 200 files → no invocation over 50 external subrequests. Tampered body → 401. Replayed delivery → exactly one build.
+
+**Rollback:** Disconnect the App installation; bindings become inert.
+
+**Budget:** ~1 request per file upload; webhooks ~1 request per event.
+
+---
+
+## PHASE 15 — Connector framework and first-party connectors
+
+**Goal:** One framework, five providers. No bespoke integrations.
+
+**Steps:**
+
+1. **Auth modes:** `oauth2` (authorization code + **PKCE**), `pat` (encrypted), `mcp` (Phase 16).
+2. **Flow:** `/api/connections/:slug/start` → `oauth_states` row with `code_verifier` → redirect. `/auth/:slug/callback` → verify state → exchange → encrypt → upsert → audit.
+3. **Token refresh.** Cron every 15 min: select `token_expires_at < now + 10min`, refresh in bounded batches. On `invalid_grant` → `status = 'reauth_required'` + notify. Never retry forever.
+4. **Circuit breaker.** Per connection, consecutive failures in D1; open at 5, half-open after 5 min. Prevents a dead connector from burning the request budget.
+5. **Scoped proxy only.** `POST /api/connections/:id/invoke` with an **allowlisted operation name**. Never a generic "call any URL with my token" endpoint — that is an SSRF and exfiltration primitive.
+6. **Response hygiene.** Cap at 256 KB. Redact `Authorization` in all logs. Strip token-bearing provider error bodies.
+7. **First-party connectors:**
+
+| Connector | Auth | Free-tier reality to encode |
+|---|---|---|
+| Supabase | OAuth or PAT | ~2 projects free. Default to *connecting existing*, not provisioning. Service-role key = encrypted secret, never exposed to tenant code. |
+| Google (Drive/Sheets/Gmail/Calendar) | OAuth2 + PKCE | Sensitive scopes need app verification; unverified apps capped (~100 users) with an interstitial. Request incremental scopes. |
+| Notion | OAuth2 | Public integrations need review to distribute. Support internal-integration tokens as the zero-friction path. |
+| Vercel | OAuth or PAT | Hobby prohibits commercial use — document it. Use for status, not as a build backend. |
+| Cloudflare | Scoped API token | Users paste a scoped token, never a global key. Validate scope on connect; reject overly broad tokens. |
+| Generic webhook/HTTP | HMAC or bearer | Allowlisted hosts only. Block private IPs, `localhost`, metadata endpoints. |
+
+8. Each connector declares: required scopes, minimum viable scopes, rate limit, retry policy, and **whether tenant apps may use it — default is control-plane only.**
+
+**Files:** `src/connectors/framework.ts`, `src/connectors/{supabase,google,notion,vercel,cloudflare}.ts`, `src/cron/refresh.ts`
+
+**Acceptance:** Adding a connector requires only a registry entry + operation map. Each passes connect → invoke → refresh → revoke. Revocation invalidates cached tokens and opens the breaker immediately.
+
+**Rollback:** Disable the connector slug; connections become inert.
+
+**Budget:** Cron + per-invocation requests.
+
+---
+
+## PHASE 16 — MCP client
+
+**Goal:** Remote MCP servers as connectors, safely bounded.
+
+**Steps:**
+
+1. Support **remote MCP over Streamable HTTP**. Local stdio is out of scope (no containers on free tier).
+2. Minimal client: `initialize` → `tools/list` → `tools/call`. Cache `tools/list` per server in D1, 24h TTL.
+3. **Auth:** OAuth 2.1 + PKCE where supported; otherwise a user-supplied bearer token, encrypted like any connector.
+4. **Hard bounds:** ≤ **5 tool calls per invocation**, 10 s timeout each, 256 KB response cap. Larger work → Queue, one tool call per message.
+5. **Tool allowlisting.** The user explicitly enables each tool. Never auto-enable a newly discovered tool — a compromised server could silently gain capabilities.
+6. **Prompt-injection defense.** Treat all tool output as untrusted data, never instructions. Tool results must never be interpolated into a system prompt and must never trigger a write without explicit user confirmation.
+
+**Files:** `src/mcp/client.ts`, `src/mcp/bounds.ts`
+
+**Acceptance:** Lists tools, invokes one, truncates an oversized response instead of crashing. A newly discovered tool is not auto-enabled.
+
+**Rollback:** Disable the MCP connector kind.
+
+**Budget:** ≤ 5 external subrequests per invocation.
+
+---
+
+## PHASE 17 — Discord (connector and deployment target)
+
+**Goal:** Ship the cheap wins first; treat the Activity target as a separate, later refactor.
+
+**Steps — in this order:**
+
+1. **Incoming webhook connector (build first, ~30 min).** The URL is a bearer credential — encrypt in D1, never expose to tenant code, never log. Use for platform lifecycle events: deploy succeeded/failed, `reauth_required`, budget thresholds, abuse suspension. Rate limit ~30/min per webhook — batch and debounce.
+2. **OAuth identity via Supabase Auth.** Supabase ships a Discord provider — use it, skip building the flow. Reserve custom OAuth for bot scopes (`bot`, `applications.commands`).
+3. **Bot via HTTP interactions — never the Gateway.** Gateway is a persistent WebSocket; outbound WebSockets count against the **6 simultaneous connections waiting for headers** limit and plain Workers have no hibernation. Use `https://hooks.catalystlab.tech/discord`:
+   - **Verify Ed25519**, not HMAC. Headers `X-Signature-Ed25519` + `X-Signature-Timestamp`; payload is `timestamp + rawBody`. Workers WebCrypto supports Ed25519 natively. Enable the `webcrypto_ed25519_spec_verify` flag so `verify()` rejects small-order points and wrong-length signatures.
+   - **Answer PING (`type: 1`) with `{ "type": 1 }` within 3 s** or Discord deactivates the endpoint. This is the #1 failure mode.
+   - **Respect the 3 s deadline:** verify → dedupe → `QUEUE.send()` → return deferred ACK (`type: 5`). Fill in via `PATCH /webhooks/{app_id}/{token}/messages/@original`.
+   - Idempotency on interaction ID. Bot token encrypted, minted per call, never persisted.
+4. **Discord Activity as a deploy target (last).** Discord hosts nothing — an Activity is an **iframe** loading your HTTPS URL. Your subdomain stays the origin of record.
+   - Add `deploy_targets` table; `kind = discord_activity`.
+   - **Per-target CSP** (`frame-ancestors https://discord.com https://*.discordsays.com`) — this directly conflicts with the `web` profile's `'none'`, which is why it's a separate profile, not a string.
+   - **No cookies.** Use the Embedded App SDK `authenticate` flow → in-memory token.
+   - **Never reject on unexpected `Origin`** — Discord proxies via `<app-id>.discordsays.com`.
+   - No popups, no top-level navigation; responsive viewport enforced in the build check.
+   - **Budget warning:** every Activity open is a request stream against 100,000/day. Add a per-app request ceiling returning a static "at capacity" page rather than Error 1027 for the whole platform.
+
+**Files:** `src/discord/{webhook,interactions,activity}.ts`, `src/targets/discord.ts`
+
+**Acceptance:** Webhook delivers a deploy notification. PING returns within 3 s. Tampered interaction → 401. Activity loads inside Discord with the correct CSP and no cookie dependency.
+
+**Rollback:** Remove the deploy target; the `web` target is unaffected.
+
+**Budget:** ~30 webhook messages/min cap; interactions 1 request each.
+
+---
+
+# WORKSTREAM E — OPERATIONS
+
+## PHASE 18 — Lifecycle and developer experience
+
+**Steps:**
+
+1. **Lifecycle:** update, rollback, delete (soft → hard, prefix purge), atomic subdomain rename (reserve new → flip → release old, zero 404 window), suspend/unsuspend. **Disconnecting a repo or connector must not take the live site down** — decouple deploy source from serving state.
+2. **CLI:** `catalystlab deploy ./dist --name my-app` (extract, hash, precompress, batch upload, print URL). `catalystlab github link|import|push|workflow`. `catalystlab connect <slug>`.
+3. **Dashboard:** apps, deploys, logs, rollback, delete, repo binding, connector health, token usage per generation.
+4. **Local dev:** `wrangler dev` with local D1/R2/KV/Queue; `/__seed` route.
+5. **CI:** typecheck, unit tests, staging deploy on every PR.
+6. Document the Cloudflare for SaaS custom-hostname path as **future paid**; do not implement.
+
+**Acceptance:** A developer with no Cloudflare knowledge goes from `npm create` to a live URL in under 5 minutes using only the CLI.
+
+**Rollback:** N/A.
+
+**Budget:** Control-plane only.
+
+---
+
+## PHASE 19 — Observability and budget enforcement
+
+**Goal:** No Analytics Engine (paid). Roll your own.
+
+**Steps:**
+
+1. Workers Logs + `wrangler tail` for debugging.
+2. **Cron every 15 min:** read D1 `rows_read`/`rows_written` deltas, write a rollup row, alert at 70% of any ceiling.
+3. **Surface live:** requests today / 100,000 · D1 rows read / 5M · rows written / 100k · KV writes / 1,000 · R2 storage / 10 GB · Queue ops / 10,000 · GitHub Actions minutes / 2,000.
+4. **Supabase keep-alive:** Cron pings daily so the free project does not pause after ~7 days of inactivity. Without this, logins break silently.
+5. **Supabase backup:** free tier has no backups. Nightly Cron exports critical tables to the asset bucket or a private GitHub repo via API.
+6. **Per-connector metrics:** calls, failures, p50/p95, breaker state — D1 rollups.
+7. **Generation metrics:** `tokens_out`, `rewrite_ratio`, cache hit rate, gate failure reasons. **If `rewrite_ratio` trends up, the index is stale — not the model.**
+
+**Acceptance:** One dashboard query returns per-tenant requests, per-connector health, and current free-tier consumption for 24h.
+
+**Rollback:** N/A.
+
+**Budget:** Cron invocations only.
+
+---
+
+## PHASE 20 — Scale-out path (design only, do not build)
+
+Document, with exact diffs, the migration to **Workers for Platforms** (dispatch namespace, one user Worker per tenant, `env.DISPATCHER.get(label)`). State plainly that it requires Workers Paid and is out of scope until funded. Show which parts of the data model, API, router, connector framework, and generation engine change, and which stay identical.
+
+**Acceptance:** A written migration document an engineer could execute in one week.
+
+---
+
+# PART 8 — SCHEMA
+
+```sql
+-- ============ CORE ============
+CREATE TABLE apps (
+  id TEXT PRIMARY KEY, subdomain TEXT NOT NULL UNIQUE, owner_id TEXT NOT NULL,
+  status TEXT NOT NULL,               -- pending|building|live|failed|suspended|deleted
+  category TEXT, subcategory TEXT,
+  current_version TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE versions (
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id),
+  asset_prefix TEXT NOT NULL, entry TEXT NOT NULL DEFAULT 'index.html',
+  file_count INTEGER NOT NULL, size_bytes INTEGER NOT NULL,
+  status TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE reservations (subdomain TEXT PRIMARY KEY, owner_id TEXT NOT NULL, expires_at INTEGER NOT NULL);
+CREATE TABLE audit_log (id TEXT PRIMARY KEY, actor TEXT, action TEXT, target TEXT, meta TEXT, at INTEGER NOT NULL);
+
+-- ============ GITHUB ============
+CREATE TABLE repo_bindings (
+  app_id TEXT PRIMARY KEY REFERENCES apps(id),
+  installation_id TEXT NOT NULL, repo_full_name TEXT NOT NULL,
+  branch TEXT NOT NULL DEFAULT 'main', root_path TEXT NOT NULL DEFAULT '/',
+  build_command TEXT, output_dir TEXT, auto_deploy INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE webhook_deliveries (
+  delivery_id TEXT PRIMARY KEY, event TEXT NOT NULL, received_at INTEGER NOT NULL, status TEXT NOT NULL
+);
+
+-- ============ CONNECTORS ============
+CREATE TABLE connectors (
+  id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,  -- oauth|pat|mcp
+  auth_url TEXT, token_url TEXT, scopes TEXT, min_scopes TEXT,
+  tenant_usable INTEGER NOT NULL DEFAULT 0, docs_url TEXT
+);
+CREATE TABLE connections (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, connector_id TEXT NOT NULL REFERENCES connectors(id),
+  status TEXT NOT NULL, scopes TEXT, external_account TEXT,
+  access_token_ct BLOB, refresh_token_ct BLOB, token_expires_at INTEGER,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  failure_count INTEGER NOT NULL DEFAULT 0, breaker_state TEXT NOT NULL DEFAULT 'closed',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  UNIQUE(owner_id, connector_id, external_account)
+);
+CREATE TABLE oauth_states (
+  state TEXT PRIMARY KEY, owner_id TEXT NOT NULL, connector_id TEXT NOT NULL,
+  code_verifier TEXT, redirect_after TEXT, expires_at INTEGER NOT NULL
+);
+
+-- ============ DEPLOY TARGETS ============
+CREATE TABLE deploy_targets (
+  id TEXT PRIMARY KEY, app_id TEXT NOT NULL REFERENCES apps(id),
+  kind TEXT NOT NULL,                 -- web|discord_activity|discord_bot
+  config TEXT NOT NULL,               -- JSON: discord_app_id, url_mappings, guild_id
+  status TEXT NOT NULL, created_at INTEGER NOT NULL,
+  UNIQUE(app_id, kind)
+);
+
+-- ============ ARTIFACT LIBRARY ============
+CREATE TABLE artifacts (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL,   -- template|section|component|css|ops
+  parent_id TEXT, version INTEGER NOT NULL, semver TEXT,
+  skeleton TEXT NOT NULL,                    -- ~120-token index entry
+  embedding BLOB,
+  r2_prefix TEXT NOT NULL,
+  status TEXT NOT NULL,                      -- staging|active|dormant|demoted
+  usage_count INTEGER NOT NULL DEFAULT 0,
+  lighthouse INTEGER, rewrite_ratio REAL,
+  provenance TEXT,                           -- JSON: generation_id, author_model
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE generations (
+  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, prompt_hash TEXT NOT NULL,
+  category TEXT, subcategory TEXT,
+  base_artifact_id TEXT, retrieved_ids TEXT,
+  patch TEXT, token_patch TEXT,
+  tokens_in INTEGER, tokens_out INTEGER, rewrite_ratio REAL,
+  gates TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE token_presets (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, tokens TEXT NOT NULL,
+  contrast_checked INTEGER NOT NULL
+);
+
+-- ============ INDEXES (all mandatory) ============
+CREATE UNIQUE INDEX idx_apps_subdomain   ON apps(subdomain);
+CREATE INDEX idx_connections_owner       ON connections(owner_id);
+CREATE INDEX idx_connections_expiry      ON connections(token_expires_at);
+CREATE INDEX idx_artifacts_retrieve      ON artifacts(kind, status, usage_count DESC);
+CREATE INDEX idx_generations_prompt      ON generations(prompt_hash);
+CREATE INDEX idx_targets_app             ON deploy_targets(app_id);
+```
+
+---
+
+# PART 9 — OPS PROFILES
+
+Do not let the agent author a workflow per app. Ship a small set of ops profiles and reference one.
+
+```jsonc
+// ops/static-basic.json
+{
+  "ci": "github", "workflow": "deploy-static.yml",
+  "oidc": { "provider": "github", "audience": "catalystlab-deploy", "ttl": 300 },
+  "env": [
+    { "key": "PUBLIC_SITE_URL", "kind": "var",  "source": "platform" },
+    { "key": "SUPABASE_ANON_KEY", "kind": "var", "source": "connector" },
+    { "key": "SUPABASE_SERVICE_KEY", "kind": "secret", "source": "connector", "scope": "server" }
+  ],
+  "hooks": ["deploy.succeeded", "deploy.failed"],
+  "connectors": ["discord-webhook"],
+  "secretsPolicy": "server-only"
+}
+```
+
+OIDC means **no long-lived deploy tokens** — the workflow exchanges a short-lived GitHub OIDC token for a 5-minute deploy credential.
+
+---
+
+# PART 10 — ANIMATION SELECTION
+
+| Need | Runtime | Cost |
+|---|---|---|
+| Hover, focus, color, opacity, simple transforms | **CSS transitions** | 0 KB |
+| Enter/exit, layout shifts, list reorder, gestures | **Motion** (`motion` / framer-motion) | ~18 KB gz |
+| Scroll-driven hero, pinned sections, timeline | **GSAP + ScrollTrigger** | ~35 KB gz |
+| Smooth scroll | **Lenis** — only if `motion: expressive` | ~7 KB gz |
+
+**Rules:** exactly one runtime per template (never Motion *and* GSAP). `prefers-reduced-motion: reduce` must disable all non-essential motion — enforce with a global CSS guard, not per-component. Animate only `transform` and `opacity`. Any animation that causes layout shift fails the build.
+
+---
+
+# PART 11 — ACCEPTANCE TEST SUITE
+
+Every item must pass before the refactor is considered complete.
+
+**Serving**
+
+- `curl -I https://<new>.catalystlab.tech` → 200, valid cert, no `Server` header leak
+- 500 tenants created → still exactly 1 wildcard DNS record and 1 wildcard route
+- `https://hooks.catalystlab.tech` reaches `webhook-in`, not the router
+- `https://a.b.catalystlab.tech` → clean 404
+- `https://www.catalystlab.tech` → unaffected marketing site
+- 304s work; range requests work
+- Simulated D1 quota exhaustion → cached content or static page, never a 500
+
+**Publishing**
+
+- 200-file deploy → no invocation over 10 ms CPU; total requests < 250
+- Import 500-file repo → live subdomain, no Worker over 10 ms CPU
+- Push 200 files → no invocation over 50 external subrequests
+- Rollback restores previous version in < 5 s
+- Suspended tenant returns 451
+
+**Security**
+
+- Tenant A cannot resolve tenant B's route
+- Cookie on `alice.` not sent to `bob.`
+- Tenant app attempting to read a connector token → denied, logged, appears in `audit_log`
+- Tampered GitHub webhook body → 401; replayed delivery → exactly one build
+- Tampered Discord interaction → 401; PING answered within 3 s
+- Rotated data key still decrypts v1 ciphertext
+- Revoked connection fails closed immediately
+
+**Generation**
+
+- "Portfolio for a photographer" → published app in ~1,700 tokens, `rewrite_ratio` < 0.3
+- Near-duplicate prompt → cache hit at ~50 tokens
+- Ambiguous patch `find` → rejected, tree byte-identical
+- Generation failing contrast → never publishes
+- Promoted artifact contains zero tenant strings (PII regex suite)
+- 0.95-similar artifact merges instead of inserting a sibling
+- `grep -rE '#[0-9a-f]{3,6}|[0-9]+px' templates/ --exclude=tokens.css` → zero hits
+
+**Operations**
+
+- `BUDGET.md` shows projected consumption at 10 / 100 / 1,000 tenants with the first ceiling named
+- Supabase keep-alive prevents project pause over 10 idle days
+- Nightly Supabase export produces a restorable dump
+
+---
+
+# PART 12 — ANTI-PATTERNS
+
+Each one silently destroys the design.
+
+**Architecture**
+
+- Per-tenant DNS records, routes, or certificates
+- Building the router on Pages (custom domains cannot be wildcards)
+- Using a Workers Custom Domain for the tenant router (no wildcard support — use a route)
+- Dual-writing the app registry to D1 and Supabase
+- Assuming R2 is available before verifying activation
+
+**Serving**
+
+- Any CPU-bound work in a Worker (unzip, parse, transform, image process)
+- Letting a D1 quota error surface as a 500
+- No per-tenant rate limit — one tenant exhausts the shared 100k/day
+
+**Generation**
+
+- Retrieving full files by default instead of skeletons first
+- Letting the agent re-emit unchanged code "for safety" — that *is* the from-scratch cost
+- Letting the model choose the template by reasoning (3,000 wasted tokens)
+- Letting the model emit CSS instead of a `TokenPatch`
+- Regenerating the whole tree on every polish pass
+- Prompt-based quality instructions instead of gates
+- Manual promotion review — the queue becomes the bottleneck and the loop dies
+- Promoting without the scrubber or the similarity gate
+
+**Integrations**
+
+- Discord Gateway instead of HTTP interactions
+- GitHub OAuth App instead of a GitHub App
+- Persisting GitHub installation tokens
+- A generic "call any URL with my token" connector endpoint
+- Auto-enabling newly discovered MCP tools
+- Verifying a webhook against a re-serialized body instead of the raw bytes
+
+---
+
+# PART 13 — BUILD ORDER AND MILESTONES
+
+| Milestone | Phases | Proves |
+|---|---|---|
+| **M1 — Edge works** | 0–5 | A subdomain serves a real app, safely, within budget |
+| **M2 — Trustworthy** | 6–7 | Tenants are isolated; secrets are encrypted |
+| **M3 — Token economy** | 8–10 | Retrieval + patches + tokens cut generation cost ~8× |
+| **M4 — Library** | 11–13 | Templates exist, gates enforce quality, capture compounds |
+| **M5 — Integrations** | 14–17 | GitHub, connectors, MCP, Discord |
+| **M6 — Operable** | 18–20 | CLI, dashboard, budget visibility, scale-out doc |
+
+**Do not reorder M1–M3.** Building the generation engine before the edge and security foundations guarantees a rewrite, and building the library before retrieval works just creates a bigger haystack.
+
+---
+
+# PART 14 — FIRST ACTION
+
+Begin with **Phase 0, step 1**: attempt R2 activation and record the exact outcome. Everything downstream branches on that single fact.

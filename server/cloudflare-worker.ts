@@ -1,6 +1,8 @@
 import { htmlResponseHeaders, navigationTarget } from './publicRoutes';
+import { healthRoute, type HealthEnv } from '../src/health';
+import { WORKER_ROUTES } from '../src/workers/routes';
 
-interface WorkerEnv {
+interface WorkerEnv extends HealthEnv {
   API_ORIGIN?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
@@ -23,6 +25,11 @@ function apiTarget(origin: string, requestUrl: URL): URL | null {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    const health = healthRoute(request, {
+      worker: 'marketing', routePattern: WORKER_ROUTES.marketing,
+      bindings: { assets: env.ASSETS ? 'configured' : 'missing', workspaceApi: env.API_ORIGIN ? 'configured' : 'missing' }, env,
+    });
+    if (health) return health;
     if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
       if (!env.API_ORIGIN) return unavailable('Workspace API is not configured for this deployment.');
       const target = apiTarget(env.API_ORIGIN, url);
