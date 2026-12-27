@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 establishes the baseline and feasibility audit; Phase 1 adds routing scaffolding and configuration (historical guarded live routing passed, while v2 credential/routing proof remains open); local Phase 2 adds and verifies a D1 control-plane schema. Local Phase 2 does not require the token; only live D1 remains gated. No cloud mutation was performed in this local correction.
+This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 is user-confirmed closed except R2; Phase 1 historical guarded live routing passed while v2 credential/routing proof remains open; Phase 2 is complete locally and accepted. Phase 3’s contract is ready and implementation has not started. R2 is the highest-value operator retry in the same dashboard session as the credential swap; no cloud mutation was performed in this documentation correction.
 
 ## What exists today
 
@@ -24,7 +24,7 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 - Phase 1 adds separate tenant-router, deploy-api, webhook-in and oauth-callback handlers with local health endpoints; historical guarded Actions published and verified the four routes. The existing Worker’s API proxy is not a tenant publishing control plane; no routing operation was performed in this local correction.
 - D1 control-plane schema and local tooling are added in Phase 2; a live D1 ID is still unavailable. A tenant asset store, repository bindings runtime, connector credentials, queues, artifact indexing and generation gates are not implemented in the root product. The plan introduces them sequentially.
 - The target control-plane registry is D1, not Supabase or Neon. The current Neon workspace project/revision store remains authoritative for existing workspace data; do not dual-write it into D1 or Supabase. Any future migration requires an explicit boundary and data reconciliation.
-- The plan’s asset-store decision is `ASSET_STORE=supabase` until R2 account activation is proven. No R2 bucket or Supabase Storage bucket was created during this baseline.
+- The plan’s asset-store decision is `ASSET_STORE=supabase` until R2 account activation and access are proven without a card. The operator should retry R2 in the same dashboard session as the credential swap; if checkout requires a card, keep Supabase. No R2 bucket or Supabase Storage bucket was created during this baseline.
 - The plan’s new tenant-data model belongs in Supabase Postgres; existing workspace persistence is not silently migrated. Identity remains in Supabase Auth.
 
 ## What is kept
@@ -42,4 +42,4 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 - The plan says D1 Free Time Travel is 30 days; current public D1 limits document 7 days on Free (30 days on Paid). The budget records the published Free value.
 - The plan’s `static` landing template and `static_form` classifier rule for `landing` are distinct categories; reconcile that classification when Phase 11/12 is reached rather than changing behavior during Phase 0.
 - Phase 1 historical live routing passed; the replacement credential/routing gate is still open: v2 must pass read-only credential verification and routing 7/7 before both old tokens are revoked. The authoritative DNS export remains blocked in the sandbox; the historical user-reported certificate-pack 403 was a missing SSL read scope, not the later guarded live certificate verification. The local route and Worker tests are separate from that external gate.
-- Sequencing: local Phase 2 is explicitly unblocked and does not require the replacement token; only live D1 remains gated behind Phase 0 and Phase 1 credential/routing proof. No live changes were performed in this correction, and Phase 3 is not implemented; `ASSET_STORE=supabase` is decided and documented.
+- Sequencing: local Phase 2 is complete and accepted and did not require the replacement token; live D1 remains a separate external operation. Phase 3 is ready with hard cache, egress and asset-gate criteria but is not implemented; `ASSET_STORE=supabase` remains selected until the operator’s R2 retry is verified.

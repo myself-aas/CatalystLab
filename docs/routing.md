@@ -7,6 +7,7 @@ Status: LOCALLY-COMPLETE / LIVE-VERIFIED (historical routing); replacement secur
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
 Criterion 8 (historical): green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 Replacement: clab-ops-ci-v2 is required; an authorized operator must create it via the API with two policies, exactly five grants, exact account/zone resources and explicit expires_on 2027-03-27T00:00:00Z. Both old tokens stay active until v2 is installed, the credential workflow passes and Phase 1 routing is rerun 7/7. No v2 ID or expiry has been observed yet.
+R2: unverified; highest-value retry in the same authorized operator dashboard session. If checkout requires a card, stop and keep Supabase.
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -105,6 +106,16 @@ marketing: Worker routes are forbidden; apex/www must remain Custom Domains.
 ```
 
 The `--live` audit also asserts exactly four zone routes, exact script ownership, no Custom Domains on any edge Worker, marketing apex/www Custom Domain ownership, active Universal SSL coverage, and 12 DNS records. It is read-only and does not deploy anything.
+
+## Highest-value operator handoff — retry R2 activation
+
+R2 is still **unverified and unselected**. The authorized operator should retry it in the **same Cloudflare dashboard session** as the credential swap; this is the highest-value remaining item. The prior sandbox attempt could not authenticate, so it did not establish whether this account already has R2 or whether checkout requests a card. The sandbox and the five-scope CI token must not be used to activate or broaden R2 access.
+
+1. In the Cloudflare dashboard, open **Storage & databases → R2 → Overview** for account `74d241df16b8aaa80914e3dbb6e16758`. Check whether R2 is already enabled; if not, attempt the published subscription/checkout flow. Do not add a card or accept a paid commitment.
+2. If checkout requires a card, stop and record that exact outcome. Keep `ASSET_STORE=supabase`; no further action is required and the Supabase cache/egress gates still apply.
+3. If activation succeeds without a card, record the account, UTC date and non-secret confirmation. Use separate authorized operator access to verify R2 access (for example, `npx wrangler r2 bucket list`); do not broaden the CI routing token. Only after that evidence should the asset-store selection be deliberately changed; do not switch automatically or claim a bucket was created.
+
+Cloudflare’s [R2 pricing](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/r2/pricing.mdx) lists 10 GB-month Standard plus free, unmetered egress; at 2 MB/app that is ~5,000 apps versus ~500 on Supabase and removes the Supabase egress constraint. R2 operation quotas remain. The [setup guide](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/r2/get-started/index.mdx) documents checkout but does not prove this account’s card requirement. No R2 activation or bucket creation was performed in this sandbox.
 
 ## P1-04 — scoped token and account gate
 
@@ -267,7 +278,7 @@ gh workflow run phase1-live.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPL
 gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY -f routing_run_id=<run-id>
 ```
 
-The old historical token’s self-write permission was used only to set expiry without changing scopes; it must not justify leaving either broad token in Production. Creating a token through `POST /accounts/{account_id}/tokens` requires Account → API Tokens → Write; a read-only token cannot create it. The sandbox cannot mint v2 or set the GitHub Production secret (HTTP 403), and it will not dispatch routing while v2 is uninstalled. The routing artifact is retained for 14 days; if it expires, rerun Phase 1 before revocation. Local Phase 2 is unblocked and does not require the token; **only live D1** remains gated behind Phase 0 and the Phase 1 credential/routing proof. Keep both `raspy-wildflower-87d1` and `clab-ops-ci` active until v2 is directly verified and Phase 1 passes 7/7 with that ID; then revoke both. `ASSET_STORE=supabase` is selected, with R2 unverified.
+The old historical token’s self-write permission was used only to set expiry without changing scopes; it must not justify leaving either broad token in Production. Creating a token through `POST /accounts/{account_id}/tokens` requires Account → API Tokens → Write; a read-only token cannot create it. The sandbox cannot mint v2 or set the GitHub Production secret (HTTP 403), and it will not dispatch routing while v2 is uninstalled. The routing artifact is retained for 14 days; if it expires, rerun Phase 1 before revocation. Local Phase 2 is complete and accepted and does not require the token; live D1 remains a separate external operation, not a local Phase 2 gate. Keep both `raspy-wildflower-87d1` and `clab-ops-ci` active until v2 is directly verified and Phase 1 passes 7/7 with that ID; then revoke both. `ASSET_STORE=supabase` is selected, with R2 unverified.
 
 If a staging job is later added, use a separate unprotected GitHub environment (for example `staging`, if created); do not reuse `Production` or its approval policy. The current GitHub API listed `Production`, `Preview` and `copilot`; it did not list `staging`. The manual artifact workflow’s existing `staging` input is unchanged.
 
@@ -290,7 +301,7 @@ For `a.b.catalystlab.tech`, the **sole live assertion** is ordinary curl reporti
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://a.b.catalystlab.tech 2>/dev/null); [ "$code" = "000" ] && echo "PASS: no HTTP response — rejected at TLS" || { echo "FAIL: got $code"; exit 1; }
 ```
 
-The routing workflow’s credential step independently verifies the CI secret’s own ID and reads exact account detail; it never uses the routing token to list account tokens and never mutates in this routing workflow. Omitted `expires_on` means **no expiry set**; no date is derived from issuance. The standalone `Cloudflare credential` workflow retains historical expiry-only repair and throwaway-reader cleanup for the known old ID; v2 must arrive with its fixed expiry in the API POST. Final historical guarded routing run [52121877373](https://github.com/myself-aas/CatalystLab/actions/runs/52121877373) annotated `Phase 1 LIVE-VERIFIED` and deeper curl `000`. V2 routing has not been rerun; only live D1 remains gated, not local Phase 2.
+The routing workflow’s credential step independently verifies the CI secret’s own ID and reads exact account detail; it never uses the routing token to list account tokens and never mutates in this routing workflow. Omitted `expires_on` means **no expiry set**; no date is derived from issuance. The standalone `Cloudflare credential` workflow retains historical expiry-only repair and throwaway-reader cleanup for the known old ID; v2 must arrive with its fixed expiry in the API POST. Final historical guarded routing run [52121877373](https://github.com/myself-aas/CatalystLab/actions/runs/52121877373) annotated `Phase 1 LIVE-VERIFIED` and deeper curl `000`. V2 routing has not been rerun; local Phase 2 is complete, and live D1 remains a separate external operation.
 
 ## Ordered live operation — historical sandbox attempt; guarded Actions runs recorded above
 

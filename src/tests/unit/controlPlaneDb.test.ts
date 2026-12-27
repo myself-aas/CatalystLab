@@ -53,6 +53,10 @@ describe('Phase 2 local D1 control plane', () => {
     expect(query(exactRouting)[0].results).toEqual([
       expect.objectContaining({ detail: 'SEARCH apps USING INDEX idx_apps_subdomain (subdomain=?)' }),
     ]);
+    expect(query("SELECT id, current_version FROM apps WHERE subdomain='demo' AND status='live'")[0].results).toEqual([
+      { id: 'demo-app', current_version: 'demo-v1' },
+    ]);
+    expect(query("SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'")[0].results).toEqual([]);
     expect(plans).toContain('SEARCH apps USING INDEX idx_apps_subdomain (subdomain=?)');
     expect(plans).toContain('USING INDEX idx_connections_expiry');
     expect(plans).toContain('USING INDEX idx_artifacts_retrieve');
