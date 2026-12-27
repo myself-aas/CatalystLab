@@ -115,24 +115,26 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('never uses the routing token for account-token listing when the throwaway is absent', async () => {
+  it('never uses the routing token for listing but can read its own verified ID when the throwaway is absent', async () => {
     const fixture = fake();
     const result = await auditCredential({ token: 'fixture-routing', now: NOW, fetchImpl: fixture.fetcher });
     expect(result.readTokenAvailable).toBe(false);
+    expect(result.listing).toMatchObject({ attempted: false, status: 'not-attempted', reason: expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN') });
     expect(result.verification.id).toBe(CI);
-    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN')]));
+    expect(result.ci?.name).toBe(EXPECTED_CI_TOKEN_NAME);
+    expect(result.status).toBe('passed');
     expect(fixture.calls.some((call) => call.url.includes('/tokens?'))).toBe(false);
-    expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
+    expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${CI}`))).toMatchObject({ authorization: 'Bearer fixture-routing' });
   });
 
-  it('reports verification ID even when list permission is unavailable; no false CI name or expiry', async () => {
-    const fixture = fake({ listingStatus: 403 });
+  it('reports verification ID even when listing and self-detail permission are unavailable; no false CI name or expiry', async () => {
+    const fixture = fake({ listingStatus: 403, detailStatus: 403 });
     const result = await audit(fixture);
     expect(result.status).toBe('blocked');
     expect(result.verification.id).toBe(CI);
     expect(result.identity.id).toBe(CI);
     expect(result.ci).toBeUndefined();
-    expect(result.issues).toEqual([expect.stringContaining('Account token listing failed'), expect.stringContaining('name and scopes still require')]);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('Account token listing failed'), expect.stringContaining('name and scopes still require')]));
     expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
   });
 

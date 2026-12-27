@@ -507,14 +507,15 @@ async function credential(token: string, directory: string): Promise<void> {
   const expiry = value.ci?.expiryState === 'explicit' ? value.ci.expiresOn : value.ci?.expiryState === 'none' ? 'no expiry set' : 'unavailable';
   const scopes = value.scopeComparison?.actual.join(', ') || 'not enumerated';
   console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
-  if (!value.readTokenAvailable) console.log('[phase1-live] Separate Account API Tokens Read credential unavailable; listing was not attempted with the routing token.');
+  if (value.listing.reason) console.log(`[phase1-live] ${value.listing.reason}`);
+  if (value.mutation.requested) console.log(`[phase1-live] Separate Account API Tokens Write credential ${value.mutation.writeTokenAvailable ? 'available' : 'unavailable'}.`);
   if (!value.verification.id && value.verification.errors.length) console.log(`[phase1-live] CI self-verification unavailable: ${value.verification.errors.join('; ')}`);
-  if (value.legacy) console.log(`[phase1-live] Legacy token: ${value.legacy.name ?? value.legacy.id} (${value.legacy.id}); expiry: ${value.legacy.expiryState === 'none' ? 'no expiry set' : value.legacy.expiresOn}.`);
+  if (value.legacy) console.log(`[phase1-live] ${value.legacy.id === value.ci?.id ? 'Historical token (same as CI)' : 'Legacy token'}: ${value.legacy.name ?? value.legacy.id} (${value.legacy.id}); expiry: ${value.legacy.expiryState === 'none' ? 'no expiry set' : value.legacy.expiresOn}.`);
   for (const action of value.mutation.actions) console.log(`[phase1-live] ${action}`);
   for (const item of value.tokens) console.log(`[phase1-live] Account token: ${item.name ?? '(unnamed)'} (${item.id}); last_used_on: ${item.lastUsedOn ?? 'not reported'}; expiry: ${item.expiryState === 'none' ? 'no expiry set' : item.expiresOn}.`);
   for (const issue of value.issues) console.log(`[phase1-live] ${issue}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
-    const line = `CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}. ${value.issues.join(' ')}`;
+    const line = `CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}. ${value.issues.join(' ')}${value.listing.reason ? ` ${value.listing.reason}` : ''}`;
     console.log(`::${value.status === 'passed' ? 'notice' : 'warning'}::${line.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
   await summary(`- Phase 1 criterion 8: ${value.status}; CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);

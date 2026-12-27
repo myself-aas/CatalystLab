@@ -5,7 +5,7 @@
 ```text
 Status: LOCALLY-COMPLETE / LIVE-CREDENTIAL-HYGIENE-OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
-Remaining criterion 8: identify the actual GitHub Production CI credential by name, enumerate its permissions and record its expiry state; if no expiry is set, set an explicit 30- or 90-day expiry. The separately observed raspy-wildflower-87d1 token has no expiry set; its relationship to CI is not established. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Remaining criterion 8: the GitHub Production CI secret self-verified as token ID ff2422c5443d66ab0d0c68e4ed3d25c7, matching the previously observed raspy-wildflower-87d1 token; enumerate its live permissions and set an explicit 30- or 90-day expiry if absent. The prior exact account lookup showed no expiry set for that ID. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -158,8 +158,8 @@ EXIT=1
 
 | Field | Value |
 |---|---|
-| Identity | Not yet established for GitHub `Production`. The historical lookup of ID `ff2422c5443d66ab0d0c68e4ed3d25c7` was an exact account-token lookup, not proof that it is the CI secret. The owner reports `raspy-wildflower-87d1` is Cloudflare’s auto-generated default and predates the intended `clab-ops` creation; treat it as likely unrelated, not proven unrelated. |
-| Observed legacy token | Runs 52108932437 and 52110077347 returned `name=raspy-wildflower-87d1`, `issued_on=2026-10-30T23:27:33Z`, `status=active`; Cloudflare omitted `expires_on`. That means **no expiry set** for that token, not an unknown or derived expiry. No date is inferred from issuance. |
+| Identity | GitHub `Production` run [52117104847](https://github.com/myself-aas/CatalystLab/actions/runs/52117104847) self-verified the CI secret as ID `ff2422c5443d66ab0d0c68e4ed3d25c7`. That matches the historical exact account-token lookup named `raspy-wildflower-87d1`; the prior assumption that it was unrelated is superseded by direct verification. The owner’s intended name `clab-ops` was not assumed. |
+| Observed token metadata | Runs 52108932437 and 52110077347 returned `name=raspy-wildflower-87d1`, `issued_on=2026-10-30T23:27:33Z`, `status=active`; Cloudflare omitted `expires_on`. That means **no expiry set** for that ID, not an unknown or derived expiry. No date is inferred from issuance. The current CI self-verification matches that ID. |
 | Reference activity | GitHub run [52110077347](https://github.com/myself-aas/CatalystLab/actions/runs/52110077347) ran `2026-12-27T12:41:24Z`–`2026-12-27T12:42:32Z`. The audit lists account-owned tokens and matches `last_used_on` to that window, while independently trying to verify the CI secret’s own ID. If no token matches, a broader User API Key or user-owned token is a possibility, not a proven conclusion. |
 | Read-only listing | Create a throwaway with `Account → API Tokens → Read`; temporarily set GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN`. The routing token is not broadened. Revoke the throwaway after use. Never share token values in Git or chat. |
 | Mutation, separately guarded | The credential-only workflow defaults to read-only. `confirm=APPLY` additionally requires separate `Production` secret `CLOUDFLARE_TOKEN_WRITE_API_TOKEN` with `Account → API Tokens → Write`: it sets 90 days from the operation only when CI identity is established and no expiry is set, preserving existing policies/resources; it revokes `raspy-wildflower-87d1` only if confirmed unrelated. If the legacy token is CI, it is not revoked. No calendar event is maintained. |
