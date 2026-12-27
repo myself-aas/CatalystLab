@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import type { IncomingHttpHeaders } from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -43,7 +44,7 @@ export const PHASE1_TARGETS: readonly Phase1Target[] = [
 const WILDCARD = PHASE1_TARGETS[3];
 
 export interface HeaderPair { name: string; value: string }
-export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni' | 'no-sni'; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: Array<{ target: string; status?: number; error?: string; headers?: HeaderPair[] }> }
+export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni' | 'no-sni'; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: Array<{ target: string; status?: number; error?: string; headers?: HeaderPair[]; bodySnippet?: string }> }
 export interface TlsCapture { authorized: boolean; protocol: string | null; subject: string | null; issuer: string | null; subjectAltName: string | null; validFrom: string | null; validTo: string | null; fingerprint256: string | null }
 export interface Phase1Baseline { schemaVersion: 1; accountId: string; zoneId: string; buildSha: string; runId: string | null; capturedAt: string; dns: DnsRecord[]; domains: LiveDomain[]; routes: LiveRoute[]; marketing: Record<string, HttpCapture> }
 export interface Phase1Cloud {
@@ -271,26 +272,32 @@ const tlsAlert = (error: string) => /alert (?:handshake failure|unrecognized nam
 
 export function permissiveCurl(host: string, pathname: string, run: (args: string[]) => CurlResult = (args) => spawnSync('curl', args, { encoding: 'utf8', timeout: 12_000 }), addresses: string[] = []): HttpCapture {
   const marker = '\n__CATALYST_HTTP_STATUS__:';
-  const base = ['-sS', '-k', '--max-time', '10', '--dump-header', '-', '--output', '/dev/null', '--write-out', `${marker}%{http_code}`];
-  const capture = (result: CurlResult): { status: number; headers: HeaderPair[] } => {
+  const base = (output: string) => ['-sS', '-k', '--max-time', '10', '--dump-header', '-', '--output', output, '--write-out', `${marker}%{http_code}`];
+  const capture = (result: CurlResult): { status: number; headers: HeaderPair[]; bodySnippet?: string } => {
     if (result.error || result.status !== 0) throw new Error(curlFailure(host, result));
     const index = result.stdout.lastIndexOf(marker);
     const raw = index >= 0 ? result.stdout.slice(0, index) : '';
     const code = index >= 0 ? result.stdout.slice(index + marker.length).trim() : result.stdout.trim();
     const status = Number(code);
     if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${code || 'empty'}).`);
-    const headers = raw.split(/\r?\n/).flatMap((line) => {
+    const separator = raw.indexOf('\r\n\r\n') >= 0 ? '\r\n\r\n' : '\n\n';
+    const split = raw.indexOf(separator);
+    const headerBlock = split >= 0 ? raw.slice(0, split) : raw;
+    const body = split >= 0 ? raw.slice(split + separator.length) : '';
+    const title = body.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
+    const bodySnippet = title ?? (body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || undefined);
+    const headers = headerBlock.split(/\r?\n/).flatMap((line) => {
       const colon = line.indexOf(':');
       if (colon < 1) return [];
       const name = line.slice(0, colon).trim().toLowerCase();
       return ['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via'].includes(name) ? [{ name, value: line.slice(colon + 1).trim() }] : [];
     });
-    return { status, headers };
+    return { status, headers, bodySnippet };
   };
   const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1']];
   const directErrors: string[] = [];
   for (const flags of direct) {
-    try { return { ...capture(run([...base, ...flags, `https://${host}${pathname}`])), transport: 'direct', tlsSni: host }; }
+    try { const result = capture(run([...base('/dev/null'), ...flags, `https://${host}${pathname}`])); return { status: result.status, headers: result.headers, transport: 'direct', tlsSni: host }; }
     catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail)) throw error; }
   }
   // A fatal SNI alert happens before -k can act. Keep the HTTP Host identical and try covered SNI/no-SNI transports.
@@ -305,12 +312,36 @@ export function permissiveCurl(host: string, pathname: string, run: (args: strin
   ];
   for (const candidate of candidates) {
     try {
-      const result = capture(run([...base, ...candidate.flags, '--header', `Host: ${host}`, '--user-agent', 'CatalystLab-Phase1-Acceptance/1.0', `https://${candidate.target}${pathname}`]));
-      fallbackAttempts.push({ target: candidate.target, status: result.status, headers: result.headers });
-      if (result.status === 404) return { ...result, transport: candidate.transport, tlsSni: candidate.tlsSni, directErrors, fallbackAttempts };
+      const result = capture(run([...base('-'), ...candidate.flags, '--header', `Host: ${host}`, '--user-agent', 'CatalystLab-Phase1-Acceptance/1.0', `https://${candidate.target}${pathname}`]));
+      fallbackAttempts.push({ target: candidate.target, status: result.status, headers: result.headers, bodySnippet: result.bodySnippet });
+      if (result.status === 404) return { status: result.status, headers: result.headers, transport: candidate.transport, tlsSni: candidate.tlsSni, directErrors, fallbackAttempts };
     } catch (error) { fallbackAttempts.push({ target: candidate.target, error: message(error) }); }
   }
-  throw new Error(`${directErrors[0]} Covered-SNI/no-SNI fallback did not return 404 (${fallbackAttempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}`).join('; ')}).`);
+  throw new Error(`${directErrors[0]} Covered-SNI/no-SNI fallback did not return 404 (${fallbackAttempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}${attempt.bodySnippet ? ` ${attempt.bodySnippet}` : ''}`).join('; ')}).`);
+}
+
+function diagnosticHeaders(headers: IncomingHttpHeaders): HeaderPair[] {
+  return Object.entries(headers).flatMap(([name, value]) => !['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via'].includes(name) || value === undefined ? [] : [{ name, value: Array.isArray(value) ? value.join(', ') : value }]);
+}
+
+function noSniHttp(address: string, host: string, pathname: string): Promise<HttpCapture> {
+  return new Promise((resolve, reject) => {
+    const request = https.request({ hostname: address, port: 443, path: pathname, method: 'GET', servername: '', rejectUnauthorized: false, agent: false, headers: { Host: host, 'User-Agent': 'CatalystLab-Phase1-Acceptance/1.0', Connection: 'close' } }, (response) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on('data', (chunk: Buffer) => { if (size < 16_384) { chunks.push(chunk.subarray(0, 16_384 - size)); size += Math.min(chunk.length, 16_384 - size); } });
+      response.on('error', reject);
+      response.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const title = body.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
+        const snippet = title ?? (body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || undefined);
+        resolve({ status: response.statusCode ?? 0, headers: diagnosticHeaders(response.headers), transport: 'no-sni', fallbackAttempts: [{ target: address, status: response.statusCode ?? 0, headers: diagnosticHeaders(response.headers), bodySnippet: snippet }] });
+      });
+    });
+    request.setTimeout(10_000, () => request.destroy(new Error(`${host}: no-SNI HTTPS request timed out after 10s.`)));
+    request.on('error', reject);
+    request.end();
+  });
 }
 
 async function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
@@ -318,7 +349,19 @@ async function curlInsecure(host: string, pathname: string): Promise<HttpCapture
   if (host === `a.b.${ZONE}`) {
     try { addresses = [...new Set((await lookup(host, { all: true })).map((item) => item.address))].slice(0, 2); } catch { /* direct curl reports DNS failures; no-SNI is only a fallback */ }
   }
-  return permissiveCurl(host, pathname, undefined, addresses);
+  try { return permissiveCurl(host, pathname, undefined, addresses); }
+  catch (error) {
+    if (!tlsAlert(message(error)) || !addresses.length) throw error;
+    const attempts: NonNullable<HttpCapture['fallbackAttempts']> = [];
+    for (const address of addresses) {
+      try {
+        const result = await noSniHttp(address, host, pathname);
+        attempts.push(...(result.fallbackAttempts ?? []));
+        if (result.status === 404) return { ...result, directErrors: [message(error)], fallbackAttempts: attempts };
+      } catch (noSniError) { attempts.push({ target: address, error: message(noSniError) }); }
+    }
+    throw new Error(`${message(error)} Explicit no-SNI HTTPS did not return 404 (${attempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}${attempt.bodySnippet ? ` ${attempt.bodySnippet}` : ''}`).join('; ')}).`);
+  }
 }
 
 export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? curlInsecure(host, pathname) : httpsRequest(host, pathname, body), tls: tlsProbe };
