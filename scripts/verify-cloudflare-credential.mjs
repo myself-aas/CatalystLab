@@ -1,3 +1,4 @@
+import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 export function cloudflareAccounts(raw) {
@@ -15,11 +16,21 @@ export function formatCloudflareAccounts(accounts) {
   return accounts.map((account) => `Cloudflare account: ${account.name}${account.id ? ` (${account.id})` : ''}`).join('\n');
 }
 
+export function formatCloudflareNotice(account) {
+  return `::notice::${formatCloudflareAccounts([account]).replaceAll('%', '%25')}`;
+}
+
 async function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
-  console.log(formatCloudflareAccounts(cloudflareAccounts(raw)));
+  const accounts = cloudflareAccounts(raw);
+  const output = formatCloudflareAccounts(accounts);
+  console.log(output);
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    for (const account of accounts) console.log(formatCloudflareNotice(account));
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${output.split('\n').map((line) => `- ${line}`).join('\n')}\n`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

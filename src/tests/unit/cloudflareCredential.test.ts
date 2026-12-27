@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { cloudflareAccounts, formatCloudflareAccounts } from '../../../scripts/verify-cloudflare-credential.mjs';
+import { cloudflareAccounts, formatCloudflareAccounts, formatCloudflareNotice } from '../../../scripts/verify-cloudflare-credential.mjs';
 
 const account = { name: 'CatalystLab account', id: '0123456789abcdef0123456789abcdef' };
 
@@ -9,6 +9,10 @@ describe('Cloudflare credential verification', () => {
     const output = JSON.stringify({ loggedIn: true, email: 'private@example.test', tokenPermissions: ['private-scope'], accounts: [account] });
     expect(formatCloudflareAccounts(cloudflareAccounts(output))).toBe(`Cloudflare account: ${account.name} (${account.id})`);
     expect(formatCloudflareAccounts(cloudflareAccounts(output))).not.toContain('private');
+  });
+
+  it('escapes account names for GitHub notice annotations', () => {
+    expect(formatCloudflareNotice({ name: 'Example%Team', id: 'account-id' })).toBe('::notice::Cloudflare account: Example%25Team (account-id)');
   });
 
   it('rejects Wrangler’s unauthenticated JSON instead of treating exit zero as success', () => {
