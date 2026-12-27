@@ -211,14 +211,19 @@ describe('Phase 1 live orchestration', () => {
 
   it('reads routing-token expiry from the exact account endpoint using only the optional read token', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: { id: PHASE1_TOKEN_ID, issued_on: '2026-12-24T12:34:56Z', expires_on: '2027-01-23T12:34:56Z' } }), { status: 200 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toEqual({ status: 'confirmed', tokenId: PHASE1_TOKEN_ID, issuedOn: '2026-12-24T12:34:56.000Z', expiresOn: '2027-01-23T12:34:56.000Z', source: `Cloudflare GET /accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}` });
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toEqual({ status: 'confirmed', tokenId: PHASE1_TOKEN_ID, issuedOn: '2026-12-24T12:34:56.000Z', expiresOn: '2027-01-23T12:34:56.000Z', expiryField: 'present', source: `Cloudflare GET /accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}` });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}`, expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer fixture-read' }) }));
   });
 
-  it('derives expiry only from an exact API issuance and the known 30-day TTL when expires_on is absent', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { issued_on: '2026-12-24T12:34:56Z' } }), { status: 200 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ expiresOn: '2027-01-23T12:34:56.000Z', source: expect.stringContaining('issued_on + confirmed 30-day TTL') });
+  it('reports a conditional 30-day date without confirming expiry when Cloudflare omits expires_on', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { name: 'clab-ops', status: 'active', issued_on: '2026-10-30T23:27:33Z' } }), { status: 200 }));
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ status: 'unconfirmed', expiryField: 'absent', derivedExpiry: '2026-11-29T23:27:33.000Z', name: 'clab-ops', cloudflareStatus: 'active', reason: expect.stringContaining('conditional, not an API-confirmed expiry') });
+  });
+
+  it('reports explicit null expiry as unconfirmed and does not infer a date', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { expires_on: null, issued_on: '2026-12-24T12:34:56Z' } }), { status: 200 }));
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ status: 'unconfirmed', expiryField: 'null', reason: expect.stringContaining('explicitly returned null') });
   });
 
   it('falls back to token verification only when no separate read token was supplied', async () => {
@@ -232,7 +237,7 @@ describe('Phase 1 live orchestration', () => {
   });
 
   it('does not infer a date from invalid, empty or unrelated token responses', async () => {
-    for (const result of [{ expires_on: '2027-01-23' }, { expires_on: '2027-02-30T12:34:56Z' }, { expires_on: null, issued_on: '2026-12-24T12:34:56Z' }, {}, { id: 'different-token', expires_on: '2027-01-23T12:34:56Z' }]) {
+    for (const result of [{ expires_on: '2027-01-23' }, { expires_on: '2027-02-30T12:34:56Z' }, {}, { id: 'different-token', expires_on: '2027-01-23T12:34:56Z' }]) {
       const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result }), { status: 200 }));
       await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).rejects.toThrow();
     }

@@ -5,7 +5,7 @@
 ```text
 Status: LOCALLY-COMPLETE / LIVE-EXPIRY-OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
-Remaining criterion 8: confirm the routing token’s exact expiry; do not infer it from GitHub secret creation or the provisional calendar. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Remaining criterion 8: confirm the routing token’s exact expiry. The exact account API returned issued_on 2026-10-30T23:27:33Z, status active and omitted expires_on; the conditional 30-day date is 2026-11-29T23:27:33Z, not confirmed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -158,9 +158,10 @@ EXIT=1
 
 | Field | Value |
 |---|---|
-| Exact issuance / expiry | **Unconfirmed.** The owner’s session received 403 without `Account → API Tokens → Read`; `clab-ops` received 401. The routing token ID is `ff2422c5443d66ab0d0c68e4ed3d25c7`. The dashboard redirects to sign-in here; `/user/tokens/verify` also returned HTTP 401/code 1000. Do not infer expiry from GitHub secret creation time. |
-| Option A — read-only throwaway token | The owner can create a throwaway with `Account → API Tokens → Read`, temporarily set GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN`, and rerun the guarded workflow. It requests the exact account endpoint below and records `expires_on` as ISO UTC. Revoke the throwaway in Cloudflare after reading the expiry; never share a token value in chat. The routing token is not broadened. |
-| Option B — confirmed creation time | The routing token had a 30-day TTL at creation. If the exact creation time is confirmed from the token summary or API `issued_on`, expiry is 30 UTC days later. `2026-12-24` alone is not enough: if creation was that date, the provisional day is `2027-01-23`, but the exact `T…Z` time must still be confirmed. |
+| Exact issuance / expiry | **Expiry unconfirmed.** The owner’s session received 403 without `Account → API Tokens → Read`; `clab-ops` received 401. The routing token ID is `ff2422c5443d66ab0d0c68e4ed3d25c7`. The dashboard redirects to sign-in here; `/user/tokens/verify` also returned HTTP 401/code 1000. Do not infer expiry from GitHub secret creation time. |
+| Observed exact account API | Guarded run 52108932437 reached the exact endpoint below: `issued_on=2026-10-30T23:27:33Z`, `status=active`, and `expires_on` was absent. The earlier harness incorrectly called the derived 30-day date confirmed; that annotation is superseded. The current harness requires an explicit ISO `expires_on` or owner confirmation that the 30-day TTL applies to this exact token. |
+| Option A — read-only throwaway token | The owner can create a throwaway with `Account → API Tokens → Read`, temporarily set GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN`, and rerun the guarded workflow. It requests the exact account endpoint below and records `expires_on` as ISO UTC if present. Revoke the throwaway in Cloudflare after reading; never share a token value in chat. The routing token is not broadened. |
+| Option B — confirmed creation time | The owner stated a 30-day TTL at creation. The API-confirmed issuance is **2026-10-30T23:27:33Z**, so 30 days would be **2026-11-29T23:27:33Z**; this is conditional only because `expires_on` is absent and Cloudflare reports the token active. The previously assumed `2026-12-24` issuance and `2027-01-23` expiry remain provisional and do not match the API issuance. |
 | Provisional expiry if issued 2026-12-24 UTC | **2027-01-23 UTC** (estimate only; not a confirmed expiry) |
 | Provisional day-25 calendar reminder | **2027-01-18 09:00 UTC**; import [the calendar event](cloudflare-token-reminder.ics) and adjust it if the actual expiry differs. The workflow never changes it. |
 | Rotation rule | Rotate before expiry; day 25 is expiry minus five days for a 30-day token. Update GitHub’s `Production` secret and the separate local export, then rerun `Verify credential`. |
@@ -194,7 +195,7 @@ For `a.b.catalystlab.tech`, the **sole live assertion** is ordinary curl reporti
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://a.b.catalystlab.tech 2>/dev/null); [ "$code" = "000" ] && echo "PASS: no HTTP response — rejected at TLS" || { echo "FAIL: got $code"; exit 1; }
 ```
 
-The optional token-expiry step requests the exact account token endpoint, using the separate read-only secret when supplied; without it, it tries the routing token and then `/user/tokens/verify`. Permission failures remain unconfirmed and never change the provisional calendar. The overall `LIVE-VERIFIED` status remains gated on confirmed token expiry even when live criteria 1–7 pass; Phase 2 has not started.
+The optional token-expiry step requests the exact account token endpoint, using the separate read-only secret when supplied; without it, it tries the routing token and then `/user/tokens/verify` only if the response identifies the exact target token. Missing `expires_on` is unconfirmed; an issuance plus 30-day calculation is reported only as conditional. Permission failures remain unconfirmed and never change the provisional calendar. The overall `LIVE-VERIFIED` status remains gated on an explicit expiry or owner confirmation of the conditional TTL even when live criteria 1–7 pass; Phase 2 has not started.
 
 ## Ordered live operation — historical sandbox attempt; guarded Actions runs recorded above
 
