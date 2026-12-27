@@ -63,7 +63,7 @@ function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; deep
       if (host === `a.b.${ZONE}`) {
         if (settings?.rejectUnauthorized !== false) throw new Error('fixture: strict HTTP should not be used for the deeper hostname');
         if (options.deeperHttpError) throw new Error('fixture: permissive transport failed');
-        return { status: options.deeperStatus ?? 404, headers: [] };
+        return { status: options.deeperStatus ?? 404, headers: [], transport: 'direct' };
       }
       if (pathname === '/') return { status: 404, headers: [] };
       const target = host === `anything.${ZONE}` ? PHASE1_TARGETS[3] : PHASE1_TARGETS.find((item) => item.hostname === host);
@@ -194,6 +194,18 @@ describe('Phase 1 live orchestration', () => {
     const network = fakeNetwork({ deeperTls: false, deeperHttpError: true });
     const baseline = await preflight(fake, network.network);
     await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('permissive HTTP 404 check failed (fixture: permissive transport failed)');
+  });
+
+  it('does not count a 404 from a different TLS SNI as direct same-host permissive acceptance', async () => {
+    const fake = fakeCloud({ populated: true });
+    const network = fakeNetwork({ deeperTls: false });
+    const baseline = await preflight(fake, network.network);
+    const original = network.network.http;
+    network.network.http = async (host, pathname, body, options) => {
+      const capture = await original(host, pathname, body, options);
+      return host === `a.b.${ZONE}` ? { ...capture, transport: 'covered-sni' } : capture;
+    };
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('direct same-host curl -k did not reach HTTP');
   });
 
   it('uses direct permissive curl when the deeper hostname returns HTTP', () => {

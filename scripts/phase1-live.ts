@@ -558,6 +558,7 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
       deeperResult.statuses = statuses;
       deeperResult.requests = requests;
       if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: permissive HTTP returned ${statuses.join(', ')}; expected 404 for ${paths.join(', ')}.`);
+      if (statuses.every((status) => status === 404) && requests.some((request) => request.transport && request.transport !== 'direct')) acceptanceIssues.push(`${deeper}: permissive 404 used a different TLS SNI or no SNI; direct same-host curl -k did not reach HTTP.`);
     } catch (error) { acceptanceIssues.push(`${deeper}: permissive HTTP 404 check failed (${message(error)}).`); }
     if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
       const transport = deeperResult.requests?.map((request) => request.transport ?? 'unspecified').join(', ') ?? 'unavailable';
