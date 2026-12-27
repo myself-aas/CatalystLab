@@ -12,8 +12,8 @@ const ci = (extras: Record<string, unknown> = {}) => ({ id: CI, name: EXPECTED_C
 const legacy = (extras: Record<string, unknown> = {}) => ({ id: LEGACY_TOKEN_ID, name: 'raspy-wildflower-87d1', status: 'active', issued_on: '2026-10-30T23:27:33Z', ...extras });
 
 function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Record<string, Record<string, unknown>>; verification?: Record<string, unknown>; listingStatus?: number; detailStatus?: number; updateStatus?: number; deleteStatus?: number; verificationStatus?: number; permissionNames?: Array<Record<string, unknown>> } = {}) {
-  const tokens = options.tokens ?? [ci({ expires_on: FUTURE })];
-  let current = structuredClone(tokens);
+  const tokens: Array<Record<string, unknown>> = options.tokens ?? [ci({ expires_on: FUTURE })];
+  let current: Array<Record<string, unknown>> = structuredClone(tokens);
   let updated: Record<string, unknown> | undefined;
   const calls: Array<{ method: string; url: string; authorization?: string; body?: Record<string, unknown> }> = [];
   const response = (result: unknown, status = 200) => new Response(JSON.stringify(status >= 400 ? { success: false, errors: [{ code: 1000 }] } : { success: true, result }), { status });
@@ -26,6 +26,11 @@ function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Recor
     if (url.endsWith('/user/tokens/verify') || url.endsWith(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/verify`)) return response(options.verification ?? { id: CI, status: 'active' }, options.verificationStatus ?? 200);
     if (url.includes('/permission_groups')) return response(options.permissionNames ?? []);
     if (url.includes('/tokens?')) return response(current, options.listingStatus ?? 200);
+    if (method === 'POST' && url.endsWith('/tokens')) {
+      const temporary = { id: 'temporary-token', name: body?.name, status: 'active' };
+      current.push(temporary);
+      return response({ ...temporary, value: 'fixture-temporary-value' });
+    }
     const id = url.split('/').at(-1)!;
     if (method === 'PUT') {
       if (options.updateStatus) return response(null, options.updateStatus);
@@ -115,24 +120,26 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('never uses the routing token for account-token listing when the throwaway is absent', async () => {
+  it('never uses the routing token for listing but can read its own verified ID when the throwaway is absent', async () => {
     const fixture = fake();
     const result = await auditCredential({ token: 'fixture-routing', now: NOW, fetchImpl: fixture.fetcher });
     expect(result.readTokenAvailable).toBe(false);
+    expect(result.listing).toMatchObject({ attempted: false, status: 'not-attempted', reason: expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN') });
     expect(result.verification.id).toBe(CI);
-    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN')]));
+    expect(result.ci?.name).toBe(EXPECTED_CI_TOKEN_NAME);
+    expect(result.status).toBe('passed');
     expect(fixture.calls.some((call) => call.url.includes('/tokens?'))).toBe(false);
-    expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
+    expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${CI}`))).toMatchObject({ authorization: 'Bearer fixture-routing' });
   });
 
-  it('reports verification ID even when list permission is unavailable; no false CI name or expiry', async () => {
-    const fixture = fake({ listingStatus: 403 });
+  it('reports verification ID even when listing and self-detail permission are unavailable; no false CI name or expiry', async () => {
+    const fixture = fake({ listingStatus: 403, detailStatus: 403 });
     const result = await audit(fixture);
     expect(result.status).toBe('blocked');
     expect(result.verification.id).toBe(CI);
     expect(result.identity.id).toBe(CI);
     expect(result.ci).toBeUndefined();
-    expect(result.issues).toEqual([expect.stringContaining('Account token listing failed'), expect.stringContaining('name and scopes still require')]);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('Account token listing failed'), expect.stringContaining('name and scopes still require')]));
     expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
   });
 
@@ -154,7 +161,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.ci?.expiresOn).toBe('2030-04-01T12:00:00.000Z');
     expect(result.legacy).toBeUndefined();
     expect(result.mutation.actions).toEqual([expect.stringContaining('90 days'), expect.stringContaining('Revoked legacy token raspy-wildflower-87d1')]);
-    expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: FUTURE, policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
+    expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: '2030-04-01T12:00:00Z', policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
     expect(fixture.updated?.policies).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'policy-fixture' })]));
     expect(fixture.calls.filter((call) => call.method !== 'GET')).toEqual([expect.objectContaining({ method: 'PUT', authorization: 'Bearer fixture-write', url: expect.stringContaining(CI) }), expect.objectContaining({ method: 'DELETE', authorization: 'Bearer fixture-write', url: expect.stringContaining(LEGACY_TOKEN_ID) })]);
   });
@@ -174,14 +181,46 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('rejects invalid expiry data and flags extra/missing scopes rather than silently broadening', async () => {
+  it('rejects invalid expiry data and warns on extra/missing scopes without silently changing them', async () => {
     const invalid = fake({ tokens: [ci({ expires_on: '2030-02-30T12:00:00Z' })] });
     expect((await audit(invalid)).status).toBe('blocked');
     const extra = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes.slice(1), 'Account API Tokens Write']) })] });
     const result = await audit(extra);
     expect(result.scopeComparison?.missing).toEqual(['Zone → Workers Routes → Edit']);
     expect(result.scopeComparison?.extra).toEqual(['Account API Tokens Write']);
-    expect(result.status).toBe('open');
+    expect(result.warnings).toEqual([expect.stringContaining('1 missing; 1 extra')]);
+    expect(result.status).toBe('passed');
+    expect(credentialHygienePassed(result, NOW)).toBe(true);
+  });
+
+  it('can set self-expiry with an existing verified Account API Tokens Write permission without broadening scopes', async () => {
+    const fixture = fake({ tokens: [ci({ policies: policy([...scopes, 'Account API Tokens Write']) })] });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.mutation.selfWriteAvailable).toBe(true);
+    expect(result.mutation.actions).toEqual([expect.stringContaining('existing verified Account API Tokens Write permission without changing scopes')]);
+    expect(result.status).toBe('passed');
+    expect(fixture.calls.filter((call) => call.method === 'PUT')).toEqual([expect.objectContaining({ authorization: 'Bearer fixture-routing' })]);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('creates and revokes a read-only throwaway for listing without exposing its value', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account API Tokens Read', 'Account API Tokens Write']) })] });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', runId: 'fixture-run', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.listing.status).toBe('passed');
+    expect(result.throwaway).toEqual({ attempted: true, created: true, revoked: true, id: 'temporary-token', name: 'clab-phase1-read-fixture-run' });
+    expect(result.referenceMatches).toEqual([{ id: CI, name: EXPECTED_CI_TOKEN_NAME, lastUsedOn: '2026-12-27T12:42:00.000Z' }]);
+    expect(JSON.stringify(result)).not.toContain('fixture-temporary-value');
+    expect(fixture.calls.find((call) => call.method === 'POST')).toMatchObject({ authorization: 'Bearer fixture-routing', body: { policies: [{ effect: 'allow', permission_groups: [{ id: 'permission-5' }], resources: { [`com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`]: '*' } }] } });
+    expect(fixture.calls.find((call) => call.url.includes('/tokens?'))).toMatchObject({ authorization: 'Bearer fixture-temporary-value' });
+    expect(fixture.calls.find((call) => call.method === 'DELETE')).toMatchObject({ authorization: 'Bearer fixture-routing', url: expect.stringContaining('temporary-token') });
+  });
+
+  it('revokes the throwaway even when its listing fails', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account API Tokens Read', 'Account API Tokens Write']) })], listingStatus: 403 });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.throwaway).toMatchObject({ attempted: true, created: true, revoked: true });
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('Temporary Account API Tokens Read listing failed')]));
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(true);
   });
 
   it('resolves permission IDs from the catalog when names are omitted', async () => {

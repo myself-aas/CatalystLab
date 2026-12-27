@@ -130,16 +130,17 @@ export function auditLiveRouting(state: LiveState): string[] {
   return issues;
 }
 
-interface CloudflarePayload { success?: boolean; result?: unknown; result_info?: { page?: number; total_pages?: number; total_count?: number }; errors?: Array<{ code?: number; message?: string }> }
+interface CloudflareError { code?: number; message?: string; error_chain?: CloudflareError[] }
+interface CloudflarePayload { success?: boolean; result?: unknown; result_info?: { page?: number; total_pages?: number; total_count?: number }; errors?: CloudflareError[] }
 
 export class CloudflareApiError extends Error {
-  constructor(public readonly status: number, public readonly endpoint: string, public readonly code?: number) {
-    super(`Cloudflare live API request failed (HTTP ${status}${code === undefined ? '' : `, code ${code}`}, ${endpoint}).`);
+  constructor(public readonly status: number, public readonly endpoint: string, public readonly code?: number, public readonly detail?: string) {
+    super(`Cloudflare live API request failed (HTTP ${status}${code === undefined ? '' : `, code ${code}`}, ${endpoint})${detail ? `: ${detail}` : '.'}`);
     this.name = 'CloudflareApiError';
   }
 }
 
-export async function cloudflare(endpoint: string, token: string, fetchImpl: typeof fetch, options: { method?: string; body?: unknown } = {}): Promise<CloudflarePayload> {
+export async function cloudflare(endpoint: string, token: string, fetchImpl: typeof fetch, options: { method?: string; body?: unknown; includeErrorMessage?: boolean } = {}): Promise<CloudflarePayload> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -150,7 +151,9 @@ export async function cloudflare(endpoint: string, token: string, fetchImpl: typ
   try { payload = await response.json() as CloudflarePayload; } catch { throw new Error(`Cloudflare live API returned invalid JSON (HTTP ${response.status}, ${method} ${endpoint}).`); }
   if (!response.ok || payload.success !== true) {
     const error = payload.errors?.find((item) => typeof item.code === 'number');
-    throw new CloudflareApiError(response.status, `${method} ${endpoint}`, error?.code);
+    const messages = (errors: CloudflareError[] = []): string[] => errors.flatMap((item) => [typeof item.message === 'string' ? item.message : '', ...messages(Array.isArray(item.error_chain) ? item.error_chain : [])]).filter(Boolean);
+    const detail = options.includeErrorMessage ? messages(payload.errors).join('; ').replaceAll(token, '[REDACTED]').slice(0, 800) : undefined;
+    throw new CloudflareApiError(response.status, `${method} ${endpoint}`, error?.code, detail || undefined);
   }
   return payload;
 }

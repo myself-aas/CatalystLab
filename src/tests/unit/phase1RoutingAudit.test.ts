@@ -164,6 +164,7 @@ describe('Phase 1 routing config audit', () => {
     const state = await fetchLiveRouting({ token: 'fixture-token', zoneId: '0123456789abcdef0123456789abcdef', fetchImpl });
     expect(state.domains).toEqual([{ hostname: 'catalystlab.tech', service: 'catalystlab', id: undefined, environment: undefined, zone_id: undefined }]);
     await expect(cloudflare('/fixture', 'fixture-token', fetchImpl, { method: 'POST', body: { pattern: 'fixture' } })).rejects.toThrow('HTTP 403, code 10000, POST /fixture');
+    await expect(cloudflare('/fixture', 'fixture-token', fetchImpl, { method: 'POST', body: { pattern: 'fixture' }, includeErrorMessage: true })).rejects.toThrow('[REDACTED]');
   });
 
   it('reports blocked authoritative DNS without treating it as an empty zone', () => {
