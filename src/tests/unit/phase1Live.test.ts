@@ -193,7 +193,7 @@ describe('Phase 1 live orchestration', () => {
     expect(compareMarketing(baseline, { [ZONE]: after, [`www.${ZONE}`]: { status: 200, headers: headers('new', 'new') } })).toEqual([]);
     expect(normalizeHeaders(after.headers)).toEqual(normalizeHeaders(before.headers));
     expect(safeHeaders(before.headers).find((header) => header.name === 'Set-Cookie')?.value).toMatch(/^sha256:/);
-    expect(compareMarketing(baseline, { [ZONE]: { status: 200, headers: [...after.headers, { name: 'X-Changed', value: 'yes' }] }, [`www.${ZONE}`]: { status: 200, headers: headers() } })).toEqual([`${ZONE}: marketing headers changed beyond the four volatile values.`]);
+    expect(compareMarketing(baseline, { [ZONE]: { status: 200, headers: [...after.headers, { name: 'X-Changed', value: 'yes' }] }, [`www.${ZONE}`]: { status: 200, headers: headers() } })).toEqual([`${ZONE}: marketing headers changed beyond the four volatile values (x-changed: [] -> ["yes"]).`]);
   });
 
   it('fails nonvolatile marketing header drift in live acceptance', async () => {
