@@ -8,10 +8,9 @@ import tls, { checkServerIdentity } from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportDnsBaseline, validateDnsBaseline, type DnsBaseline, type DnsRecord } from './phase0-baseline';
 import { auditLiveRouting, auditRoutingConfigs, cloudflare, CloudflareApiError, fetchLiveRouting, liveList, readRoutingConfigs, type LiveDomain, type LiveRoute, type LiveState } from './phase1-routing';
-import { auditCredential, credentialHygienePassed, PHASE1_ACCOUNT_ID } from './phase1-credential';
+import { auditCredential, credentialHygienePassed, PHASE1_ACCOUNT_ID, PHASE1_ZONE_ID, type RotationProof } from './phase1-credential';
 
-export { PHASE1_ACCOUNT_ID } from './phase1-credential';
-export const PHASE1_ZONE_ID = 'b7891f7284db0f965348db77264f43de';
+export { PHASE1_ACCOUNT_ID, PHASE1_ZONE_ID } from './phase1-credential';
 const ZONE = 'catalystlab.tech';
 const MARKETING = [ZONE, `www.${ZONE}`] as const;
 function replaceEndpointToken(url: string): string { return url.replace(/([?&]s=)[^&#\\]+/g, '$1<token>'); }
@@ -500,14 +499,31 @@ async function credentialConfirmed(directory: string): Promise<boolean> {
   catch { return false; }
 }
 
+async function routingProof(directory?: string): Promise<RotationProof | undefined> {
+  if (!directory) return undefined;
+  try {
+    const read = async (name: string): Promise<unknown> => JSON.parse(await readFile(path.join(directory, name), 'utf8'));
+    const artifact = async (name: string): Promise<unknown> => {
+      for (const candidate of [`artifact/${name}`, `artifact/phase1-live-evidence/${name}`, name]) {
+        try { return await read(candidate); } catch { /* try the next artifact layout */ }
+      }
+      throw new Error(`Missing Phase 1 routing artifact ${name}.`);
+    };
+    return { run: await read('run.json'), credential: await artifact('credential.json'), acceptance: await artifact('acceptance.json') };
+  } catch { return undefined; }
+}
+
 async function credential(token: string, directory: string): Promise<void> {
-  const value = await auditCredential({ token, readToken: process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined, writeToken: process.env.CLOUDFLARE_TOKEN_WRITE_API_TOKEN?.trim() || undefined, confirmation: process.env.PHASE1_CREDENTIAL_CONFIRMATION?.trim() || undefined, runId: process.env.GITHUB_RUN_ID });
+  const routingRunId = process.env.PHASE1_ROUTING_RUN_ID?.trim() || undefined;
+  const value = await auditCredential({ token, readToken: process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined, writeToken: process.env.CLOUDFLARE_TOKEN_WRITE_API_TOKEN?.trim() || undefined, confirmation: process.env.PHASE1_CREDENTIAL_CONFIRMATION?.trim() || undefined, runId: process.env.GITHUB_RUN_ID, routingRunId, routingProof: routingRunId ? await routingProof(process.env.PHASE1_ROUTING_EVIDENCE_DIR) : undefined });
   await evidence(directory, 'credential', value);
   const identity = value.ci?.name ? `${value.ci.name} (${value.ci.id})` : value.identity.id ? value.identity.id : 'not identified';
   const expiry = value.ci?.expiryState === 'explicit' ? value.ci.expiresOn : value.ci?.expiryState === 'none' ? 'no expiry set' : 'unavailable';
   const scopes = value.scopeComparison?.actual.join(', ') || 'not enumerated';
   const scopeSummary = value.scopeComparison ? `${value.scopeComparison.actual.length} permission groups; ${value.scopeComparison.missing.length} intended missing; ${value.scopeComparison.extra.length} extra` : 'not enumerated';
   console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
+  if (value.replacement) console.log(`[phase1-live] Replacement policy: name=${value.replacement.name}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; 90-day expiry=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
+  if (value.mutation.routingRunId) console.log(`[phase1-live] Legacy revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'verified' : 'not verified'}; old token remains active unless an explicit revocation succeeded.`);
   if (value.ci?.lastUsedOn) console.log(`[phase1-live] CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   if (value.listing.reason) console.log(`[phase1-live] ${value.listing.reason}`);
   if (value.throwaway.attempted) console.log(`[phase1-live] Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
@@ -524,6 +540,8 @@ async function credential(token: string, directory: string): Promise<void> {
     for (const warning of value.warnings) console.log(`::warning::${warning.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
   await summary(`- Phase 1 criterion 8: ${value.status}; CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}.`);
+  if (value.replacement) await summary(`- Replacement policy: name=${value.replacement.name}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; 90-day expiry=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
+  if (value.mutation.routingRunId) await summary(`- Legacy revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'verified' : 'not verified'}.`);
   if (value.throwaway.attempted) await summary(`- Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
   if (value.ci?.lastUsedOn) await summary(`- CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   for (const warning of value.warnings) await summary(`- ${warning}`);

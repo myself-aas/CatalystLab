@@ -3,13 +3,14 @@
 ## Status and scope
 
 ```text
-Status: LOCALLY-COMPLETE / LIVE-VERIFIED
+Status: LOCALLY-COMPLETE / LIVE-VERIFIED (historical routing); replacement security gate OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
-Criterion 8: green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Criterion 8 (historical): green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Replacement: clab-ops-ci is required; exact five scopes, exact account/zone resources and 90-day expiry must be verified before old-token revocation and before Phase 2. No replacement ID or expiry has been observed yet.
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
-The Worker handlers and Wrangler configurations are implemented locally. The guarded live workflow was attempted: the first Apply failed; later runs passed Apply for all four edge Workers, live API state, four health owners and first-level TLS. Run 52093343902 failed only on volatile marketing header drift; run 52098133913 passed corrected normalized marketing headers. The deeper hostname’s TLS alert 40 is correct and final: ordinary curl reports `000` and no HTTP status is reachable. Run 52103763531 failed solely because the old harness incorrectly required an HTTP status; it is not a platform regression. The corrected guarded run 52107552759 passed, including the explicit ordinary-curl `000` annotation. Earlier 403s from fallback paths were not router evidence and are not counted. Criterion 8 is complete: the actual CI credential was identified by name, its permissions were enumerated and an explicit 90-day expiry was set after Cloudflare confirmed none was configured. The token is broader than the intended five scopes; that is recorded as a warning, not silently changed. The user-provided live ground truth is authoritative for what existed before this remediation: zone `b7891f7284db0f965348db77264f43de`, active, `Free Website`, SSL `full`; eight DNS records; Worker routes `[]`; apex and www Custom Domains → `catalystlab`; deployed scripts `catalystlab`, `researchwithme`, `researchwithme-outbox`. The root marketing Worker default is unchanged; production routing is opt-in. The next idempotent run must reconcile existing state rather than assuming the estate is empty.
+The Worker handlers and Wrangler configurations are implemented locally. The guarded live workflow was attempted: the first Apply failed; later runs passed Apply for all four edge Workers, live API state, four health owners and first-level TLS. Run 52093343902 failed only on volatile marketing header drift; run 52098133913 passed corrected normalized marketing headers. The deeper hostname’s TLS alert 40 is correct and final: ordinary curl reports `000` and no HTTP status is reachable. Run 52103763531 failed solely because the old harness incorrectly required an HTTP status; it is not a platform regression. The corrected guarded run 52107552759 passed, including the explicit ordinary-curl `000` annotation. Earlier 403s from fallback paths were not router evidence and are not counted. Criterion 8 was historically complete: the actual CI credential was identified by name, its permissions were enumerated and an explicit 90-day expiry was set after Cloudflare confirmed none was configured. The token is broader than the intended five scopes; that is a highest-severity replacement gate, not silently changed or resolved by expiry. The user-provided live ground truth is authoritative for what existed before this remediation: zone `b7891f7284db0f965348db77264f43de`, active, `Free Website`, SSL `full`; eight DNS records; Worker routes `[]`; apex and www Custom Domains → `catalystlab`; deployed scripts `catalystlab`, `researchwithme`, `researchwithme-outbox`. The root marketing Worker default is unchanged; production routing is opt-in. The next idempotent run must reconcile existing state rather than assuming the estate is empty.
 
 ## Route precedence
 
@@ -107,17 +108,29 @@ The `--live` audit also asserts exactly four zone routes, exact script ownership
 
 ## P1-04 — scoped token and account gate
 
-The intended routing token scope set is listed below. The actual CI token includes all five and 381 additional permission groups; the full 386-group enumeration is in the credential workflow summary/artifact. No scopes were changed:
+The intended replacement scope set is listed below. The **historical** CI token includes all five and **381 additional permission groups** (386 total); the full enumeration is in the credential workflow summary/artifact. Expiry did not fix this highest-severity exposure: treat the old token as effectively full-account. Do not edit its scopes in place. The replacement must be a fresh token, and the old token stays active until the replacement passes the credential workflow and Phase 1 routing 7/7.
 
 ```text
+Account → Workers Scripts → Edit
 Zone → Workers Routes → Edit
 Zone → DNS → Edit
-Account → Workers Scripts → Edit
 Zone → Zone → Read
 Zone → SSL and Certificates → Read
 ```
 
-GitHub Actions and a local shell are separate credential contexts. The user reports the environment secret has been added; GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules, but the current GitHub integration cannot list secret names/values (HTTP 403). The dedicated manual `Cloudflare credential` workflow names `Production` explicitly; it never deploys. It verifies the account and audits credential identity, permissions and expiry; a separate exact `confirm=APPLY` input permits only setting a 90-day expiry and revoking a confirmed unrelated legacy token. The existing manual `Deploy` workflow is artifact-only and now also names `Production` for the `production` input. Both `Verify credential` steps pass `secrets.CLOUDFLARE_API_TOKEN` explicitly, run `npx wrangler whoami --json`, and print only account name/ID; they also emit a GitHub notice and job-summary line. `--json` exits nonzero when unauthenticated, unlike plain `whoami`, which previously exited zero despite being logged out. The `CI` workflow’s dry-runs do not need the secret.
+| Replacement field | Required value / current evidence |
+|---|---|
+| Name | `clab-ops-ci` (not `clab-ops`; exact name is checked) |
+| Account resource | `74d241df16b8aaa80914e3dbb6e16758` only, for Account → Workers Scripts → Edit; Cloudflare does not support a zone resource for this account-scoped permission |
+| Zone resource | `catalystlab.tech` only, zone ID `b7891f7284db0f965348db77264f43de`; no `*` zone/account selector or additional zones |
+| Expiry | 90 days from issuance (within one day for dashboard date precision); exact new Cloudflare `expires_on` is **pending** and must be recorded after creation, never inferred |
+| GitHub secret | Replace the value of `CLOUDFLARE_API_TOKEN` in the exact `Production` environment; do not put the value in Git/chat |
+| Old token | `raspy-wildflower-87d1`, ID `ff2422c5443d66ab0d0c68e4ed3d25c7`; remains active pending replacement verification and routing 7/7 |
+| Owner | `Ashif Ahmed Shuvo` / `myself-aas` (`74d241df16b8aaa80914e3dbb6e16758`) |
+
+GitHub Actions and a local shell are separate credential contexts. GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules; the current GitHub integration cannot read the environment-secret public key or set its value (HTTP 403). The owner must create the fresh token in Cloudflare and update the GitHub `Production` secret through [repository environment settings](https://github.com/myself-aas/CatalystLab/settings/environments); no token value is requested or stored here. Environment protections reduce, but do not eliminate, exposure: any workflow referencing that environment can read its secret. The replacement is also a prerequisite for Phase 14 GitHub webhook/push handling.
+
+The dedicated manual `Cloudflare credential` workflow names `Production` explicitly; it never deploys. It verifies the exact account ID and owner name and audits token identity, the exact five scopes, exact account/zone resources and a 90-day expiry. It defaults to read-only. `confirm=APPLY` may repair a missing expiry without changing policies, but **never revokes the old token unless a successful Phase 1 routing run ID is explicitly provided and its artifact proves the same replacement token and all seven routing criteria**. The existing manual `Deploy` workflow is artifact-only and now also names `Production` for the `production` input. The credential and routing workflows run `npx wrangler whoami --json`, and if Wrangler cannot enumerate accounts with the limited token, they use the CI token’s Zone Read permission to fetch the exact zone and verify its account owner; they print only account name/ID. The `CI` workflow’s dry-runs do not need the secret.
 
 Run the credential-only workflow (no deploy or artifact smoke occurs):
 
@@ -166,7 +179,7 @@ EXIT=1
 | Mutation, separately guarded | The credential-only workflow defaults to read-only. `confirm=APPLY` sets 90 days from the operation only when CI identity is established and no expiry is set, preserving existing policies/resources. It prefers separate `Production` secret `CLOUDFLARE_TOKEN_WRITE_API_TOKEN`; if absent, it may use the verified CI token’s already-present `Account → API Tokens → Write` permission only to update itself, without adding scopes. The live run used that existing permission. The historical token is CI and was not revoked. No calendar event is maintained. |
 | Owner | Ashif Ahmed Shuvo / `myself-aas` (Cloudflare account owner). |
 
-The read-only account-token list and CI self-verification requests use different credentials. The list is paginated; no token value belongs in chat or Git:
+The read-only account-token list and CI self-verification requests use different credentials. The list is paginated; no token value belongs in chat or Git. If Cloudflare denies self-detail for the five-scope replacement, set a separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` with only Account → API Tokens → Read on account `74d241df16b8aaa80914e3dbb6e16758`; this is an audit credential, not part of the five-scope CI token. Automated legacy revocation also requires a separate `CLOUDFLARE_TOKEN_WRITE_API_TOKEN` with Account → API Tokens → Write on that account; otherwise revoke manually in Cloudflare after the same proof. Neither separate credential is available in the sandbox.
 
 ```sh
 curl -fsS -H "Authorization: Bearer $CLOUDFLARE_TOKEN_READ_API_TOKEN" \
@@ -175,7 +188,16 @@ curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   https://api.cloudflare.com/client/v4/accounts/74d241df16b8aaa80914e3dbb6e16758/tokens/verify
 ```
 
-Run the read-only audit with `gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab`. To perform the separately guarded mutation: `gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY`. A separate write secret is preferred; the verified CI token’s existing self-write permission can set its own expiry without changing scopes.
+After updating the Production secret, run the credential workflow read-only, then rerun guarded Phase 1 routing. Only after both pass may the old token be revoked:
+
+```sh
+gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
+gh workflow run phase1-live.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY
+# After the routing run succeeds, use its numeric run ID (separate writer required):
+gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY -f routing_run_id=<run-id>
+```
+
+The old token’s historical self-write permission was used only to set expiry without changing scopes; it must not be used to justify leaving the broad token in Production. The routing artifact is retained for 14 days; if it expires, rerun Phase 1 before revocation. Phase 2 remains gated on replacement and revocation.
 
 If a staging job is later added, use a separate unprotected GitHub environment (for example `staging`, if created); do not reuse `Production` or its approval policy. The current GitHub API listed `Production`, `Preview` and `copilot`; it did not list `staging`. The manual artifact workflow’s existing `staging` input is unchanged.
 
