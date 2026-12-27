@@ -2,7 +2,7 @@
 
 ## Scope and baseline
 
-This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 established the baseline and feasibility audit; Phase 1 adds local routing scaffolding and configuration without publishing or changing live infrastructure.
+This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 establishes the baseline and feasibility audit; Phase 1 adds local routing scaffolding and configuration without publishing or changing live infrastructure; Phase 2 adds a local D1 control-plane schema. The latest remediation explicitly authorized Phase 2 while live Phase 1 remains blocked; no cloud mutation was performed.
 
 ## What exists today
 
@@ -12,23 +12,24 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 | Runtime | React 19 + Vite 8 host; Express 5 API; Sandpack isolates project code; only React/Vite is supported | `package.json`, `AGENTS.md`, `src/pages/labFrameworks.ts` |
 | Identity | Supabase Auth for email/password and Google; server derives owner from a verified Supabase access token | `src/lib/supabase.ts`, `src/lib/serverAuth.ts`, `server/core/labRoutes.ts` |
 | Workspace persistence | Neon/Postgres through Drizzle; project/revision/legacy-owner tables and migrations | `server/db/index.ts`, `server/db/schema.ts`, `server/db/001_lab_platform.sql`, `server/db/002_lab_project_revisions.sql`, `server/db/003_lab_auth_owner_aliases.sql` |
-| Edge | Existing `catalystlab` marketing Worker serves static assets, explicit public/private routes and proxies `/api/*` to `API_ORIGIN`; Phase 1 adds four local edge Worker handlers/configurations and a production-only marketing route without changing the root default | `wrangler.jsonc`, `workers/`, `server/cloudflare-worker.ts`, `server/publicRoutes.ts`, `docs/routing.md` |
+| Edge | Existing `catalystlab` marketing Worker serves static assets, explicit public/private routes and proxies `/api/*` to `API_ORIGIN`; Phase 1 adds four local edge Worker handlers/configurations. Apex and www are existing marketing Custom Domains, not zone routes; root default remains unchanged | `wrangler.jsonc`, `workers/`, `server/cloudflare-worker.ts`, `server/publicRoutes.ts`, `docs/routing.md` |
 | DNS assumptions in repository | `www.catalystlab.tech` is the canonical origin; `staging.catalystlab.tech` is referenced by workflows/docs; apex-to-`www` redirect is documented as a Cloudflare Redirect Rule | `wrangler.jsonc`, `README.md`, `.github/workflows/deploy.yml` |
 | CI/deploy | `npm run ci` covers the local Phase 1 routing audit, lint, typecheck, tests, build, bundle, Cloudflare dry-runs and dependency checks; GitHub Deploy workflow builds/verifies an artifact but does not deploy | `package.json`, `.github/workflows/ci.yml`, `.github/workflows/deploy.yml` |
 | Separate AI chat | Optional, separately deployed Worker app under `apps/cloudflare-ai-chat`; does not change the root workspace runtime | `README.md`, `apps/cloudflare-ai-chat/README.md` |
-| Connected Supabase | Existing `CatalystLab` project (`kkmexaevkpwdobxbzbff`), region `eu-west-1`, `ACTIVE_HEALTHY`; Auth, database and Storage health checks returned healthy; a read-only query reported 11,146,931 database bytes and zero Storage buckets/objects | Supabase connector: `list_projects`, `get_project`, `get_project_health`, `execute_query` |
+| Connected Supabase | Existing `CatalystLab` project (`kkmexaevkpwdobxbzbff`), region `eu-west-1`, `ACTIVE_HEALTHY`; Auth, database and Storage health checks returned healthy; a prior read-only query reported 11,146,931 database bytes and zero Storage buckets/objects | Supabase connector: `list_projects`, `get_project`, `get_project_health`, `execute_query` |
+| Live Cloudflare estate (user-provided) | Zone `catalystlab.tech` ID `b7891f7284db0f965348db77264f43de`, active, `Free Website`, SSL `full`; 8 DNS records; Worker routes `[]`; Custom Domains apex and www → `catalystlab`; deployed scripts `catalystlab` (modified `2026-12-26T19:00Z`), `researchwithme`, `researchwithme-outbox` | User-provided live ground truth; not independently fetched in this session |
 
 ## What the plan replaces or adds
 
 - Phase 1 adds separate tenant-router, deploy-api, webhook-in and oauth-callback handlers with local health endpoints; no live routes were published. The existing Worker’s API proxy is not a tenant publishing control plane.
-- D1, a tenant asset store, repository bindings, connector credentials, queues, artifact indexing and generation gates are not implemented in the root product. The plan introduces them sequentially.
+- D1 control-plane schema and local tooling are added in Phase 2; a live D1 ID is still unavailable. A tenant asset store, repository bindings runtime, connector credentials, queues, artifact indexing and generation gates are not implemented in the root product. The plan introduces them sequentially.
 - The target control-plane registry is D1, not Supabase or Neon. The current Neon workspace project/revision store remains authoritative for existing workspace data; do not dual-write it into D1 or Supabase. Any future migration requires an explicit boundary and data reconciliation.
 - The plan’s asset-store decision is `ASSET_STORE=supabase` until R2 account activation is proven. No R2 bucket or Supabase Storage bucket was created during this baseline.
 - The plan’s new tenant-data model belongs in Supabase Postgres; existing workspace persistence is not silently migrated. Identity remains in Supabase Auth.
 
 ## What is kept
 
-- Current public marketing routes and `www` handling; no DNS or route was changed.
+- Current public marketing routes and apex/www Custom Domain attachments; no DNS or route was changed. The `catalystlab` Worker and unrelated `researchwithme` / `researchwithme-outbox` scripts are kept.
 - Existing React/Vite workspace, Sandpack boundary, owner authorization, revision checks and tests.
 - Existing Supabase Auth integration and public build-time configuration model; do not replace it with tenant cookies or a second identity store.
 - Existing Express/Neon workspace persistence, public route registry, and separate AI chat app.
@@ -40,4 +41,5 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 - The Supabase connector exposes project/health data but not subscription plan, billing method, or egress usage. No new project was created. The plan’s separate Free-project provisioning step remains open; reuse of the connected project is a documented candidate, not a claim that it is Free or a new tenant-data project.
 - The plan says D1 Free Time Travel is 30 days; current public D1 limits document 7 days on Free (30 days on Paid). The budget records the published Free value.
 - The plan’s `static` landing template and `static_form` classifier rule for `landing` are distinct categories; reconcile that classification when Phase 11/12 is reached rather than changing behavior during Phase 0.
-- Phase 1 live acceptance remains blocked: Cloudflare account access, authoritative DNS export, wildcard/route ownership and Universal SSL verification are prerequisites for publishing. The local route and Worker tests are separate from that external gate.
+- Phase 1 live acceptance remains blocked: Cloudflare account access, authoritative DNS export, wildcard/route ownership and Universal SSL verification are prerequisites for publishing. The user reports certificate-pack inspection returned HTTP 403 due missing SSL read scope; the exact response body was not supplied. The local route and Worker tests are separate from that external gate.
+- Sequencing deviation: the latest user instruction explicitly authorizes Phase 2 local schema work while Phase 1 live operations are blocked. No live changes are performed, and Phase 3 is not implemented; `ASSET_STORE=supabase` is decided and documented.

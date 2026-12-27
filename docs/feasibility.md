@@ -2,15 +2,15 @@
 
 ## Status
 
-- Local Phase 0 deliverables: `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, this document, and a local baseline audit/export utility.
-- Decision: `ASSET_STORE=supabase`. R2 was not activated; this is a conservative fallback, not a claim that the account requires a card.
-- External Phase 0 steps remain open: Cloudflare account/plan and D1, authoritative DNS, Universal SSL, a separate Supabase Free project if required, GitHub App registration, OAuth client registration, and Discord application creation. The formal budget/asset-store acceptance is locally satisfied; production verification remains blocked.
-- Phase 1 local Worker handlers, production-only route configurations, tests, a no-network routing audit and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
-- No credentials were requested, stored, or echoed.
+- Local Phase 0 deliverables: `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, `docs/integrations.md`, `docs/phase-0-1-2-status.md`, this document, and a local baseline audit/export utility.
+- Decision: `ASSET_STORE=supabase`, declared in all environment templates and the root/tenant Worker configs. R2 activation was attempted; no account access was available, so this is a conservative fallback, not a claim that the account requires a card.
+- External Phase 0 steps remain open: Cloudflare account/Workers plan and D1 ID, authoritative DNS, Universal SSL, account-specific Supabase plan/card confirmation and separate project decision, GitHub App registration, OAuth client registration, Vercel PAT, and Discord application creation. The budget/asset-store decision is locally satisfied; production verification remains blocked.
+- Phase 1 local Worker handlers, production-only route configurations, tests, local/live read-only routing audits and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
+- No credentials were requested, stored, or echoed. The Cloudflare token must be supplied through the environment by the account owner; never paste it into chat or Git.
 
 ## 1. R2 activation — attempted, blocked
 
-Commands run from the repository root:
+Commands run from the repository root (session evidence date: 2026-12-24 UTC):
 
 | Command | Exact relevant outcome |
 |---|---|
@@ -25,8 +25,8 @@ Cloudflare’s published [R2 setup guide](https://github.com/cloudflare/cloudfla
 - The connected Supabase `list_projects` result contained one accessible project: `CatalystLab`, ref `kkmexaevkpwdobxbzbff`, organization `DevAAS`, region `eu-west-1`, status `ACTIVE_HEALTHY`.
 - `get_project` confirmed the same ref/region/status; `get_project_health` returned healthy for `auth`, `db` and `storage`.
 - A read-only SQL query returned `database_bytes=11146931` (about 10.63 MiB), `bucket_count=0`, `object_count=0`. This is a snapshot, not an entitlement or egress measurement.
-- Published [Supabase pricing data](https://github.com/supabase/supabase/blob/master/packages/shared-data/pricing.ts) lists 500 MB database per project, 1 GB Storage, 5 GB database egress and 5 GB cached Storage egress. [Billing docs](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/billing-on-supabase.mdx) list two active Free projects across owned/administered organizations; paused projects do not count. [Pausing](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/free-project-pausing.mdx) is after about 7 days of low database activity; [backups](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/backups.mdx) are not automatic on Free.
-- The connector does not expose subscription plan or card requirement. [Supabase billing setup](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/get-set-up-for-billing.mdx) says paid plans require a card; it does not prove what was used to create this project.
+- Published [Supabase pricing data](https://github.com/supabase/supabase/blob/master/packages/shared-data/pricing.ts), checked 2026-12-24, lists 500 MB database per project, 1 GB Storage, 5 GB database egress and 5 GB cached Storage egress. [Billing docs](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/billing-on-supabase.mdx) list two active Free projects across owned/administered organizations; paused projects do not count. [Pausing](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/free-project-pausing.mdx) is after about 7 days of low database activity; [backups](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/backups.mdx) are not automatic on Free (use regular exports).
+- The connector does not expose subscription plan or card requirement. [Supabase billing setup](https://github.com/supabase/supabase/blob/master/apps/docs/content/guides/platform/get-set-up-for-billing.mdx) explicitly says **paid plans require a credit card on file**; it does not explicitly say whether a new Free project prompts for one. The [official pricing page](https://supabase.com/pricing) advertises Free at $0 but does not state a no-card guarantee. No card was requested or supplied here; account-specific card status remains unverified.
 - The plan explicitly asks to create a Free project. No new project was created: the connected project already serves workspace identity, and secure database-password handoff is unavailable here. The separate-project step remains open; reuse is a candidate only if the owner confirms the plan and project capacity. Do not modify production Auth or create a second project blindly.
 
 ## 3. D1 — attempted, blocked
@@ -34,26 +34,27 @@ Cloudflare’s published [R2 setup guide](https://github.com/cloudflare/cloudfla
 | Command | Exact relevant outcome |
 |---|---|
 | `npx wrangler d1 list` | Exit 1; `In a non-interactive environment, it's necessary to set a CLOUDFLARE_API_TOKEN environment variable for wrangler to work.` |
-| `npx wrangler d1 create catalystlab-control-plane` | Exit 1; same authentication error. No database ID was returned and no database was created. |
+| `npx wrangler d1 create catalystlab-control-plane` | Exit 1; same authentication error (earlier attempt; no database ID was returned). |
+| `npx wrangler d1 create clab-control-plane` | Exit 1; same authentication error. No database ID was returned and no database was created. |
 
-The account’s Workers plan could not be confirmed. Public [D1 limits](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/d1/platform/limits.mdx) list 10 databases, 500 MB per database and 5 GB total on Free; [D1 pricing](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/partials/workers/d1-pricing.mdx) lists 5M rows read/day and 100k written/day. The plan’s 30-day Time Travel statement is not a Free-tier guarantee: current public limits show 7 days on Free and 30 days on Paid.
+The requested database name is `clab-control-plane`. `wrangler.d1.jsonc` declares that name and a `DB` binding for local tooling; it deliberately omits `database_id` until Cloudflare returns the actual UUID. The account’s Workers plan could not be confirmed; the user-provided `Free Website` zone plan is not proof of the Workers plan. The exact routing token scope set does not include D1 creation; the Cloudflare account owner must use a separate, explicitly authorized D1-capable operation or dashboard if required. Public [D1 limits](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/d1/platform/limits.mdx) list 10 databases, 500 MB per database and 5 GB total on Free; [D1 pricing](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/partials/workers/d1-pricing.mdx) lists 5M rows read/day and 100k written/day. The plan’s 30-day Time Travel statement is not a Free-tier guarantee: current public limits show 7 days on Free and 30 days on Paid.
 
 ## 4. DNS — authoritative export blocked
 
-- The Cloudflare connector is `unsupported`; Wrangler has no authenticated account. No DNS API request was made and no records were modified.
-- `docs/dns-baseline.json` is explicitly `blocked`, with `recordCount: null` and `records: []`. That empty array is not an assertion that DNS is empty.
-- Conservative reserved labels: `@` (apex), `www` and `staging` (repository references), `api`, `hooks`, `auth` (plan control-plane names). The exporter adds every existing relative DNS name and the first label of deeper names when authenticated.
+- The Cloudflare connector is `unsupported`; Wrangler has no authenticated account. No DNS API request was made and no records were modified. The user-provided live ground truth says zone `b7891f7284db0f965348db77264f43de` is active on `Free Website`, SSL mode `full`, with exactly eight records: apex and www `AAAA 100::` proxied; four TXT records (SPF, Firebase mail verification, `hosting-site=clabhub`, plus one unspecified); and two DKIM CNAMEs. The exact names/content/TTL of all eight were not supplied, so they cannot be fabricated into an authoritative export.
+- `docs/dns-baseline.json` is explicitly `blocked`, with `recordCount: null` and `records: []`. That empty array is not an assertion that DNS is empty. The user-reported count of eight is documented separately, not presented as an API export.
+- Conservative reserved labels: `@` (apex), `www` and `staging` (repository references), `api`, `hooks`, `auth` (plan control-plane names). The exporter adds every existing relative DNS name and the first label of deeper names when authenticated; Phase 1 audit now asserts that the reserved-label set is a superset of the derived labels.
 - After configuring Cloudflare access outside chat, run `npm run audit:phase0 -- --export-dns`. It discovers the active zone if `CLOUDFLARE_ZONE_ID` is absent, paginates all records, verifies counts, and atomically replaces the baseline only after success. `npm run audit:phase0 -- --require-complete` is the strict external gate.
 
 ## 5. Universal SSL — not verified
 
-No Cloudflare account access means the certificate status and exact coverage could not be checked. The plan requires apex plus first-level subdomains only; deeper names must not be represented as covered. No certificate or DNS route was changed. The existing `www` marketing configuration remains untouched.
+No Cloudflare account access means the certificate status and exact coverage could not be checked in this session. The user reports certificate-pack inspection returned HTTP `403` because the previous token lacked SSL read scope; the exact response body was not supplied. The published [Universal SSL limitations](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/ssl/edge-certificates/universal-ssl/limitations.mdx) cover apex and first-level subdomains only on a full setup; deeper names must not be represented as covered. No certificate or DNS route was changed. The existing apex/www marketing Custom Domains remain untouched in the cloud and are now represented accurately in local Wrangler configuration.
 
 ## 6. GitHub App — not registered
 
 - GitHub CLI is authenticated as `myself-aas`; `gh repo view myself-aas/CatalystLab --json isPrivate` returned `false` (public repository).
 - `gh api /user/installations` exposed only `arena-ai-coding-agent`; that is not a CLab publishing GitHub App. `gh api /repos/myself-aas/CatalystLab/installation` returned HTTP 401 `A JSON web token could not be decoded`; this endpoint requires a GitHub App JWT and cannot establish or register the requested app.
-- No CLab GitHub App ID, client ID, client secret, webhook secret, or private key was created or recorded. Register a GitHub App (not an OAuth App) in the GitHub UI when authorized; keep secrets in the platform secret manager, never in the repo or chat.
+- No CLab GitHub App ID, client ID, client secret, webhook secret, or private key was created or recorded. Register a GitHub App (not an OAuth App) in the GitHub UI when authorized; keep secrets in the platform secret manager, never in the repo or chat. The CLI cannot create a GitHub App registration; the owner must complete the UI/manifest flow. See `docs/integrations.md` for proposed least-privilege permissions and required IDs.
 
 ## 7. OAuth clients — not registered
 
@@ -64,15 +65,15 @@ No Cloudflare account access means the certificate status and exact coverage cou
 | Vercel | Arena connector is enabled and `validate_credential` succeeded; `list_projects` filtered to `catalystlab` returned no accessible project. No platform OAuth client registration or verification review was performed. |
 | Supabase | Arena connector is connected for the existing project; that does not register a separate platform OAuth client or establish its scopes/verification requirements. |
 
-Record public client IDs and verification requirements when registration is completed; keep client secrets outside Git and chat. The plan’s Google unverified-user cap remains an assumption until the provider’s current policy is checked.
+Record public client IDs and verification requirements when registration is completed; keep client secrets outside Git and chat. Google’s published policy was checked: External apps in Testing allow up to 100 listed test users, and unverified sensitive/restricted scopes have a 100-new-user cap; basic identity scopes are exempt from the testing allowlist/expiry. Notion public OAuth can be used without Marketplace listing; listing requires security review. Supabase publishes Management API OAuth apps through the organization dashboard and documents read/write scopes; no CLab OAuth app was registered. Vercel PATs are project/team/account scoped and shown once; the Arena connector can validate credentials but cannot mint a PAT. See `docs/integrations.md` for the capability table and sources.
 
 ## 8. Discord — not registered
 
-The Arena Discord connector returned `unsupported`; no application ID, public key, or bot token was created or recorded. The plan’s HTTP-interactions design remains future work; no Gateway or bot credential was provisioned.
+The Arena Discord connector returned `unsupported`; no application ID, public key, or bot token was created or recorded. The target is `https://hooks.catalystlab.tech/discord`; it is not registered. The plan’s HTTP-interactions design remains future work; no Gateway or bot credential was provisioned. The public key and application ID are non-secret once issued; the bot token is secret and must stay in the secret store.
 
 ## 9–10. Budget and current state
 
-- `BUDGET.md` records all 11 Part 2 resources with `verified` or `assumed` status and named fallbacks; it also records preliminary 10/100/1,000-tenant projections and the first modeled ceiling.
+- `BUDGET.md` records all 11 Part 2 resources with `verified` plus an ISO date or `assumed` plus a named fallback; it also records preliminary 10/100/1,000-tenant projections and the first modeled ceiling.
 - `docs/current-state.md` records what exists, what the plan replaces, and what is kept. Existing Neon workspace persistence and Supabase Auth are preserved; no dual-write migration is implied.
 
 ## Local verification
@@ -80,7 +81,7 @@ The Arena Discord connector returned `unsupported`; no application ID, public ke
 - `npm run audit:phase0` checks all budget rows and the asset-store decision; it reports DNS as blocked, not as an empty zone.
 - `npm run audit:phase0 -- --require-complete` exits nonzero while DNS is blocked. `npm run audit:phase0 -- --export-dns` exits nonzero without Cloudflare authentication and leaves the placeholder unchanged.
 - `npm test -- --run src/tests/unit/phase0Baseline.test.ts` covers the budget fallback, DNS pagination and reserved labels, credential redaction, and incomplete snapshots.
-- `npm run audit:phase1` validates all five local Wrangler configurations and reports the DNS snapshot as blocked; `--require-complete` exits nonzero while the authoritative export is unavailable. It performs no network calls and does not verify live route ownership or Universal SSL.
+- `npm run audit:phase1` validates all five local Wrangler configurations and reports the DNS snapshot as blocked; `--require-complete` exits nonzero while the authoritative export is unavailable. Default mode performs no network calls. `--live` is a read-only Cloudflare API audit; it exits nonzero without `CLOUDFLARE_API_TOKEN` and does not mutate cloud state.
 - `npm run ci` and `npm run sec:secrets` are run before committing; they do not verify external account entitlements.
 
 ## Next gate

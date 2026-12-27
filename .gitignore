@@ -55,6 +55,9 @@ Thumbs.db
 # TypeScript
 *.tsbuildinfo
 
+# Wrangler local D1/Miniflare state (never commit databases or caches).
+.wrangler/
+
 # Vercel
 .vercel
 

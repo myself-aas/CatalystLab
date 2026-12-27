@@ -1,7 +1,7 @@
 export const ZONE = 'catalystlab.tech';
 
 export const WORKER_ROUTES = {
-  marketing: 'www.catalystlab.tech/*',
+  marketing: 'catalystlab.tech, www.catalystlab.tech',
   tenant: '*.catalystlab.tech/*',
   deploy: 'api.catalystlab.tech/*',
   webhook: 'hooks.catalystlab.tech/*',

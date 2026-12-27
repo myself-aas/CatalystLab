@@ -8,7 +8,8 @@
   // API_ORIGIN is supplied as a Worker secret/variable at deploy time; VITE_*
   // values are build-time inputs and do not belong in this object.
   "vars": {
-    "APP_ORIGIN": "https://www.catalystlab.tech"
+    "APP_ORIGIN": "https://www.catalystlab.tech",
+    "ASSET_STORE": "supabase"
   },
   "observability": {
     "enabled": true
@@ -26,8 +27,12 @@
       "name": "catalystlab",
       "workers_dev": false,
       "preview_urls": false,
-      "vars": { "APP_ORIGIN": "https://www.catalystlab.tech" },
-      "routes": [{ "pattern": "www.catalystlab.tech/*", "zone_name": "catalystlab.tech" }]
+      "vars": { "APP_ORIGIN": "https://www.catalystlab.tech", "ASSET_STORE": "supabase" },
+      // These are the existing marketing Custom Domains, not zone Worker routes.
+      "routes": [
+        { "pattern": "catalystlab.tech", "custom_domain": true },
+        { "pattern": "www.catalystlab.tech", "custom_domain": true }
+      ]
     }
   }
 }

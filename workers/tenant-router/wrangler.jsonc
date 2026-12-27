@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-08",
   "workers_dev": false,
   "preview_urls": false,
+  "vars": { "ASSET_STORE": "supabase" },
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
   "observability": { "enabled": true }

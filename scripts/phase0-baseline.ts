@@ -36,6 +36,7 @@ export function validateBudget(markdown: string): { assetStore: 'r2' | 'supabase
     if (!row) { issues.push(`${resource} is missing from the ceiling table.`); continue; }
     if (!row[1]) issues.push(`${resource} is missing its ceiling.`);
     if (row[2] !== 'verified' && row[2] !== 'assumed') issues.push(`${resource} must be marked verified or assumed.`);
+    if (row[2] === 'verified' && (!row[5] || !/^\d{4}-\d{2}-\d{2}$/.test(row[5]))) issues.push(`${resource} is verified and needs an ISO verification date.`);
     if (row[2] === 'assumed' && (!row[3] || /^(none|n\/a|—|-)$/i.test(row[3]))) issues.push(`${resource} is assumed and needs a named fallback.`);
   }
   return { assetStore, issues };
@@ -82,7 +83,7 @@ function dnsRecord(raw: unknown): DnsRecord {
   };
 }
 
-function reservedLabels(records: DnsRecord[]): string[] {
+export function reservedLabels(records: Array<Pick<DnsRecord, 'name'>>): string[] {
   const labels = new Set(RESERVED_LABELS);
   for (const record of records) {
     if (record.name === ZONE) { labels.add('@'); continue; }
