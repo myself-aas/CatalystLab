@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, INTENDED_PERMISSIONS, LEGACY_TOKEN_ID, PHASE1_ACCOUNT_ID, PHASE1_REFERENCE_RUN } from '../../../scripts/phase1-credential';
+import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, INTENDED_PERMISSIONS, LEGACY_TOKEN_ID, PHASE1_ACCOUNT_ID, PHASE1_REFERENCE_RUN, PHASE1_ZONE_ID, routingProofIssues, type RotationProof } from '../../../scripts/phase1-credential';
 
 const CI = 'ci-token-fixture';
 const NOW = new Date('2030-01-01T12:00:00Z');
 const FUTURE = '2030-04-01T12:00:00.000Z';
 const scopes = ['Workers Routes Write', 'DNS Write', 'Workers Scripts Write', 'Zone Read', 'SSL and Certificates Read'];
-const policy = (names = scopes) => [{ effect: 'allow', id: 'policy-fixture', permission_groups: names.map((name, index) => ({ id: `permission-${index}`, name })), resources: { [`com.cloudflare.api.account.zone.fixture`]: '*' } }];
-const ci = (extras: Record<string, unknown> = {}) => ({ id: CI, name: EXPECTED_CI_TOKEN_NAME, status: 'active', issued_on: '2026-10-01T00:00:00Z', last_used_on: '2026-12-27T12:42:00Z', policies: policy(), ...extras });
+const accountResource = `com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`;
+const zoneResource = `com.cloudflare.api.account.zone.${PHASE1_ZONE_ID}`;
+const policy = (names = scopes) => [{ effect: 'allow', id: 'policy-fixture', permission_groups: names.map((name, index) => ({ id: `permission-${index}`, name })), resources: { [accountResource]: '*', [zoneResource]: '*' } }];
+const ci = (extras: Record<string, unknown> = {}) => ({ id: CI, name: EXPECTED_CI_TOKEN_NAME, status: 'active', issued_on: NOW.toISOString(), last_used_on: '2026-12-27T12:42:00Z', policies: policy(), ...extras });
 const legacy = (extras: Record<string, unknown> = {}) => ({ id: LEGACY_TOKEN_ID, name: 'raspy-wildflower-87d1', status: 'active', issued_on: '2026-10-30T23:27:33Z', ...extras });
 
 function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Record<string, Record<string, unknown>>; verification?: Record<string, unknown>; listingStatus?: number; detailStatus?: number; updateStatus?: number; deleteStatus?: number; verificationStatus?: number; permissionNames?: Array<Record<string, unknown>> } = {}) {
@@ -49,7 +51,10 @@ function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Recor
   return { fetcher, calls, get updated() { return updated; } };
 }
 
-const audit = (fixture: ReturnType<typeof fake>, options: { confirmation?: string; readToken?: string; writeToken?: string; token?: string } = {}) => auditCredential({ token: options.token ?? 'fixture-routing', readToken: options.readToken ?? 'fixture-read', writeToken: options.writeToken, confirmation: options.confirmation, now: NOW, fetchImpl: fixture.fetcher });
+const audit = (fixture: ReturnType<typeof fake>, options: { confirmation?: string; readToken?: string; writeToken?: string; token?: string; routingRunId?: string; routingProof?: RotationProof; runId?: string } = {}) => auditCredential({ token: options.token ?? 'fixture-routing', readToken: options.readToken ?? 'fixture-read', writeToken: options.writeToken, confirmation: options.confirmation, routingRunId: options.routingRunId, routingProof: options.routingProof, runId: options.runId, now: NOW, fetchImpl: fixture.fetcher });
+
+const routingRun = '123456';
+const proof = (credential: unknown): RotationProof => ({ run: { id: Number(routingRun), status: 'completed', conclusion: 'success', event: 'workflow_dispatch', path: '.github/workflows/phase1-live.yml' }, credential, acceptance: { status: 'passed', accountId: PHASE1_ACCOUNT_ID, zoneId: PHASE1_ZONE_ID, dnsRecords: 12, workerRoutes: 4, health: ['deploy-api', 'webhook-in', 'oauth-callback', 'tenant-router'].map((worker) => ({ worker, status: 200 })), certificates: Object.fromEntries(['anything', 'api', 'hooks', 'auth'].map((host) => [host, { authorized: true, subjectAltName: 'DNS:catalystlab.tech, DNS:*.catalystlab.tech' }])), marketing: { 'catalystlab.tech': { status: 200 }, 'www.catalystlab.tech': { status: 200 } }, deeper: { http: '000' } } });
 
 describe('Phase 1 CI credential hygiene', () => {
   it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
@@ -71,7 +76,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.status).toBe('open');
     expect(result.ci).toMatchObject({ expiryState: 'none', expiryField: expiry === null ? 'null' : 'absent' });
     expect(result.ci?.expiresOn).toBeUndefined();
-    expect(result.issues).toContain('The CI token has no expiry set; set an explicit 30- or 90-day expiry.');
+    expect(result.issues).toContain('The CI token has no expiry set; set an explicit 90-day expiry.');
     expect(JSON.stringify(result)).not.toMatch(/derivedExpiry|provisionalExpiry/);
     expect(credentialHygienePassed(result, NOW)).toBe(false);
   });
@@ -81,8 +86,9 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await audit(fixture);
     expect(result.ci?.id).toBe(CI);
     expect(result.legacy).toMatchObject({ id: LEGACY_TOKEN_ID, expiryState: 'none', expiryField: 'absent' });
-    expect(result.issues).toEqual([expect.stringContaining('Legacy token raspy-wildflower-87d1 is not the CI token')]);
-    expect(result.status).toBe('open');
+    expect(result.warnings).toEqual([expect.stringContaining('Legacy token raspy-wildflower-87d1 remains active during zero-downtime rotation')]);
+    expect(result.status).toBe('passed');
+    expect(credentialHygienePassed(result, NOW)).toBe(true);
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
@@ -91,7 +97,8 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
     expect(result.identity.id).toBe(LEGACY_TOKEN_ID);
     expect(result.ci?.name).toBe('raspy-wildflower-87d1');
-    expect(result.status).toBe('passed');
+    expect(result.status).toBe('open');
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('must be replaced, not edited in place')]));
     expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
   });
 
@@ -100,7 +107,8 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await audit(fixture);
     expect(result.identity).toMatchObject({ method: 'last-used', id: CI, name: 'actual-name' });
     expect(result.referenceMatches).toEqual([{ id: CI, name: 'actual-name', lastUsedOn: '2026-12-27T12:42:00.000Z' }]);
-    expect(result.status).toBe('passed');
+    expect(result.status).toBe('open');
+    expect(credentialHygienePassed(result, NOW)).toBe(false);
   });
 
   it('does not identify a token or revoke anything when no token matches the reference run', async () => {
@@ -154,16 +162,16 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(same.mutation.errors).toEqual([expect.stringContaining('separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN')]);
   });
 
-  it('sets 90 days from the operation, preserves scopes/resources and revokes only a confirmed unrelated legacy token', async () => {
+  it('sets 90 days from the operation, preserves scopes/resources and keeps the legacy token until routing proof', async () => {
     const fixture = fake({ tokens: [ci(), legacy()] });
     const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
     expect(result.status).toBe('passed');
     expect(result.ci?.expiresOn).toBe('2030-04-01T12:00:00.000Z');
-    expect(result.legacy).toBeUndefined();
-    expect(result.mutation.actions).toEqual([expect.stringContaining('90 days'), expect.stringContaining('Revoked legacy token raspy-wildflower-87d1')]);
+    expect(result.legacy?.id).toBe(LEGACY_TOKEN_ID);
+    expect(result.mutation.actions).toEqual([expect.stringContaining('90 days')]);
     expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: '2030-04-01T12:00:00Z', policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
     expect(fixture.updated?.policies).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'policy-fixture' })]));
-    expect(fixture.calls.filter((call) => call.method !== 'GET')).toEqual([expect.objectContaining({ method: 'PUT', authorization: 'Bearer fixture-write', url: expect.stringContaining(CI) }), expect.objectContaining({ method: 'DELETE', authorization: 'Bearer fixture-write', url: expect.stringContaining(LEGACY_TOKEN_ID) })]);
+    expect(fixture.calls.filter((call) => call.method !== 'GET')).toEqual([expect.objectContaining({ method: 'PUT', authorization: 'Bearer fixture-write', url: expect.stringContaining(CI) })]);
   });
 
   it('does not revoke when a unique last-used match has an unverified, different name', async () => {
@@ -181,7 +189,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('rejects invalid expiry data and warns on extra/missing scopes without silently changing them', async () => {
+  it('rejects invalid expiry data and extra/missing scopes without silently changing them', async () => {
     const invalid = fake({ tokens: [ci({ expires_on: '2030-02-30T12:00:00Z' })] });
     expect((await audit(invalid)).status).toBe('blocked');
     const extra = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes.slice(1), 'Account API Tokens Write']) })] });
@@ -189,8 +197,8 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.scopeComparison?.missing).toEqual(['Zone → Workers Routes → Edit']);
     expect(result.scopeComparison?.extra).toEqual(['Account API Tokens Write']);
     expect(result.warnings).toEqual([expect.stringContaining('1 missing; 1 extra')]);
-    expect(result.status).toBe('passed');
-    expect(credentialHygienePassed(result, NOW)).toBe(true);
+    expect(result.status).toBe('open');
+    expect(credentialHygienePassed(result, NOW)).toBe(false);
   });
 
   it('can set self-expiry with an existing verified Account API Tokens Write permission without broadening scopes', async () => {
@@ -198,7 +206,8 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
     expect(result.mutation.selfWriteAvailable).toBe(true);
     expect(result.mutation.actions).toEqual([expect.stringContaining('existing verified Account API Tokens Write permission without changing scopes')]);
-    expect(result.status).toBe('passed');
+    expect(result.status).toBe('open');
+    expect(result.replacement?.scopes).toBe(false);
     expect(fixture.calls.filter((call) => call.method === 'PUT')).toEqual([expect.objectContaining({ authorization: 'Bearer fixture-routing' })]);
     expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
   });
@@ -231,6 +240,57 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.scopeComparison?.actual).toEqual(scopes.toSorted());
   });
 
+  it('requires exact account/zone resources and rejects wildcard, wrong-zone and missing account selectors', async () => {
+    const wrong = fake({ tokens: [ci({ expires_on: FUTURE, policies: [{ ...policy()[0], resources: { 'com.cloudflare.api.account.zone.*': '*', [accountResource]: '*' } }] })] });
+    const wrongResult = await audit(wrong);
+    expect(wrongResult.replacement?.resources).toBe(false);
+    expect(wrongResult.issues).toEqual(expect.arrayContaining([expect.stringContaining('not restricted'), expect.stringContaining('must target only zone catalystlab.tech')]));
+    const missingAccount = fake({ tokens: [ci({ expires_on: FUTURE, policies: [{ ...policy()[0], resources: { [zoneResource]: '*' } }] })] });
+    expect((await audit(missingAccount)).issues).toEqual(expect.arrayContaining([expect.stringContaining('Workers Scripts Edit must target only account')]));
+    const split = fake({ tokens: [ci({ expires_on: FUTURE, policies: [
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name !== 'Workers Scripts Write'), resources: { [zoneResource]: '*' } },
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name === 'Workers Scripts Write'), resources: { [accountResource]: '*' } },
+    ] })] });
+    expect((await audit(split)).status).toBe('passed');
+  });
+
+  it('requires 90 days from issuance, not merely any future expiry', async () => {
+    const short = fake({ tokens: [ci({ expires_on: '2030-01-31T12:00:00Z' })] });
+    const result = await audit(short);
+    expect(result.replacement?.expiry).toBe(false);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('explicit 90-day expiry from issuance')]));
+    expect(credentialHygienePassed(result, NOW)).toBe(false);
+  });
+
+  it('never revokes without a matching successful routing run and the exact replacement ID', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE }), legacy()] });
+    const current = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(current.legacy?.id).toBe(LEGACY_TOKEN_ID);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+    const missing = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write', routingRunId: routingRun });
+    expect(missing.mutation.errors).toEqual([expect.stringContaining('downloaded evidence')]);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+    const matching = await audit(fake(), { runId: routingRun });
+    const wrong = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write', routingRunId: routingRun, routingProof: proof({ ...matching, ci: { ...matching.ci, id: 'another-token' } }) });
+    expect(wrong.mutation.errors).toEqual([expect.stringContaining('exact replacement CI credential')]);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('revokes only after a successful Phase 1 run proves all seven criteria with the same replacement', async () => {
+    const matching = await audit(fake(), { runId: routingRun });
+    const evidence = proof(matching);
+    expect(routingProofIssues(evidence, CI, routingRun, NOW)).toEqual([]);
+    const failed = { ...evidence, acceptance: { ...(evidence.acceptance as Record<string, unknown>), deeper: { http: '404' } } };
+    expect(routingProofIssues(failed, CI, routingRun, NOW)).toEqual([expect.stringContaining('deeper curl 000')]);
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE }), legacy()] });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write', routingRunId: routingRun, routingProof: evidence });
+    expect(result.status).toBe('passed');
+    expect(result.mutation.revocationVerified).toBe(true);
+    expect(result.legacy).toBeUndefined();
+    expect(result.mutation.actions).toEqual([expect.stringContaining(`after Phase 1 routing run ${routingRun} passed 7/7`)]);
+    expect(fixture.calls.filter((call) => call.method === 'DELETE')).toEqual([expect.objectContaining({ authorization: 'Bearer fixture-write', url: expect.stringContaining(LEGACY_TOKEN_ID) })]);
+  });
+
   it('rejects stale, missing or mismatched hygiene evidence and wires separate guarded mutation in the credential workflow', async () => {
     const result = await audit(fake());
     expect(credentialHygienePassed({ ...result, status: 'open' }, NOW)).toBe(false);
@@ -240,6 +300,8 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).toContain('environment: Production');
     expect(workflow).toContain('PHASE1_CREDENTIAL_CONFIRMATION: ${{ inputs.confirm }}');
+    expect(workflow).toContain('PHASE1_ROUTING_RUN_ID: ${{ inputs.routing_run_id }}');
+    expect(workflow).toContain('gh run download "$ROUTING_RUN_ID"');
     expect(workflow).toContain('CLOUDFLARE_TOKEN_WRITE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_WRITE_API_TOKEN }}');
     expect(workflow).toContain('npm run phase1:live -- credential');
     expect(workflow).toContain('phase1-credential-evidence');

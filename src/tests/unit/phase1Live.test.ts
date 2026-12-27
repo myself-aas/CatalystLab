@@ -307,6 +307,7 @@ describe('Phase 1 live orchestration', () => {
     expect(workflow).toContain('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}');
     expect(workflow).toContain('CLOUDFLARE_TOKEN_READ_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_READ_API_TOKEN }}');
     expect(workflow).toContain('npm run phase1:live -- credential');
+    expect(workflow).toContain("PHASE1_CREDENTIAL_STRICT: 'true'");
     expect(workflow).not.toContain('CLOUDFLARE_TOKEN_WRITE_API_TOKEN');
     expect(workflow).not.toContain('PHASE1_CREDENTIAL_CONFIRMATION');
     expect(workflow).toContain('if [ "${CONFIRMATION:-}" != \'APPLY\' ]');

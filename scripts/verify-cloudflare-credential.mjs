@@ -20,13 +20,31 @@ export function formatCloudflareNotice(account) {
   return `::notice::${formatCloudflareAccounts([account]).replaceAll('%', '%25')}`;
 }
 
+export async function zoneAccount(token, zoneId, zoneName, fetchImpl = globalThis.fetch) {
+  if (!token || !zoneId) throw new Error('Zone Read fallback requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ZONE_ID.');
+  const response = await fetchImpl(`https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+  if (!response.ok) throw new Error(`Cloudflare Zone Read fallback failed (HTTP ${response.status}).`);
+  const payload = await response.json();
+  const zone = payload?.result;
+  if (payload?.success !== true || zone?.id !== zoneId || (zoneName && zone.name !== zoneName)) throw new Error('Cloudflare Zone Read fallback did not return the exact expected zone.');
+  if (typeof zone.account?.name !== 'string' || !zone.account.name.trim() || typeof zone.account.id !== 'string' || !zone.account.id.trim()) throw new Error('Cloudflare Zone Read fallback did not return an account name and ID.');
+  return { name: zone.account.name.trim().replace(/[\r\n\t]/g, ' '), id: zone.account.id.trim() };
+}
+
 async function main() {
-  let raw = '';
-  process.stdin.setEncoding('utf8');
-  for await (const chunk of process.stdin) raw += chunk;
-  const accounts = cloudflareAccounts(raw);
+  const fallback = process.argv.includes('--zone-fallback');
+  let accounts;
+  if (fallback) accounts = [await zoneAccount(process.env.CLOUDFLARE_API_TOKEN?.trim(), process.env.CLOUDFLARE_ZONE_ID?.trim(), process.env.CLOUDFLARE_ZONE_NAME?.trim())];
+  else {
+    let raw = '';
+    process.stdin.setEncoding('utf8');
+    for await (const chunk of process.stdin) raw += chunk;
+    accounts = cloudflareAccounts(raw);
+  }
   const expected = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  if (expected && !accounts.some((account) => account.id === expected)) throw new Error(`Wrangler authenticated but did not return expected Cloudflare account ${expected}.`);
+  if (expected && !accounts.some((account) => account.id === expected)) throw new Error(`Cloudflare authenticated but did not return expected Cloudflare account ${expected}.`);
+  const expectedName = process.env.CLOUDFLARE_ACCOUNT_NAME?.trim();
+  if (expectedName && !accounts.some((account) => account.name === expectedName && (!expected || account.id === expected))) throw new Error(`Cloudflare authenticated but did not return expected account owner ${expectedName}.`);
   const output = formatCloudflareAccounts(accounts);
   console.log(output);
   if (process.env.GITHUB_ACTIONS === 'true') {
