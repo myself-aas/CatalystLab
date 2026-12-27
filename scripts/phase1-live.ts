@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import https from 'node:https';
 import os from 'node:os';
@@ -42,7 +43,7 @@ export const PHASE1_TARGETS: readonly Phase1Target[] = [
 const WILDCARD = PHASE1_TARGETS[3];
 
 export interface HeaderPair { name: string; value: string }
-export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni'; tlsSni?: string; directErrors?: string[] }
+export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni' | 'no-sni'; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: Array<{ target: string; status?: number; error?: string; headers?: HeaderPair[] }> }
 export interface TlsCapture { authorized: boolean; protocol: string | null; subject: string | null; issuer: string | null; subjectAltName: string | null; validFrom: string | null; validTo: string | null; fingerprint256: string | null }
 export interface Phase1Baseline { schemaVersion: 1; accountId: string; zoneId: string; buildSha: string; runId: string | null; capturedAt: string; dns: DnsRecord[]; domains: LiveDomain[]; routes: LiveRoute[]; marketing: Record<string, HttpCapture> }
 export interface Phase1Cloud {
@@ -268,29 +269,59 @@ interface CurlResult { status: number | null; stdout: string; stderr: string; er
 const curlFailure = (host: string, result: CurlResult) => `${host}: permissive curl failed (${result.status ?? 'unknown'}${result.stderr ? `: ${result.stderr.trim()}` : ''}${result.error ? `: ${result.error.message}` : ''}).`;
 const tlsAlert = (error: string) => /alert (?:handshake failure|unrecognized name|number 40)|unrecognized_name/i.test(error);
 
-export function permissiveCurl(host: string, pathname: string, run: (args: string[]) => CurlResult = (args) => spawnSync('curl', args, { encoding: 'utf8', timeout: 12_000 })): HttpCapture {
-  const base = ['-sS', '-k', '--max-time', '10', '--output', '/dev/null', '--write-out', '%{http_code}'];
-  const capture = (result: CurlResult): number => {
+export function permissiveCurl(host: string, pathname: string, run: (args: string[]) => CurlResult = (args) => spawnSync('curl', args, { encoding: 'utf8', timeout: 12_000 }), addresses: string[] = []): HttpCapture {
+  const marker = '\n__CATALYST_HTTP_STATUS__:';
+  const base = ['-sS', '-k', '--max-time', '10', '--dump-header', '-', '--output', '/dev/null', '--write-out', `${marker}%{http_code}`];
+  const capture = (result: CurlResult): { status: number; headers: HeaderPair[] } => {
     if (result.error || result.status !== 0) throw new Error(curlFailure(host, result));
-    const status = Number(result.stdout.trim());
-    if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${result.stdout.trim() || 'empty'}).`);
-    return status;
+    const index = result.stdout.lastIndexOf(marker);
+    const raw = index >= 0 ? result.stdout.slice(0, index) : '';
+    const code = index >= 0 ? result.stdout.slice(index + marker.length).trim() : result.stdout.trim();
+    const status = Number(code);
+    if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${code || 'empty'}).`);
+    const headers = raw.split(/\r?\n/).flatMap((line) => {
+      const colon = line.indexOf(':');
+      if (colon < 1) return [];
+      const name = line.slice(0, colon).trim().toLowerCase();
+      return ['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via'].includes(name) ? [{ name, value: line.slice(colon + 1).trim() }] : [];
+    });
+    return { status, headers };
   };
   const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1']];
   const directErrors: string[] = [];
   for (const flags of direct) {
-    try { return { status: capture(run([...base, ...flags, `https://${host}${pathname}`])), headers: [], transport: 'direct', tlsSni: host }; }
+    try { return { ...capture(run([...base, ...flags, `https://${host}${pathname}`])), transport: 'direct', tlsSni: host }; }
     catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail)) throw error; }
   }
-  // Cloudflare can reject an uncovered SNI before certificate verification (curl -k cannot bypass a server alert).
-  // Keep the HTTP Host identical to the requested hostname and use the already-verified first-level SNI only for TLS.
-  const sni = `anything.${ZONE}`;
+  // A fatal SNI alert happens before -k can act. Keep the HTTP Host identical and try covered SNI/no-SNI transports.
   if (host !== `a.b.${ZONE}`) throw new Error(directErrors.join(' '));
-  try { return { status: capture(run([...base, '--http1.1', '--header', `Host: ${host}`, `https://${sni}${pathname}`])), headers: [], transport: 'covered-sni', tlsSni: sni, directErrors }; }
-  catch (error) { throw new Error(`${directErrors.join(' ')} Covered-SNI fallback failed: ${message(error)}`); }
+  const fallbackAttempts: NonNullable<HttpCapture['fallbackAttempts']> = [];
+  const candidates: Array<{ target: string; flags: string[]; transport: 'covered-sni' | 'no-sni'; tlsSni?: string }> = [
+    { target: `anything.${ZONE}`, flags: ['--http1.1'], transport: 'covered-sni', tlsSni: `anything.${ZONE}` },
+    { target: `anything.${ZONE}`, flags: [], transport: 'covered-sni', tlsSni: `anything.${ZONE}` },
+    { target: ZONE, flags: ['--http1.1'], transport: 'covered-sni', tlsSni: ZONE },
+    { target: ZONE, flags: [], transport: 'covered-sni', tlsSni: ZONE },
+    ...addresses.map((address) => ({ target: address.includes(':') ? `[${address}]` : address, flags: ['--http1.1'], transport: 'no-sni' as const })),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const result = capture(run([...base, ...candidate.flags, '--header', `Host: ${host}`, '--user-agent', 'CatalystLab-Phase1-Acceptance/1.0', `https://${candidate.target}${pathname}`]));
+      fallbackAttempts.push({ target: candidate.target, status: result.status, headers: result.headers });
+      if (result.status === 404) return { ...result, transport: candidate.transport, tlsSni: candidate.tlsSni, directErrors, fallbackAttempts };
+    } catch (error) { fallbackAttempts.push({ target: candidate.target, error: message(error) }); }
+  }
+  throw new Error(`${directErrors[0]} Covered-SNI/no-SNI fallback did not return 404 (${fallbackAttempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}`).join('; ')}).`);
 }
 
-export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? Promise.resolve().then(() => permissiveCurl(host, pathname)) : httpsRequest(host, pathname, body), tls: tlsProbe };
+async function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
+  let addresses: string[] = [];
+  if (host === `a.b.${ZONE}`) {
+    try { addresses = [...new Set((await lookup(host, { all: true })).map((item) => item.address))].slice(0, 2); } catch { /* direct curl reports DNS failures; no-SNI is only a fallback */ }
+  }
+  return permissiveCurl(host, pathname, undefined, addresses);
+}
+
+export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? curlInsecure(host, pathname) : httpsRequest(host, pathname, body), tls: tlsProbe };
 
 function routeFrom(raw: Record<string, unknown>): LiveRoute {
   return { id: typeof raw.id === 'string' ? raw.id : undefined, pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined, script: typeof raw.script === 'string' ? raw.script : undefined };
@@ -465,7 +496,7 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
     const deeper = `a.b.${ZONE}`;
     const acceptanceIssues: string[] = [];
-    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; requests?: Array<{ pathname: string; status: number; transport?: HttpCapture['transport']; tlsSni?: string; directErrors?: string[] }>; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
+    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; requests?: Array<{ pathname: string; status: number; transport?: HttpCapture['transport']; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: HttpCapture['fallbackAttempts'] }>; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
     try {
       const certificate = await network.tls(deeper);
       if (certificate.authorized) { deeperResult.tls = 'verified'; acceptanceIssues.push(`${deeper}: strict TLS unexpectedly succeeded; expected certificate failure.`); }
@@ -475,7 +506,7 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
       const paths = ['/', '/__health'];
       const requests = await Promise.all(paths.map(async (pathname) => {
         const capture = await network.http(deeper, pathname, false, { rejectUnauthorized: false });
-        return { pathname, status: capture.status, transport: capture.transport, tlsSni: capture.tlsSni, directErrors: capture.directErrors };
+        return { pathname, status: capture.status, transport: capture.transport, tlsSni: capture.tlsSni, directErrors: capture.directErrors, fallbackAttempts: capture.fallbackAttempts };
       }));
       const statuses = requests.map((request) => request.status);
       deeperResult.http = statuses[0];
@@ -485,7 +516,8 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     } catch (error) { acceptanceIssues.push(`${deeper}: permissive HTTP 404 check failed (${message(error)}).`); }
     if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
       const transport = deeperResult.requests?.map((request) => request.transport ?? 'unspecified').join(', ') ?? 'unavailable';
-      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${deeperResult.reason})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'} (${transport})`);
+      const reason = deeperResult.reason?.replace(/\s+/g, ' ').trim();
+      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${reason ?? 'no reason'})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'} (${transport})`);
       deeperReported = true;
     }
     const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });

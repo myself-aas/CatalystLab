@@ -211,6 +211,19 @@ describe('Phase 1 live orchestration', () => {
     expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['-k', '--header', `Host: a.b.${ZONE}`, `https://anything.${ZONE}/`]));
   });
 
+  it('tries covered apex and no-SNI IP transports only after deeper SNI alerts, preserving Host', () => {
+    const run = vi.fn((args: string[]) => {
+      const url = args.at(-1) ?? '';
+      if (url.startsWith(`https://a.b.${ZONE}/`)) return { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' };
+      if (url.startsWith('https://192.0.2.1/')) return { status: 0, stdout: '404', stderr: '' };
+      return { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' };
+    });
+    const result = permissiveCurl(`a.b.${ZONE}`, '/', run, ['192.0.2.1']);
+    expect(result).toMatchObject({ status: 404, transport: 'no-sni' });
+    expect(result.fallbackAttempts).toEqual(expect.arrayContaining([{ target: `anything.${ZONE}`, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }, { target: ZONE, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }]));
+    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['--header', `Host: a.b.${ZONE}`, 'https://192.0.2.1/']));
+  });
+
   it('does not hide DNS failures or non-404 HTTP responses with a covered-SNI fallback', () => {
     const dns = vi.fn(() => ({ status: 6, stdout: '000', stderr: 'Could not resolve host' }));
     expect(() => permissiveCurl(`a.b.${ZONE}`, '/', dns)).toThrow('Could not resolve host');
@@ -218,6 +231,11 @@ describe('Phase 1 live orchestration', () => {
     const wrong = vi.fn(() => ({ status: 0, stdout: '403', stderr: '' }));
     expect(permissiveCurl(`a.b.${ZONE}`, '/', wrong)).toMatchObject({ status: 403, transport: 'direct' });
     expect(wrong).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports fallback 403 diagnostics instead of treating them as 404', () => {
+    const run = vi.fn((args: string[]) => args.at(-1)?.startsWith(`https://a.b.${ZONE}/`) ? { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' } : { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' });
+    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', run)).toThrow('anything.catalystlab.tech: 403 [server=cloudflare]');
   });
 
   it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
