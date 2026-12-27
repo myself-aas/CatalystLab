@@ -29,12 +29,22 @@ describe('Cloudflare credential verification', () => {
     expect(formatCloudflareAccounts(cloudflareAccounts(JSON.stringify({ loggedIn: true, accounts: [{ name: 'Example\nTeam', id: 'account-id' }] })))).toBe('Cloudflare account: Example Team (account-id)');
   });
 
-  it('wires the manual workflow to the exact Production environment without deploying', () => {
+  it('wires the manual artifact workflow to the exact Production environment without deploying', () => {
     const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
     expect(workflow).toContain('workflow_dispatch:');
     expect(workflow).toContain("name: ${{ inputs.target_environment == 'production' && 'Production' || inputs.target_environment }}");
     expect(workflow).toContain('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}');
     expect(workflow).toContain('npx wrangler whoami --json');
     expect(workflow).not.toContain('npx wrangler deploy');
+  });
+
+  it('provides a credential-only manual workflow for Production', () => {
+    const workflow = readFileSync('.github/workflows/cloudflare-credential.yml', 'utf8');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).toContain('environment: Production');
+    expect(workflow).toContain('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}');
+    expect(workflow).toContain('npx wrangler whoami --json');
+    expect(workflow).not.toContain('npx wrangler deploy');
+    expect(workflow).not.toContain('Smoke the artifact');
   });
 });

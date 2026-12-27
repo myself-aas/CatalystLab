@@ -117,16 +117,16 @@ Zone → Zone → Read
 Zone → SSL and Certificates → Read
 ```
 
-GitHub Actions and a local shell are separate credential contexts. The user reports the environment secret has been added; GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules, but the current GitHub integration cannot list secret names/values (HTTP 403). The manual `Deploy` workflow is artifact-only and now names `Production` for the `production` input. Its `Verify credential` step passes `secrets.CLOUDFLARE_API_TOKEN` explicitly, runs `npx wrangler whoami --json`, and prints only account name/ID; it also emits a GitHub notice and job-summary line. `--json` exits nonzero when unauthenticated, unlike plain `whoami`, which previously exited zero despite being logged out. It does not deploy anything. The `CI` workflow’s dry-runs do not need the secret.
+GitHub Actions and a local shell are separate credential contexts. The user reports the environment secret has been added; GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules, but the current GitHub integration cannot list secret names/values (HTTP 403). The dedicated manual `Cloudflare credential` workflow names `Production` explicitly; it only verifies the credential and never deploys. The existing manual `Deploy` workflow is artifact-only and now also names `Production` for the `production` input. Both `Verify credential` steps pass `secrets.CLOUDFLARE_API_TOKEN` explicitly, run `npx wrangler whoami --json`, and print only account name/ID; they also emit a GitHub notice and job-summary line. `--json` exits nonzero when unauthenticated, unlike plain `whoami`, which previously exited zero despite being logged out. The `CI` workflow’s dry-runs do not need the secret.
 
-Run the existing manual workflow (no deploy occurs):
+Run the credential-only workflow (no deploy or artifact smoke occurs):
 
 ```sh
-gh workflow run deploy.yml --ref arena/fdd6f17e-catalystlab -f target_environment=production
-gh run list --workflow deploy.yml --limit 5
+gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
+gh run list --workflow cloudflare-credential.yml --limit 5
 ```
 
-The `Verify credential` step should print `Cloudflare account: <name> (<id>)`. [Manual run 52053431466](https://github.com/myself-aas/CatalystLab/actions/runs/52053431466) completed that step successfully; the overall run later failed in the separate `Smoke the artifact locally` step. The credential step requires a named account before succeeding. The sandbox could not download raw GitHub logs (the log redirect returned EOF), so the account name was not independently readable from that run here; the workflow also emits a notice and job summary for visibility. A 403 from the later read-only routing audit is a scope problem, not evidence that the workflow secret was empty; run `npm run audit:phase1 -- --live` separately only when ready to inspect DNS/routes/SSL. Do not use a real deploy as the first credential test.
+The `Verify credential` step should print `Cloudflare account: <name> (<id>)`. [Manual run 52054082097](https://github.com/myself-aas/CatalystLab/actions/runs/52054082097) completed that step successfully and emitted the notice `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)`. The overall artifact workflow later failed in the separate `Smoke the artifact locally` step; that does not invalidate the credential result. The dedicated credential-only workflow avoids that unrelated step. A 403 from the later read-only routing audit is a scope problem, not evidence that the workflow secret was empty; run `npm run audit:phase1 -- --live` separately only when ready to inspect DNS/routes/SSL. Do not use a real deploy as the first credential test.
 
 The local shell must be configured separately (never paste the token into Git or chat):
 
