@@ -5,7 +5,7 @@
 ```text
 Status: LOCALLY-COMPLETE / LIVE-BLOCKED
 Live criteria: P1-04 scoped token and Wrangler account; four edge Workers deployed; exactly 12 DNS records and four Worker routes; apex/www marketing Custom Domains unchanged; valid first-level TLS; hooks reaches webhook-in; deeper hostname returns 404 if TLS succeeds; raw apex/www baseline and post-change headers compared.
-Blocker: Cloudflare token/account authentication unavailable; authoritative DNS export and SSL pack inspection blocked; sandbox curl could not resolve wildcard/control-plane names and TLS to apex/www failed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Blocker: GitHub Production environment secret is user-reported; the sandbox/local shell has no token. Authoritative DNS export and SSL pack inspection remain blocked; sandbox curl could not resolve wildcard/control-plane names and TLS to apex/www failed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -68,6 +68,11 @@ npm run check:cloudflare:edge
 npm test -- --run src/tests/unit/phase1RoutingAudit.test.ts src/tests/server/edgeRouting.test.ts src/tests/server/cloudflareWorker.test.ts
 npm run audit:phase0 -- --require-complete
 npm run audit:phase1 -- --require-complete
+```
+
+Read-only live audit (separate; requires `CLOUDFLARE_API_TOKEN`):
+
+```sh
 npm run audit:phase1 -- --live
 ```
 
@@ -112,14 +117,25 @@ Zone → Zone → Read
 Zone → SSL and Certificates → Read
 ```
 
-Supply it only through the environment (never Git or chat):
+GitHub Actions and a local shell are separate credential contexts. The user reports the environment secret has been added; GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules, but the current GitHub integration cannot list secret names/values (HTTP 403). The secret’s existence and permissions are therefore user-reported, not independently verified. The manual `Deploy` workflow is artifact-only and now names `Production` for the `production` input. Its `Verify credential` step passes `secrets.CLOUDFLARE_API_TOKEN` explicitly, runs `npx wrangler whoami --json`, and prints only account name/ID. `--json` exits nonzero when unauthenticated, unlike plain `whoami`, which previously exited zero despite being logged out. It does not deploy anything. The `CI` workflow’s dry-runs do not need the secret.
+
+Run the existing manual workflow (no deploy occurs):
 
 ```sh
-export CLOUDFLARE_API_TOKEN=...
-npx wrangler whoami
+gh workflow run deploy.yml --ref arena/fdd6f17e-catalystlab -f target_environment=production
+gh run list --workflow deploy.yml --limit 5
 ```
 
-Observed in this session (Wrangler exit `0`, but unauthenticated):
+The `Verify credential` step should print `Cloudflare account: <name> (<id>)`. A 403 from the later read-only routing audit is a scope problem, not evidence that the workflow secret was empty; run `npm run audit:phase1 -- --live` separately only when ready to inspect DNS/routes/SSL. Do not use a real deploy as the first credential test.
+
+The local shell must be configured separately (never paste the token into Git or chat):
+
+```sh
+export CLOUDFLARE_API_TOKEN='...'  # set in your own shell; never commit or send it
+npx wrangler whoami --json
+```
+
+Observed in the prior sandbox session (plain Wrangler exit `0`, but unauthenticated):
 
 ```text
  ⛅️ wrangler 4.176.0 (update available 4.177.0)
@@ -129,7 +145,7 @@ You are not authenticated. Please run `wrangler login`.
 To deploy without logging in, run a command like `wrangler deploy --temporary` to use a temporary preview account.
 ```
 
-No account name/ID was returned. `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, and `CF_ZONE_ID` were all unset. The zone ID above is user-provided, not an authenticated result. The routing token does not include D1/R2 account permissions; any separate provisioning operation requires owner authorization and must not broaden this token silently. The Cloudflare connector is `unsupported`.
+No account name/ID was returned. `CLOUDFLARE_API_TOKEN` and `CF_API_TOKEN` were still unset in the current sandbox; earlier checks also found account/zone env vars unset. The zone ID above is user-provided, not an authenticated result. The routing token does not include D1/R2 account permissions; any separate provisioning operation requires owner authorization and must not broaden this token silently. The Cloudflare connector is `unsupported`.
 
 ```text
 $ npm run audit:phase1 -- --live
@@ -137,6 +153,18 @@ $ npm run audit:phase1 -- --live
 [phase1] CLOUDFLARE_API_TOKEN is required for live routing; no live claim.
 EXIT=1
 ```
+
+### Token expiry and day-25 reminder
+
+| Field | Value |
+|---|---|
+| Exact issuance / expiry | Not supplied; owner must record the actual UTC expiry from Cloudflare. Do not infer it from GitHub secret creation time. |
+| Provisional expiry if issued 2026-12-24 UTC | **2027-01-23 UTC** (approximately 30 days; estimate only) |
+| Provisional day-25 calendar reminder | **2027-01-18 09:00 UTC**; import [the calendar event](cloudflare-token-reminder.ics) and adjust it if the actual expiry differs. |
+| Rotation rule | Rotate before expiry; day 25 is expiry minus five days for a 30-day token. Update GitHub’s `Production` secret and the separate local export, then rerun `Verify credential`. |
+| Owner | Ashif Ahmed Shuvo / `myself-aas`; a calendar connector is unavailable here, so the importable event is provided rather than claiming a reminder was set in the owner’s calendar. |
+
+If a staging job is later added, use a separate unprotected GitHub environment (for example `staging`, if created); do not reuse `Production` or its approval policy. The current GitHub API listed `Production`, `Preview` and `copilot`; it did not list `staging`. The manual artifact workflow’s existing `staging` input is unchanged.
 
 ## Ordered live operation — not run
 

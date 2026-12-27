@@ -2,8 +2,9 @@ name: Deploy
 
 # Manual-only deployment for the authenticated CatalystLab coding workspace.
 # The Express host requires the project environment's Neon DATABASE_URL and
-# Supabase project URL/public key at runtime. This workflow only builds and
-# verifies an artifact; it does not deploy. Nothing runs without manual dispatch.
+# Supabase project URL/public key at runtime. This workflow builds and verifies
+# an artifact and checks the Production Cloudflare credential; it does not deploy.
+# Nothing runs without manual dispatch.
 
 on:
   workflow_dispatch:
@@ -27,7 +28,8 @@ jobs:
     name: Build & verify (${{ inputs.target_environment }})
     runs-on: ubuntu-24.04
     environment:
-      name: ${{ inputs.target_environment }}
+      # The existing GitHub environment is named exactly "Production".
+      name: ${{ inputs.target_environment == 'production' && 'Production' || inputs.target_environment }}
     env:
       ADSENSE_PUBLISHER_ID: ${{ vars.ADSENSE_PUBLISHER_ID }}
       # Repository/environment Actions secrets take precedence; variables remain supported.
@@ -50,6 +52,19 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Verify credential
+        if: inputs.target_environment == 'production'
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo '::error::CLOUDFLARE_API_TOKEN is unavailable to this job; check the Production environment secret and its exact environment name.'
+            exit 1
+          fi
+          npx wrangler whoami --json | node scripts/verify-cloudflare-credential.mjs
 
       - name: Build
         env:
