@@ -265,7 +265,7 @@ export async function auditCredential(options: { token: string; readToken?: stri
           const expiresOn = new Date((options.now ?? new Date()).valueOf() + 90 * 24 * 60 * 60 * 1000).toISOString();
           const body = { name: audit.ci.name, policies: updatePolicies(detail.policies), ...(text(detail.status) ? { status: text(detail.status) } : {}), ...(detail.condition !== undefined ? { condition: detail.condition } : {}), ...(text(detail.not_before) ? { not_before: text(detail.not_before) } : {}), expires_on: expiresOn };
           if (!body.name) throw new Error('CI token name was unavailable; refusing to update expiry.');
-          await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, writeToken, fetchImpl, { method: 'PUT', body });
+          await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, writeToken, fetchImpl, { method: 'PUT', body, includeErrorMessage: true });
           const refreshed = token((await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, detailToken, fetchImpl)).result);
           if (refreshed.expiryState !== 'explicit' || refreshed.expiresOn !== expiresOn) throw new Error('Cloudflare did not confirm the requested expiry after update.');
           audit.ci = mergeToken(audit.ci, refreshed);
