@@ -18,6 +18,7 @@ export interface CredentialAudit {
   verification: { id?: string; status?: string; endpoint?: string; errors: string[] };
   readTokenAvailable: boolean;
   listing: { attempted: boolean; status: 'not-attempted' | 'passed' | 'failed'; reason?: string };
+  throwaway: { attempted: boolean; created: boolean; revoked: boolean; id?: string; name?: string };
   identity: { method?: 'verify' | 'last-used'; id?: string; name?: string; possibleUserApiKey: boolean; conflict?: string };
   ci?: CredentialToken;
   legacy?: CredentialToken;
@@ -102,8 +103,12 @@ function scopeComparison(value: CredentialToken): NonNullable<CredentialAudit['s
   };
 }
 
+function permissionGroupId(value: CredentialToken, name: string): string | undefined {
+  return (value.policies ?? []).filter((policy) => policy.effect === 'allow' || policy.effect === undefined).flatMap((policy) => policy.permissionGroups).find((group) => normalizedPermission(group.name ?? '') === normalizedPermission(name))?.id;
+}
+
 function hasAccountTokenWrite(value: CredentialToken): boolean {
-  return (value.policies ?? []).some((policy) => (policy.effect === 'allow' || policy.effect === undefined) && policy.permissionGroups.some((group) => normalizedPermission(group.name ?? '') === 'account api tokens edit'));
+  return Boolean(permissionGroupId(value, 'Account API Tokens Write'));
 }
 
 function updatePolicies(raw: unknown): Array<Record<string, unknown>> {
@@ -158,10 +163,10 @@ async function permissionNames(readToken: string, fetchImpl: typeof fetch): Prom
   }));
 }
 
-export async function auditCredential(options: { token: string; readToken?: string; writeToken?: string; confirmation?: string; now?: Date; fetchImpl?: typeof fetch }): Promise<CredentialAudit> {
+export async function auditCredential(options: { token: string; readToken?: string; writeToken?: string; confirmation?: string; runId?: string; now?: Date; fetchImpl?: typeof fetch }): Promise<CredentialAudit> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
   const readToken = options.readToken?.trim();
-  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, referenceRun: PHASE1_REFERENCE_RUN, tokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== options.token), listing: { attempted: false, status: 'not-attempted' }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim()), selfWriteAvailable: false, actions: [], errors: [] }, warnings: [], issues: [] };
+  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, referenceRun: PHASE1_REFERENCE_RUN, tokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== options.token), listing: { attempted: false, status: 'not-attempted' }, throwaway: { attempted: false, created: false, revoked: false }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim()), selfWriteAvailable: false, actions: [], errors: [] }, warnings: [], issues: [] };
   if (!options.token.trim()) { audit.issues.push('CLOUDFLARE_API_TOKEN is unavailable; the CI credential cannot be identified.'); return audit; }
   if (options.confirmation && options.confirmation !== 'APPLY') { audit.issues.push('Credential mutation confirmation must be exactly APPLY; nothing was changed.'); return audit; }
   let listed: Array<Record<string, unknown>> = [];
@@ -254,9 +259,41 @@ export async function auditCredential(options: { token: string; readToken?: stri
   if (audit.legacy && audit.identity.id && audit.identity.id !== audit.legacy.id) audit.issues.push(`Legacy token ${audit.legacy.name ?? audit.legacy.id} is not the CI token and remains present; revoke it.`);
 
   if (audit.ci && audit.identity.method === 'verify' && audit.ci.id === audit.verification.id) audit.mutation.selfWriteAvailable = hasAccountTokenWrite(audit.ci);
+  const separateWrite = options.writeToken?.trim() && options.writeToken.trim() !== options.token ? options.writeToken.trim() : undefined;
+  const writeToken = separateWrite ?? (audit.mutation.selfWriteAvailable ? options.token : undefined);
+  if (audit.mutation.requested && audit.listing.status !== 'passed' && audit.identity.method === 'verify' && audit.ci && writeToken) {
+    const permissionId = permissionGroupId(audit.ci, 'Account API Tokens Read');
+    if (permissionId) {
+      audit.throwaway.attempted = true;
+      audit.throwaway.name = `clab-phase1-read-${options.runId ?? 'manual'}`;
+      let temporaryValue: string | undefined;
+      try {
+        const expires = new Date((options.now ?? new Date()).valueOf() + 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+        const created = record((await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens`, writeToken, fetchImpl, { method: 'POST', body: { name: audit.throwaway.name, policies: [{ effect: 'allow', permission_groups: [{ id: permissionId }], resources: { [`com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`]: '*' } }], expires_on: expires }, includeErrorMessage: true })).result);
+        audit.throwaway.id = text(created.id);
+        temporaryValue = text(created.value);
+        if (!audit.throwaway.id || !temporaryValue) throw new Error('Cloudflare did not return the temporary token ID and value; no value was logged.');
+        audit.throwaway.created = true;
+        const temporaryTokens = await liveList(`/accounts/${PHASE1_ACCOUNT_ID}/tokens?per_page=50`, temporaryValue, fetchImpl);
+        audit.tokens = temporaryTokens.map(token);
+        audit.listing = { attempted: true, status: 'passed' };
+        for (const item of temporaryTokens) { const id = text(item.id); if (id && !raw.has(id)) raw.set(id, item); }
+        audit.referenceMatches = audit.tokens.filter((item) => inReferenceWindow(item.lastUsedOn)).map((item) => ({ id: item.id, ...(item.name ? { name: item.name } : {}), lastUsedOn: item.lastUsedOn! }));
+        const listedCi = audit.tokens.find((item) => item.id === audit.ci?.id);
+        if (listedCi?.lastUsedOn) audit.ci.lastUsedOn = listedCi.lastUsedOn;
+        if (audit.ci.id === LEGACY_TOKEN_ID) audit.legacy = audit.ci;
+        else if (audit.tokens.some((item) => item.id === LEGACY_TOKEN_ID)) audit.legacy = audit.tokens.find((item) => item.id === LEGACY_TOKEN_ID);
+        if (audit.referenceMatches.length && !audit.referenceMatches.some((item) => item.id === audit.ci?.id)) audit.warnings.push(`Verified CI token ${audit.ci.id} differs from reference-run last_used_on matches; direct self-verification remains the identity evidence.`);
+      } catch (error) { audit.issues.push(`Temporary Account API Tokens Read listing failed: ${message(error)}`); }
+      finally {
+        if (audit.throwaway.id) {
+          try { await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.throwaway.id}`, writeToken, fetchImpl, { method: 'DELETE', includeErrorMessage: true }); audit.throwaway.revoked = true; }
+          catch (error) { audit.issues.push(`Temporary token ${audit.throwaway.id} could not be revoked: ${message(error)}`); }
+        }
+      }
+    } else audit.warnings.push('The verified CI token does not expose the Account API Tokens Read permission-group ID; temporary listing was not attempted.');
+  }
   if (audit.mutation.requested && audit.identity.id && audit.ci) {
-    const separateWrite = options.writeToken?.trim() && options.writeToken.trim() !== options.token ? options.writeToken.trim() : undefined;
-    const writeToken = separateWrite ?? (audit.mutation.selfWriteAvailable ? options.token : undefined);
     if (!writeToken) audit.mutation.errors.push('A separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN with Account API Tokens Write is required; the verified CI token does not have that existing permission. Nothing was changed.');
     else {
       if (audit.ci.expiryState === 'none') {

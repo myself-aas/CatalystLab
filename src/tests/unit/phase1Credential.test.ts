@@ -12,8 +12,8 @@ const ci = (extras: Record<string, unknown> = {}) => ({ id: CI, name: EXPECTED_C
 const legacy = (extras: Record<string, unknown> = {}) => ({ id: LEGACY_TOKEN_ID, name: 'raspy-wildflower-87d1', status: 'active', issued_on: '2026-10-30T23:27:33Z', ...extras });
 
 function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Record<string, Record<string, unknown>>; verification?: Record<string, unknown>; listingStatus?: number; detailStatus?: number; updateStatus?: number; deleteStatus?: number; verificationStatus?: number; permissionNames?: Array<Record<string, unknown>> } = {}) {
-  const tokens = options.tokens ?? [ci({ expires_on: FUTURE })];
-  let current = structuredClone(tokens);
+  const tokens: Array<Record<string, unknown>> = options.tokens ?? [ci({ expires_on: FUTURE })];
+  let current: Array<Record<string, unknown>> = structuredClone(tokens);
   let updated: Record<string, unknown> | undefined;
   const calls: Array<{ method: string; url: string; authorization?: string; body?: Record<string, unknown> }> = [];
   const response = (result: unknown, status = 200) => new Response(JSON.stringify(status >= 400 ? { success: false, errors: [{ code: 1000 }] } : { success: true, result }), { status });
@@ -26,6 +26,11 @@ function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Recor
     if (url.endsWith('/user/tokens/verify') || url.endsWith(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/verify`)) return response(options.verification ?? { id: CI, status: 'active' }, options.verificationStatus ?? 200);
     if (url.includes('/permission_groups')) return response(options.permissionNames ?? []);
     if (url.includes('/tokens?')) return response(current, options.listingStatus ?? 200);
+    if (method === 'POST' && url.endsWith('/tokens')) {
+      const temporary = { id: 'temporary-token', name: body?.name, status: 'active' };
+      current.push(temporary);
+      return response({ ...temporary, value: 'fixture-temporary-value' });
+    }
     const id = url.split('/').at(-1)!;
     if (method === 'PUT') {
       if (options.updateStatus) return response(null, options.updateStatus);
@@ -196,6 +201,26 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.status).toBe('passed');
     expect(fixture.calls.filter((call) => call.method === 'PUT')).toEqual([expect.objectContaining({ authorization: 'Bearer fixture-routing' })]);
     expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('creates and revokes a read-only throwaway for listing without exposing its value', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account API Tokens Read', 'Account API Tokens Write']) })] });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', runId: 'fixture-run', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.listing.status).toBe('passed');
+    expect(result.throwaway).toEqual({ attempted: true, created: true, revoked: true, id: 'temporary-token', name: 'clab-phase1-read-fixture-run' });
+    expect(result.referenceMatches).toEqual([{ id: CI, name: EXPECTED_CI_TOKEN_NAME, lastUsedOn: '2026-12-27T12:42:00.000Z' }]);
+    expect(JSON.stringify(result)).not.toContain('fixture-temporary-value');
+    expect(fixture.calls.find((call) => call.method === 'POST')).toMatchObject({ authorization: 'Bearer fixture-routing', body: { policies: [{ effect: 'allow', permission_groups: [{ id: 'permission-5' }], resources: { [`com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`]: '*' } }] } });
+    expect(fixture.calls.find((call) => call.url.includes('/tokens?'))).toMatchObject({ authorization: 'Bearer fixture-temporary-value' });
+    expect(fixture.calls.find((call) => call.method === 'DELETE')).toMatchObject({ authorization: 'Bearer fixture-routing', url: expect.stringContaining('temporary-token') });
+  });
+
+  it('revokes the throwaway even when its listing fails', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account API Tokens Read', 'Account API Tokens Write']) })], listingStatus: 403 });
+    const result = await auditCredential({ token: 'fixture-routing', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.throwaway).toMatchObject({ attempted: true, created: true, revoked: true });
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('Temporary Account API Tokens Read listing failed')]));
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(true);
   });
 
   it('resolves permission IDs from the catalog when names are omitted', async () => {

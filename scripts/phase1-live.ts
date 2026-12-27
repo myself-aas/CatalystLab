@@ -501,7 +501,7 @@ async function credentialConfirmed(directory: string): Promise<boolean> {
 }
 
 async function credential(token: string, directory: string): Promise<void> {
-  const value = await auditCredential({ token, readToken: process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined, writeToken: process.env.CLOUDFLARE_TOKEN_WRITE_API_TOKEN?.trim() || undefined, confirmation: process.env.PHASE1_CREDENTIAL_CONFIRMATION?.trim() || undefined });
+  const value = await auditCredential({ token, readToken: process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined, writeToken: process.env.CLOUDFLARE_TOKEN_WRITE_API_TOKEN?.trim() || undefined, confirmation: process.env.PHASE1_CREDENTIAL_CONFIRMATION?.trim() || undefined, runId: process.env.GITHUB_RUN_ID });
   await evidence(directory, 'credential', value);
   const identity = value.ci?.name ? `${value.ci.name} (${value.ci.id})` : value.identity.id ? value.identity.id : 'not identified';
   const expiry = value.ci?.expiryState === 'explicit' ? value.ci.expiresOn : value.ci?.expiryState === 'none' ? 'no expiry set' : 'unavailable';
@@ -510,6 +510,7 @@ async function credential(token: string, directory: string): Promise<void> {
   console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
   if (value.ci?.lastUsedOn) console.log(`[phase1-live] CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   if (value.listing.reason) console.log(`[phase1-live] ${value.listing.reason}`);
+  if (value.throwaway.attempted) console.log(`[phase1-live] Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
   if (value.mutation.requested) console.log(`[phase1-live] Account API Tokens Write: separate credential ${value.mutation.writeTokenAvailable ? 'available' : 'unavailable'}; verified CI self-write ${value.mutation.selfWriteAvailable ? 'available' : 'unavailable'}.`);
   if (!value.verification.id && value.verification.errors.length) console.log(`[phase1-live] CI self-verification unavailable: ${value.verification.errors.join('; ')}`);
   if (value.legacy) console.log(`[phase1-live] ${value.legacy.id === value.ci?.id ? 'Historical token (same as CI)' : 'Legacy token'}: ${value.legacy.name ?? value.legacy.id} (${value.legacy.id}); expiry: ${value.legacy.expiryState === 'none' ? 'no expiry set' : value.legacy.expiresOn}.`);
@@ -518,11 +519,13 @@ async function credential(token: string, directory: string): Promise<void> {
   for (const warning of value.warnings) console.log(`[phase1-live] ${warning}`);
   for (const issue of value.issues) console.log(`[phase1-live] ${issue}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
-    const line = `CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}. ${value.issues.join(' ')}${value.listing.reason ? ` ${value.listing.reason}` : ''}`;
+    const line = `CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}. ${value.issues.join(' ')}${value.listing.reason ? ` ${value.listing.reason}` : ''}${value.throwaway.attempted ? ` Temporary read token: created=${value.throwaway.created}, revoked=${value.throwaway.revoked}.` : ''}${value.ci?.lastUsedOn ? ` CI last_used_on: ${value.ci.lastUsedOn}; reference match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.` : ''}`;
     console.log(`::${value.status === 'passed' ? 'notice' : 'warning'}::${line.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     for (const warning of value.warnings) console.log(`::warning::${warning.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
   await summary(`- Phase 1 criterion 8: ${value.status}; CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}.`);
+  if (value.throwaway.attempted) await summary(`- Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
+  if (value.ci?.lastUsedOn) await summary(`- CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   for (const warning of value.warnings) await summary(`- ${warning}`);
   for (const issue of value.issues) await summary(`- ${issue}`);
   if (value.scopeComparison?.actual.length) await summary(`<details><summary>Enumerated Cloudflare permission groups (${value.scopeComparison.actual.length})</summary>\n\n${value.scopeComparison.actual.map((permission) => `- ${permission}`).join('\n')}\n\n</details>`);
