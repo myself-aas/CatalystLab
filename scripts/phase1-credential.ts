@@ -103,20 +103,31 @@ function inReferenceWindow(value?: string): boolean {
 }
 
 function normalizedPermission(name: string): string {
-  const withoutScope = name.includes('→') || name.includes(':') ? name.replace(/^(?:account|zone)\s*[→:]\s*/i, '') : name;
-  return withoutScope.toLowerCase().replace(/[→:]/g, ' ').replace(/\s+/g, ' ').replace(/\bwrite\b/g, 'edit').trim();
+  return name.toLowerCase().replace(/[→:]/g, ' ').replace(/\s+/g, ' ').replace(/\bwrite\b/g, 'edit').trim();
 }
 
-const intended = new Set(['workers routes edit', 'dns edit', 'workers scripts edit', 'zone read', 'ssl and certificates read']);
+function intendedPermission(group: CredentialPermission): string | undefined {
+  const name = group.name ?? group.id;
+  const prefix = name.match(/^(account|zone)\s*[→:]\s*(.+)$/i);
+  const base = prefix ? prefix[2] : name;
+  const scope = prefix?.[1].toLowerCase();
+  const metadata = [group.scope, ...(group.scopes ?? [])].filter((value): value is string => typeof value === 'string');
+  return INTENDED_PERMISSIONS.find((permission) => {
+    const [expectedScope, ...parts] = permission.split(' → ');
+    if (scope && scope !== expectedScope.toLowerCase()) return false;
+    if (metadata.length && !metadata.some((item) => item === (expectedScope === 'Account' ? 'com.cloudflare.api.account' : 'com.cloudflare.api.account.zone'))) return false;
+    return normalizedPermission(base) === normalizedPermission(parts.join(' '));
+  });
+}
 
 function scopeComparison(value: CredentialToken): NonNullable<CredentialAudit['scopeComparison']> {
-  const actual = [...new Set((value.policies ?? []).flatMap((policy) => policy.permissionGroups.map((group) => `${group.name ?? group.id}${policy.effect === 'deny' ? ' (deny)' : ''}`)))].sort();
-  const normalized = new Set((value.policies ?? []).filter((policy) => policy.effect === 'allow' || policy.effect === undefined).flatMap((policy) => policy.permissionGroups.map((group) => normalizedPermission(group.name ?? group.id))));
+  const groups = (value.policies ?? []).flatMap((policy) => policy.permissionGroups.map((group) => ({ group, effect: policy.effect })));
+  const actual = [...new Set(groups.map(({ group, effect }) => `${group.name ?? group.id}${effect === 'deny' ? ' (deny)' : ''}`))].sort();
   return {
     intended: INTENDED_PERMISSIONS,
     actual,
-    missing: INTENDED_PERMISSIONS.filter((permission) => !normalized.has(normalizedPermission(permission.split(' → ').slice(1).join(' ')))),
-    extra: actual.filter((permission) => !intended.has(normalizedPermission(permission))),
+    missing: INTENDED_PERMISSIONS.filter((permission) => !groups.some(({ group, effect }) => (effect === 'allow' || effect === undefined) && intendedPermission(group) === permission)),
+    extra: actual.filter((name) => !groups.some(({ group, effect }) => (effect === 'allow' || effect === undefined) && `${group.name ?? group.id}` === name && intendedPermission(group))),
   };
 }
 
@@ -137,11 +148,11 @@ function resourceIssues(value: CredentialToken): string[] {
     if (!resources || !Object.keys(resources).length) { issues.push('CI token resources could not be verified: a policy has no resource selectors.'); continue; }
     if (Object.entries(resources).some(([key, selector]) => ![ACCOUNT_RESOURCE, ZONE_RESOURCE].includes(key) || selector !== '*')) issues.push(`CI token resources are not restricted to account ${PHASE1_ACCOUNT_ID} and zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}) only.`);
     for (const group of policy.permissionGroups) {
-      const name = normalizedPermission(group.name ?? group.id);
-      if (name === 'workers scripts edit') {
+      const permission = intendedPermission(group);
+      if (permission?.startsWith('Account →')) {
         account = true;
         if (resources[ACCOUNT_RESOURCE] !== '*') issues.push(`Workers Scripts Edit must target only account ${PHASE1_ACCOUNT_ID}; it cannot be zone-scoped in Cloudflare.`);
-      } else if (intended.has(name)) {
+      } else if (permission?.startsWith('Zone →')) {
         zone = true;
         if (resources[ZONE_RESOURCE] !== '*') issues.push(`${group.name ?? group.id} must target only zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}).`);
       }
@@ -167,7 +178,9 @@ function replacementIssues(value: CredentialToken): string[] {
   if (!value.policies?.length || !value.policies.some((policy) => policy.permissionGroups.length)) issues.push('The CI token permission set could not be enumerated.');
   else {
     const comparison = scopeComparison(value);
+    const count = value.policies.flatMap((policy) => policy.permissionGroups).length;
     if (comparison.missing.length || comparison.extra.length) issues.push(`CI token must have exactly the five intended permissions; ${comparison.missing.length} missing, ${comparison.extra.length} extra.`);
+    else if (count !== 5) issues.push(`CI token must have exactly five permission groups; found ${count}.`);
   }
   issues.push(...resourceIssues(value));
   if (value.expiryState === 'none') issues.push('The CI token has no expiry set; set an explicit 90-day expiry.');
@@ -178,7 +191,7 @@ function replacementIssues(value: CredentialToken): string[] {
 function replacementState(value: CredentialToken): NonNullable<CredentialAudit['replacement']> {
   const comparison = scopeComparison(value);
   const name = value.name === EXPECTED_CI_TOKEN_NAME && value.id !== LEGACY_TOKEN_ID;
-  const scopes = Boolean(value.policies?.some((policy) => policy.permissionGroups.length)) && !comparison.missing.length && !comparison.extra.length;
+  const scopes = Boolean(value.policies?.some((policy) => policy.permissionGroups.length)) && !comparison.missing.length && !comparison.extra.length && value.policies?.flatMap((policy) => policy.permissionGroups).length === 5;
   const resources = !resourceIssues(value).length;
   const expiry = expiryMatches(value);
   return { name, scopes, resources, expiry, ready: name && scopes && resources && expiry && (!value.status || value.status === 'active') };
@@ -451,9 +464,9 @@ export function credentialHygienePassed(value: unknown, now = new Date()): boole
   const rawPolicies = Array.isArray(ci.policies) ? ci.policies : [];
   const policies = rawPolicies.map((policy) => {
     const item = record(policy);
-    return { ...(typeof item.effect === 'string' ? { effect: item.effect } : {}), permissionGroups: Array.isArray(item.permissionGroups) ? item.permissionGroups.map((group) => record(group)).filter((group) => typeof group.id === 'string').map((group) => ({ id: group.id as string, ...(typeof group.name === 'string' ? { name: group.name } : {}) })) : [], ...(item.resources !== undefined ? { resources: item.resources } : {}) };
+    return { ...(typeof item.effect === 'string' ? { effect: item.effect } : {}), permissionGroups: Array.isArray(item.permissionGroups) ? item.permissionGroups.map((group) => record(group)).filter((group) => typeof group.id === 'string').map((group) => ({ id: group.id as string, ...(typeof group.name === 'string' ? { name: group.name } : {}), ...(typeof group.scope === 'string' ? { scope: group.scope } : {}), ...(Array.isArray(group.scopes) ? { scopes: group.scopes.filter((scope): scope is string => typeof scope === 'string') } : {}) })) : [], ...(item.resources !== undefined ? { resources: item.resources } : {}) };
   });
   if (typeof ci.id !== 'string' || typeof ci.name !== 'string') return false;
   const parsed: CredentialToken = { id: ci.id, name: ci.name, ...(typeof ci.status === 'string' ? { status: ci.status } : {}), ...(typeof ci.issuedOn === 'string' ? { issuedOn: ci.issuedOn } : {}), ...(expiry ? { expiresOn: expiry } : {}), expiryState: ci.expiryState === 'explicit' ? 'explicit' : 'none', expiryField: ci.expiryField === 'present' ? 'present' : ci.expiryField === 'null' ? 'null' : 'absent', policies };
-  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && identity.id === ci.id && identity.method === 'verify' && (ci.status === undefined || ci.status === 'active') && Array.isArray(comparison.actual) && comparison.actual.length === 5 && Array.isArray(comparison.missing) && comparison.missing.length === 0 && Array.isArray(comparison.extra) && comparison.extra.length === 0 && !replacementIssues(parsed).length && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && Array.isArray(audit.issues) && audit.issues.length === 0;
+  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && identity.id === ci.id && identity.method === 'verify' && (ci.status === undefined || ci.status === 'active') && Array.isArray(comparison.actual) && comparison.actual.length === 5 && Array.isArray(comparison.missing) && comparison.missing.length === 0 && Array.isArray(comparison.extra) && comparison.extra.length === 0 && policies.flatMap((policy) => policy.permissionGroups).length === 5 && !replacementIssues(parsed).length && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && Array.isArray(audit.issues) && audit.issues.length === 0;
 }
