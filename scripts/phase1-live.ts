@@ -13,7 +13,22 @@ export const PHASE1_ACCOUNT_ID = '74d241df16b8aaa80914e3dbb6e16758';
 export const PHASE1_ZONE_ID = 'b7891f7284db0f965348db77264f43de';
 const ZONE = 'catalystlab.tech';
 const MARKETING = [ZONE, `www.${ZONE}`] as const;
-const VOLATILE = new Set(['date', 'cf-ray', 'cf-request-id', 'x-request-id']);
+function replaceEndpointToken(url: string): string { return url.replace(/([?&]s=)[^&#\\]+/g, '$1<token>'); }
+
+function normalizeEndpointToken(value: string): string {
+  return value.replace(/("url"\s*:\s*")([^"]+)(")/g, (_match, prefix: string, url: string, suffix: string) => `${prefix}${replaceEndpointToken(url)}${suffix}`);
+}
+
+const VOLATILE: Record<string, (value: string) => string> = {
+  'server-timing': (value) => value.replace(/(\bdur=)\d+(?:\.\d+)?(?=[;,\s]|$)/gi, '$1<n>'),
+  'report-to': (value) => normalizeEndpointToken(value).replace(/("max_age"\s*:\s*)\d+(?=\s*[,}])/g, '$1<n>'),
+  'cf-ray': () => '<volatile>',
+  date: () => '<volatile>',
+  age: () => '<volatile>',
+  nel: (value) => normalizeEndpointToken(value).replace(/https?:\/\/[^"'\s,}]+/g, replaceEndpointToken),
+  'cf-request-id': () => '<volatile>',
+  'x-request-id': () => '<volatile>',
+};
 const SENSITIVE = new Set(['authorization', 'cookie', 'set-cookie', 'proxy-authorization']);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -39,7 +54,7 @@ export interface Phase1Cloud {
   createRoute(target: Phase1Target): Promise<void>;
   deploy(target: Phase1Target, sha: string): Promise<void>;
 }
-export interface Phase1Network { http(host: string, pathname: string, body?: boolean): Promise<HttpCapture>; tls(host: string): Promise<TlsCapture> }
+export interface Phase1Network { http(host: string, pathname: string, body?: boolean, options?: { rejectUnauthorized?: boolean }): Promise<HttpCapture>; tls(host: string): Promise<TlsCapture> }
 interface ApplyResult { deployed: string[]; dns: Array<{ hostname: string; action: 'created' | 'existing' }>; routes: Array<{ pattern: string; action: 'wrangler' | 'api' | 'existing' }>; wildcardRollback?: string }
 
 const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -125,12 +140,32 @@ function safeValue(name: string, value: string): string {
 export function normalizeHeaders(headers: HeaderPair[]): HeaderPair[] {
   return headers.map(({ name, value }) => {
     const lower = name.toLowerCase();
-    return { name: lower, value: VOLATILE.has(lower) ? '<volatile>' : safeValue(lower, value) };
+    return { name: lower, value: Object.hasOwn(VOLATILE, lower) ? VOLATILE[lower](value) : safeValue(lower, value) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function safeHeaders(headers: HeaderPair[]): HeaderPair[] {
   return headers.map(({ name, value }) => ({ name, value: safeValue(name, value) }));
+}
+
+export function marketingHeaderShape(headers: HeaderPair[]): string[] {
+  const issues: string[] = [];
+  const reports = headers.filter((header) => header.name.toLowerCase() === 'report-to');
+  if (!reports.length) issues.push('Report-To header is missing.');
+  for (const header of reports) {
+    let report: unknown;
+    try { report = JSON.parse(header.value) as unknown; } catch { issues.push('Report-To header is not valid JSON.'); continue; }
+    const object = report && typeof report === 'object' && !Array.isArray(report) ? report as Record<string, unknown> : undefined;
+    const endpoints = Array.isArray(object?.endpoints) ? object.endpoints : [];
+    if (typeof object?.group !== 'string' || !object.group.trim() || !endpoints.length || endpoints.some((endpoint) => !endpoint || typeof endpoint !== 'object' || typeof (endpoint as Record<string, unknown>).url !== 'string' || !(endpoint as Record<string, string>).url.trim())) issues.push('Report-To must contain group and endpoints[].url.');
+  }
+  const timings = headers.filter((header) => header.name.toLowerCase() === 'server-timing');
+  if (!timings.length) issues.push('Server-Timing header is missing.');
+  else {
+    const timingMetrics = timings.flatMap((header) => header.value.match(/(?:[^,"]|"(?:\\.|[^"])*")+/g) ?? []);
+    if (!timingMetrics.some((metric) => /^(cfEdge|cfOrigin);dur=\d+/.test(metric.trim()))) issues.push('Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.');
+  }
+  return issues;
 }
 
 function headerDifferences(before: HeaderPair[], after: HeaderPair[]): string[] {
@@ -150,15 +185,19 @@ export function compareMarketing(baseline: Phase1Baseline, current: Record<strin
     const before = baseline.marketing[hostname];
     const after = current[hostname];
     if (!before || !after) { issues.push(`${hostname}: missing marketing header capture.`); continue; }
-    if (before.status !== after.status) issues.push(`${hostname}: marketing status changed from ${before.status} to ${after.status}.`);
+    if (before.status !== after.status) issues.push(`${hostname}: marketing status changed from ${before.status} to ${after.status}; expected HTTP 200 before and after.`);
+    else if (before.status !== 200) issues.push(`${hostname}: marketing must return HTTP 200 before and after (found ${before.status}).`);
+    for (const [phase, capture] of [['baseline', before], ['after', after]] as const) for (const issue of marketingHeaderShape(capture.headers)) issues.push(`${hostname}: ${phase} ${issue}`);
     const differences = headerDifferences(before.headers, after.headers);
-    if (differences.length) issues.push(`${hostname}: marketing headers changed beyond the four volatile values (${differences.join('; ')}).`);
+    if (differences.length) issues.push(`${hostname}: marketing headers changed after normalization (${differences.join('; ')}).`);
   }
   return issues;
 }
 
 function marketingStatus(capture: HttpCapture, hostname: string): void {
-  if (capture.status < 200 || capture.status >= 400) throw new Error(`${hostname} marketing baseline returned HTTP ${capture.status}.`);
+  if (capture.status !== 200) throw new Error(`${hostname} marketing returned HTTP ${capture.status}; expected 200.`);
+  const issues = marketingHeaderShape(capture.headers);
+  if (issues.length) throw new Error(`${hostname} marketing header shape failed: ${issues.join(' ')}`);
 }
 
 export async function retry<T>(operation: (attempt: number) => Promise<T>, options: { attempts: number; intervalMs: number; sleep?: (milliseconds: number) => Promise<void>; onError?: (error: unknown, attempt: number) => void }): Promise<T> {
@@ -225,7 +264,17 @@ function tlsProbe(host: string, timeoutMs = 10_000): Promise<TlsCapture> {
   });
 }
 
-export const liveNetwork: Phase1Network = { http: httpsRequest, tls: tlsProbe };
+function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
+  return Promise.resolve().then(() => {
+    const result = spawnSync('curl', ['-skS', '--max-time', '10', '--output', '/dev/null', '--write-out', '%{http_code}', `https://${host}${pathname}`], { encoding: 'utf8', timeout: 12_000 });
+    if (result.error || result.status !== 0) throw new Error(`${host}: permissive curl failed (${result.status ?? 'unknown'}${result.stderr ? `: ${result.stderr.trim()}` : ''}).`);
+    const status = Number(result.stdout.trim());
+    if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${result.stdout.trim() || 'empty'}).`);
+    return { status, headers: [] };
+  });
+}
+
+export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? curlInsecure(host, pathname) : httpsRequest(host, pathname, body), tls: tlsProbe };
 
 function routeFrom(raw: Record<string, unknown>): LiveRoute {
   return { id: typeof raw.id === 'string' ? raw.id : undefined, pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined, script: typeof raw.script === 'string' ? raw.script : undefined };
@@ -388,24 +437,33 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
       ...PHASE1_TARGETS.filter((target) => target.key !== 'tenant').map((target) => ({ hostname: target.hostname, target })),
     ];
     const certificates = Object.fromEntries(await Promise.all(hosts.map(async ({ hostname }) => [hostname, await network.tls(hostname)] as const)));
+    const wildcard = `*.${ZONE}`;
+    for (const { hostname } of hosts) {
+      const certificate = certificates[hostname];
+      const names = certificate.subjectAltName?.split(',').map((name) => name.trim().replace(/^DNS:/i, '').toLowerCase()) ?? [];
+      if (!certificate.authorized || !names.includes(wildcard)) throw new Error(`${hostname}: TLS certificate must be authorized and explicitly cover ${wildcard} in its SAN.`);
+    }
     const healthResults = await Promise.all(hosts.map(async ({ hostname, target }) => health(hostname, target.worker, target.pattern, sha, await network.http(hostname, '/__health', true))));
     const root = await network.http(`anything.${ZONE}`, '/');
     if (root.status !== 404) throw new Error(`anything.${ZONE}/ returned HTTP ${root.status}; expected the intentional 404.`);
     if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
     const deeper = `a.b.${ZONE}`;
-    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; statuses?: number[]; reason?: string };
-    try {
-      await network.tls(deeper);
-      deeperResult = { hostname: deeper, tls: 'verified' };
-    } catch (error) { deeperResult = { hostname: deeper, tls: 'unavailable', reason: message(error) }; }
     const acceptanceIssues: string[] = [];
-    if (deeperResult.tls === 'verified') {
-      const statuses = await Promise.all(['/', '/__health'].map(async (pathname) => (await network.http(deeper, pathname)).status));
-      if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: TLS succeeded but HTTP returned ${statuses.join(', ')}; expected 404.`);
+    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
+    try {
+      const certificate = await network.tls(deeper);
+      if (certificate.authorized) { deeperResult.tls = 'verified'; acceptanceIssues.push(`${deeper}: strict TLS unexpectedly succeeded; expected certificate failure.`); }
+      else deeperResult.reason = 'TLS certificate was not authorized.';
+    } catch (error) { deeperResult.reason = message(error); }
+    try {
+      const paths = ['/', '/__health'];
+      const statuses = await Promise.all(paths.map(async (pathname) => (await network.http(deeper, pathname, false, { rejectUnauthorized: false })).status));
+      deeperResult.http = statuses[0];
       deeperResult.statuses = statuses;
-    }
+      if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: permissive HTTP returned ${statuses.join(', ')}; expected 404 for ${paths.join(', ')}.`);
+    } catch (error) { acceptanceIssues.push(`${deeper}: permissive HTTP 404 check failed (${message(error)}).`); }
     if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
-      console.log(`::notice::${deeper}: ${deeperResult.tls === 'verified' ? `TLS verified; HTTP ${deeperResult.statuses?.join(', ')}` : `TLS unavailable; HTTP 404 check skipped (${deeperResult.reason})`}`);
+      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${deeperResult.reason})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'}`);
       deeperReported = true;
     }
     const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });
@@ -438,6 +496,13 @@ async function baselineFrom(directory: string, sha: string, runId?: string): Pro
 
 async function summary(text: string): Promise<void> {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+}
+
+async function expiryConfirmed(directory: string): Promise<boolean> {
+  try {
+    const value = JSON.parse(await readFile(path.join(directory, 'expiry.json'), 'utf8')) as { status?: string; expiresOn?: string };
+    return value.status === 'confirmed' && typeof value.expiresOn === 'string' && !Number.isNaN(new Date(value.expiresOn).valueOf());
+  } catch { return false; }
 }
 
 async function expiry(token: string): Promise<void> {
@@ -483,8 +548,14 @@ async function main(args: string[]): Promise<void> {
   }
   const result = await acceptPhase1(cloud, liveNetwork, baseline, settings.sha, { onError: (error, attempt) => console.warn(`[phase1-live] acceptance attempt ${attempt}/18: ${message(error)}`) });
   await evidence(settings.evidenceDir, 'acceptance', result);
-  console.log('[phase1-live] LIVE-VERIFIED: 12 DNS records, four routes, four health owners, marketing headers and first-level TLS.');
-  await summary('- Phase 1 live acceptance passed: 12 DNS records, four routes, four health owners, marketing headers and first-level TLS.');
+  const criteria = '12 DNS records, four routes, four health owners, marketing headers, first-level TLS and deeper strict failure/permissive 404';
+  if (await expiryConfirmed(settings.evidenceDir)) {
+    console.log(`[phase1-live] LIVE-VERIFIED: ${criteria}; token expiry confirmed.`);
+    await summary(`- Phase 1 live acceptance passed: ${criteria}; token expiry confirmed.`);
+  } else {
+    console.log(`[phase1-live] Live acceptance 1–8 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+    await summary(`- Phase 1 live acceptance 1–8 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
