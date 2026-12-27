@@ -67,6 +67,7 @@ jobs:
       - name: Check token expiry without changing the provisional calendar
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_TOKEN_READ_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_READ_API_TOKEN }}
         run: npm run phase1:live -- expiry
 
       - name: Audit checked-in routing
