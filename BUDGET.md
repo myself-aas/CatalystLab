@@ -44,7 +44,7 @@ At 200 files/deploy, R2 would consume 200 Class A operations per deploy (60,000 
 
 - Implementation budget: **0** additional production requests; no DNS, Worker, or certificate was changed. Wrangler dry runs are local and do not validate cloud entitlements.
 - The four edge Workers and existing marketing Worker expose `GET/HEAD /__health`. The default published Worker Free ceiling is 100,000 requests/day; actual account usage is not available and is reported as `null` until a non-secret UTC usage snapshot is supplied as `REQUESTS_USED_TODAY`. The health response identifies that source instead of presenting an invented balance.
-- Production Wrangler configurations disable `workers.dev` and preview URLs. The existing root default remains unchanged; explicit production routing is opt-in. See [`docs/routing.md`](docs/routing.md) for ownership checks, precedence, rollback and live acceptance.
+- Production Wrangler configurations disable `workers.dev` and preview URLs. The existing root default remains unchanged; explicit production routing is opt-in. `npm run audit:phase1` checks local configs and the DNS snapshot without network calls; `--require-complete` fails while authoritative DNS is blocked. See [`docs/routing.md`](docs/routing.md) for ownership checks, precedence, rollback and live acceptance.
 - R2 remains unverified and unselected; `ASSET_STORE=supabase` remains unchanged. No D1 database, R2 bucket, Queue, or asset binding was added in this phase.
 
 ## Verification

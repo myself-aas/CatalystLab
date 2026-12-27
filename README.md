@@ -87,7 +87,8 @@ Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); 
 | `npm test` | Vitest unit and server suites |
 | `npm run typecheck` | TypeScript strict check |
 | `npm run lint` | ESLint |
-| `npm run ci` | Environment, lint, typecheck, tests, build, bundle, Cloudflare dry-runs and runtime dependency gates |
+| `npm run ci` | Environment, Phase 1 routing audit, lint, typecheck, tests, build, bundle, Cloudflare dry-runs and runtime dependency gates |
+| `npm run audit:phase1` | Audit local Wrangler routes, production flags, bindings and DNS snapshot; no network calls |
 | `npm run check:cloudflare:edge` | Dry-run the production marketing route and all four Phase 1 edge Worker configurations without deploying |
 | `npm run verify:deploy` | Smoke-check the running platform and security headers |
 | `npm run sec:secrets` | Scan the working tree for secrets |

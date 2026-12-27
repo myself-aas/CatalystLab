@@ -5,7 +5,7 @@
 - Local Phase 0 deliverables: `BUDGET.md`, `docs/dns-baseline.json`, `docs/current-state.md`, this document, and a local baseline audit/export utility.
 - Decision: `ASSET_STORE=supabase`. R2 was not activated; this is a conservative fallback, not a claim that the account requires a card.
 - External Phase 0 steps remain open: Cloudflare account/plan and D1, authoritative DNS, Universal SSL, a separate Supabase Free project if required, GitHub App registration, OAuth client registration, and Discord application creation. The formal budget/asset-store acceptance is locally satisfied; production verification remains blocked.
-- Phase 1 local Worker handlers, production-only route configurations, tests and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
+- Phase 1 local Worker handlers, production-only route configurations, tests, a no-network routing audit and `docs/routing.md` are implemented. No DNS record, Worker route, certificate, cloud resource or production configuration was changed; the root marketing Worker default remains unchanged. The live Phase 1 acceptance has not run.
 - No credentials were requested, stored, or echoed.
 
 ## 1. R2 activation — attempted, blocked
@@ -80,6 +80,7 @@ The Arena Discord connector returned `unsupported`; no application ID, public ke
 - `npm run audit:phase0` checks all budget rows and the asset-store decision; it reports DNS as blocked, not as an empty zone.
 - `npm run audit:phase0 -- --require-complete` exits nonzero while DNS is blocked. `npm run audit:phase0 -- --export-dns` exits nonzero without Cloudflare authentication and leaves the placeholder unchanged.
 - `npm test -- --run src/tests/unit/phase0Baseline.test.ts` covers the budget fallback, DNS pagination and reserved labels, credential redaction, and incomplete snapshots.
+- `npm run audit:phase1` validates all five local Wrangler configurations and reports the DNS snapshot as blocked; `--require-complete` exits nonzero while the authoritative export is unavailable. It performs no network calls and does not verify live route ownership or Universal SSL.
 - `npm run ci` and `npm run sec:secrets` are run before committing; they do not verify external account entitlements.
 
 ## Next gate

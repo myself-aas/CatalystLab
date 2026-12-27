@@ -56,12 +56,14 @@ The existing `www` and apex records are not replaced by this phase. Confirm the 
 Local, no-cloud validation (also wired into `npm run ci`):
 
 ```sh
+npm run audit:phase1
 npm run check:cloudflare:edge
-npm test -- --run src/tests/server/edgeRouting.test.ts src/tests/server/cloudflareWorker.test.ts
+npm test -- --run src/tests/unit/phase1RoutingAudit.test.ts src/tests/server/edgeRouting.test.ts src/tests/server/cloudflareWorker.test.ts
 npm run audit:phase0 -- --require-complete
+npm run audit:phase1 -- --require-complete
 ```
 
-The strict Phase 0 audit will fail until the Cloudflare DNS export is complete; do not interpret a dry run as DNS, routing or SSL proof. After account authentication, reconcile `docs/dns-baseline.json` and existing wildcard/control-plane Worker ownership. Then explicitly deploy **the marketing Worker first** so the `MARKETING` service binding has a target:
+`audit:phase1` is a local, read-only config and DNS-snapshot audit; it makes no network calls. It checks all five production Worker names, entrypoints, exact route patterns and zones, disabled `workers.dev`/preview URLs, the marketing origin and the tenant-to-marketing service binding. It reports a blocked DNS snapshot explicitly; `--require-complete` exits nonzero until an authoritative snapshot contains the intended proxied records and `www`. It does not verify live route ownership, DNS propagation, certificate coverage or HTTP behavior. The strict Phase 0/1 audits will fail until the Cloudflare DNS export is complete; do not interpret a dry run or snapshot audit as DNS, routing or SSL proof. After account authentication, reconcile `docs/dns-baseline.json` and existing wildcard/control-plane Worker ownership. Then explicitly deploy **the marketing Worker first** so the `MARKETING` service binding has a target:
 
 ```sh
 SHA=$(git rev-parse HEAD)
