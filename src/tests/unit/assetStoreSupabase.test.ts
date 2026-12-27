@@ -1,0 +1,92 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import { AssetRangeNotSatisfiable, AssetSubrequestLimitError, IMMUTABLE_CACHE_CONTROL, cacheKey, createAssetStore } from '../../storage';
+import { MemoryAssetCache, MemoryAssetEgress } from '../../storage/memory';
+import { ExternalFetchBudget, SupabaseAssetStore } from '../../storage/supabase';
+import type { AssetGetResult } from '../../storage/types';
+
+const key = 'apps/a/v1/main.abcdef12.js';
+const body = (value: AssetGetResult | null) => value?.body ? new Response(value.body).text() : Promise.resolve(null);
+const headers = { 'Content-Type': 'application/javascript', 'Content-Length': '6', ETag: '"etag"', 'Cache-Control': IMMUTABLE_CACHE_CONTROL };
+
+function setup(fetcher = vi.fn()) { return { fetcher, store: new SupabaseAssetStore({ url: 'https://project.supabase.co/', key: 'test-key', bucket: 'tenant-assets', fetch: fetcher }) }; }
+
+describe('Phase 3 Supabase fetch backend', () => {
+  it('uses encoded Storage URLs and auth headers, preserves ranges, and handles HEAD without GET', async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      if (init.method === 'HEAD') return new Response(null, { headers });
+      if (new Headers(init.headers).has('Range')) return new Response('bc', { status: 206, headers: { ...headers, 'Content-Length': '2', 'Content-Range': 'bytes 1-2/6' } });
+      return new Response('abcdef', { headers });
+    });
+    const { store } = setup(fetcher);
+    const special = 'apps/a/v1/dir/a b#?.abcdef12.js';
+    expect(await body(await store.get(special))).toBe('abcdef');
+    expect(fetcher.mock.calls[0][0]).toBe('https://project.supabase.co/storage/v1/object/tenant-assets/apps/a/v1/dir/a%20b%23%3F.abcdef12.js');
+    const requestHeaders = new Headers(fetcher.mock.calls[0][1].headers);
+    expect(requestHeaders.get('apikey')).toBe('test-key'); expect(requestHeaders.get('authorization')).toBe('Bearer test-key');
+    const range = await store.get(key, { offset: 1, length: 2 });
+    expect(await body(range)).toBe('bc'); expect(range).toMatchObject({ status: 206, size: 6, range: { offset: 1, length: 2 } });
+    expect(new Headers(fetcher.mock.calls[1][1].headers).get('range')).toBe('bytes=1-2');
+    expect(await store.head(key)).toMatchObject({ etag: '"etag"', size: 6, contentType: 'application/javascript' });
+    expect(fetcher.mock.calls[2][1].method).toBe('HEAD');
+  });
+
+  it('forwards conditionals, handles 304/404/416, and never makes a second origin call', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"etag"' } })).mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */6' } }));
+    const { store } = setup(fetcher);
+    expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
+    expect(new Headers(fetcher.mock.calls[0][1].headers).get('if-none-match')).toBe('"etag"');
+    expect(await store.get(key)).toBeNull();
+    await expect(store.get(key, { offset: 99 })).rejects.toBeInstanceOf(AssetRangeNotSatisfiable);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+
+  it('uploads with exact shared headers and deletes only a folder prefix recursively', async () => {
+    const fetcher = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
+      if (init.method === 'POST' && url.includes('/object/list/')) {
+        const payload = JSON.parse(String(init.body));
+        if (payload.prefix === 'apps/a/v1') return new Response(JSON.stringify([{ name: 'nested', id: null }, { name: 'main.abcdef12.js', id: 'file' }]));
+        return new Response(JSON.stringify([{ name: 'other.12345678.css', id: 'file2' }]));
+      }
+      return new Response('{}', { status: 200 });
+    });
+    const { store } = setup(fetcher);
+    await store.put(key, new TextEncoder().encode('abcdef').buffer as ArrayBuffer, { contentType: 'application/javascript', cacheControl: 'wrong' });
+    expect(fetcher.mock.calls[0][0]).toBe(`https://project.supabase.co/storage/v1/object/tenant-assets/${key}`);
+    expect(new Headers(fetcher.mock.calls[0][1].headers).get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL);
+    expect(new Headers(fetcher.mock.calls[0][1].headers).get('x-upsert')).toBe('true');
+    await store.deletePrefix('apps/a/v1/');
+    const deletion = fetcher.mock.calls.find((call) => call[1].method === 'DELETE');
+    expect(deletion?.[0]).toBe('https://project.supabase.co/storage/v1/object/tenant-assets');
+    expect(JSON.parse(String(deletion?.[1].body))).toEqual({ prefixes: ['apps/a/v1/main.abcdef12.js', 'apps/a/v1/nested/other.12345678.css'] });
+  });
+
+  it('factory wrapping prevents direct fetch on a hit and counts a miss once', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => new Response('abcdef', { headers }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    const match = vi.spyOn(cache, 'match');
+    expect(await body(await store.get(key))).toBe('abcdef'); expect(await body(await store.get(key))).toBe('abcdef');
+    expect(fetcher).toHaveBeenCalledOnce(); expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)]]);
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 6 });
+  });
+
+  it('caches a 304 validator without pretending it contains a body or HEAD size', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"etag"' } })).mockResolvedValueOnce(new Response('abcdef', { headers }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
+    expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(await body(await store.get(key))).toBe('abcdef'); expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('reserves 10 of 50 external calls and allows HTML/control calls in that headroom', async () => {
+    const budget = new ExternalFetchBudget();
+    for (let index = 0; index < 40; index++) budget.take('asset');
+    expect(() => budget.take('asset')).toThrow(AssetSubrequestLimitError);
+    for (let index = 0; index < 10; index++) budget.take(index % 2 ? 'html' : 'other');
+    expect(() => budget.take('html')).toThrow(AssetSubrequestLimitError);
+    expect(budget.snapshot()).toEqual({ asset: 40, other: 10, total: 50 });
+  });
+});

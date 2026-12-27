@@ -1,0 +1,96 @@
+import { CachedAssetStore, type CachedAssetStoreOptions } from './cache';
+import { D1AssetEgress, type D1Binding } from './egress';
+import { MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
+import { R2AssetStore, type R2Binding } from './r2';
+import { ExternalFetchBudget, SupabaseAssetStore, type SupabaseAssetOptions } from './supabase';
+import type { AssetCache, AssetEgress, AssetFetch, AssetStore, AssetTelemetry } from './types';
+
+export type { AssetBody, AssetCache, AssetEgress, AssetEgressLease, AssetFetch, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetNotModified, AssetPutOptions, AssetRange, AssetReadMetadata, AssetReadOptions, AssetStore, AssetTelemetry, AssetTelemetryEvent } from './types';
+export { CachedAssetStore, cacheKey, CACHE_ORIGIN } from './cache';
+export { D1AssetEgress, DEFAULT_ASSET_EGRESS_CAPS } from './egress';
+export { ExternalFetchBudget } from './supabase';
+export { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
+export { AssetEgressCapError, AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetCacheControl, assetHeaders, assetKey, assetKind, assetResponse, filenameHash, isHashedAssetKey, sha256 } from './utils';
+export { AssetManifestError, MAX_ENTRY_ASSETS, MAX_EXTERNAL_FETCHES, RESERVED_EXTERNAL_FETCHES, assertExternalFetchBudget, entryAssetReferences, hashedAssetPath, validateAssetManifest, validateAssetNames } from './manifest';
+
+export interface AssetStoreEnv {
+  ASSET_STORE?: string;
+  R2_ASSETS?: R2Binding;
+  R2_BUCKET?: R2Binding;
+  R2?: R2Binding;
+  ASSET_BUCKET?: R2Binding;
+  BUCKET?: R2Binding;
+  ASSETS?: R2Binding;
+  DB?: D1Binding;
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_KEY?: string;
+  SUPABASE_ANON_KEY?: string;
+  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_ASSET_BUCKET?: string;
+  SUPABASE_STORAGE_BUCKET?: string;
+  ASSET_ORIGIN_MISS_CAP?: string | number;
+  ASSET_EGRESS_BYTES_CAP?: string | number;
+  [key: string]: unknown;
+}
+
+export interface AssetStoreDependencies {
+  cache?: AssetCache;
+  egress?: AssetEgress;
+  fetch?: AssetFetch;
+  r2?: R2Binding;
+  db?: D1Binding;
+  memory?: AssetStore;
+  supabase?: SupabaseAssetOptions;
+  budget?: ExternalFetchBudget;
+  telemetry?: AssetTelemetry;
+}
+
+function configuredNumber(value: string | number | undefined): number | undefined {
+  if (value === undefined || value === '') return undefined;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error('Asset egress caps must be non-negative integers');
+  return parsed;
+}
+
+function defaultCache(): AssetCache {
+  const storage = typeof caches === 'undefined' ? undefined : caches as CacheStorage & { default?: AssetCache };
+  if (!storage?.default) throw new Error('AssetStore requires caches.default; inject a cache for local tests');
+  return storage.default;
+}
+
+function r2Binding(env: AssetStoreEnv, dependencies: AssetStoreDependencies): R2Binding | undefined {
+  const binding = dependencies.r2 ?? env.R2_ASSETS ?? env.R2_BUCKET ?? env.R2 ?? env.ASSET_BUCKET ?? env.BUCKET ?? env.ASSETS;
+  return binding && typeof binding.get === 'function' && typeof binding.put === 'function' && typeof binding.head === 'function' && typeof binding.list === 'function' && typeof binding.delete === 'function' ? binding : undefined;
+}
+
+/** The only production selection point. Every selection is wrapped; raw backends cannot leak. */
+export function createAssetStore(env: AssetStoreEnv, dependencies: AssetStoreDependencies = {}): CachedAssetStore {
+  const selection = (env.ASSET_STORE ?? 'supabase').trim().toLowerCase();
+  const cache = dependencies.cache ?? defaultCache();
+  const common = { cache, telemetry: dependencies.telemetry };
+  if (selection === 'r2') {
+    const bucket = r2Binding(env, dependencies);
+    if (!bucket) throw new Error('ASSET_STORE=r2 requires an R2 asset bucket binding');
+    return new CachedAssetStore(new R2AssetStore(bucket), { ...common, egress: NOOP_ASSET_EGRESS });
+  }
+  if (selection === 'memory') {
+    return new CachedAssetStore(dependencies.memory ?? new MemoryAssetStore(), { ...common, egress: dependencies.egress ?? new MemoryAssetEgress() });
+  }
+  if (selection !== 'supabase') throw new Error(`Unsupported ASSET_STORE: ${selection}`);
+  const config = dependencies.supabase ?? {
+    url: env.SUPABASE_URL ?? '',
+    key: env.SUPABASE_SERVICE_KEY ?? env.SUPABASE_SERVICE_ROLE_KEY ?? env.SUPABASE_KEY ?? env.SUPABASE_ANON_KEY ?? env.SUPABASE_PUBLISHABLE_KEY ?? '',
+    bucket: env.SUPABASE_ASSET_BUCKET ?? env.SUPABASE_STORAGE_BUCKET,
+    fetch: dependencies.fetch,
+    budget: dependencies.budget,
+  };
+  if (!config.url || !config.key) throw new Error('ASSET_STORE=supabase requires SUPABASE_URL and a Supabase asset key');
+  const db = dependencies.db ?? env.DB;
+  const egress = dependencies.egress ?? (db ? new D1AssetEgress(db, { maxOriginMisses: configuredNumber(env.ASSET_ORIGIN_MISS_CAP), maxEgressBytes: configuredNumber(env.ASSET_EGRESS_BYTES_CAP) }) : undefined);
+  if (!egress) throw new Error('ASSET_STORE=supabase requires D1 egress metering (or an injected test meter)');
+  return new CachedAssetStore(new SupabaseAssetStore({ ...config, fetch: config.fetch ?? dependencies.fetch, budget: config.budget ?? dependencies.budget }), { ...common, egress });
+}
+
+export function cachedAssetStore(inner: AssetStore, options: CachedAssetStoreOptions): CachedAssetStore { return new CachedAssetStore(inner, options); }

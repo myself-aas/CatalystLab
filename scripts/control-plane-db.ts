@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import { DATABASE, execute, parseDatabaseArgs, wrangler, type DatabaseOptions } from './d1';
 import { seedControlPlane } from './seed';
 
-const TABLES = ['token_presets', 'generations', 'artifacts', 'deploy_targets', 'oauth_states', 'connections', 'connectors', 'webhook_deliveries', 'repo_bindings', 'audit_log', 'reservations', 'versions', 'apps', 'd1_migrations'] as const;
+const TABLES = ['token_presets', 'generations', 'artifacts', 'deploy_targets', 'oauth_states', 'connections', 'connectors', 'webhook_deliveries', 'repo_bindings', 'audit_log', 'reservations', 'versions', 'apps', 'asset_usage', 'd1_migrations'] as const;
 
 export const QUERY_PLANS = {
   routing: "EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'",

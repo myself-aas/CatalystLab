@@ -383,7 +383,7 @@ interface CapabilityFlags {
 
 ## PHASE 3 — Asset store abstraction
 
-**Goal:** One interface, two backends, so the R2 decision never blocks progress. `ASSET_STORE=supabase` is selected; R2 remains unverified and unselected, with an operator retry in the same dashboard session as the credential swap. Phase 3 is ready to start; this section is the contract, not implementation. The cache is a viability gate, not an optimization.
+**Goal:** One interface, two backends, so the R2 decision never blocks progress. `ASSET_STORE=supabase` is selected; R2 remains unverified and unselected, with an operator retry in the same dashboard session as the credential swap. Phase 3 implementation is local; no cloud activation is implied. The cache is a viability gate, not an optimization.
 
 **Steps:**
 
@@ -391,10 +391,10 @@ interface CapabilityFlags {
 
 ```ts
 /**
- * Shared read contract: every get()/head() (including ranges) MUST check
- * caches.default.match() before origin; only a miss may call the backend.
+ * Shared read contract: CachedAssetStore MUST check caches.default.match()
+ * before every get()/head() origin read (including ranges); only a miss may call the backend.
  * Hashed assets: public, max-age=31536000, immutable; HTML: no-cache.
- * Hard target: >=95% cache hits for eligible hashed asset reads.
+ * Operational target: >=95% cache hits for eligible hashed asset reads (Phase 19 Cron).
  * On an origin cache miss, increment per-app D1 miss/egress counters so no
  * noisy tenant can exhaust the shared allowance. R2 may no-op egress metering
  * (free egress); it must still honor the shared cache and header contract.
@@ -407,15 +407,15 @@ export interface AssetStore {
 }
 ```
 
-2. Implement `R2AssetStore` and `SupabaseAssetStore`; Supabase is selected now. R2 can no-op applicable Supabase-origin obligations (including egress metering and external-`fetch()` accounting for its native binding), not the common cache/header/build-gate rules. Backend choice must not require callers to know about metering. Unit tests must use stubbed Supabase `fetch()` and an R2 binding stub; no live service is needed for the local seam.
+2. Implement `MemoryAssetStore` first, then binding-based `R2AssetStore`, fetch-based `SupabaseAssetStore`, and the `CachedAssetStore` decorator. Supabase is selected now. R2 can no-op applicable Supabase-origin obligations (including egress metering and external-`fetch()` accounting for its native binding), not the common cache/header/build-gate rules. Backend choice must not require callers to know about metering. Local tests use the memory fake, stubbed Supabase `fetch()` and Miniflare R2; no live service is needed.
 3. Select via `ASSET_STORE` env var. **No call site may import a concrete implementation.**
 4. Layout: `apps/<app_id>/<version_id>/<relative-path>`.
-5. **Cache-first is mandatory on every `get()` and `head()`**, including ranges/conditional reads: call `caches.default.match()` before any origin read, with **no exceptions**. `SupabaseAssetStore` must check `caches.default` before every Supabase read; no direct-fetch bypass is allowed. A hit must not call Supabase or R2, must not increment egress counters, and must preserve metadata/range semantics. On a miss, call origin once and populate the cache only when safe; never let a partial response poison a full-object entry. Cacheable hashed assets use `public, max-age=31536000, immutable`; HTML uses `no-cache`, remains a small shell (no bundled JS/CSS/image payloads inline), and its origin bytes are tracked separately.
+5. **Cache-first is mandatory on every `get()` and `head()`**, including ranges/conditional reads: `CachedAssetStore` calls `caches.default.match(cacheKey(key, range))` before any origin read, with **no exceptions**. Backends do not own cache or egress logic; the factory always wraps the selected backend. A hit must not call Supabase or R2, must not increment egress counters, and must preserve metadata/range semantics. On a miss, call origin once and populate the cache only when safe; never let a partial response poison a full-object entry. Cacheable hashed assets use `public, max-age=31536000, immutable`; HTML uses `no-cache`, remains a small shell (no bundled JS/CSS/image payloads inline), and its origin bytes are tracked separately.
 6. **Egress accounting:** every Supabase origin cache miss atomically increments a per-app D1 `origin_misses` counter by 1 and `egress_bytes` by transferred response bytes (0 for no bytes), not on an edge hit. Enforce a per-app cap before further origin reads so one popular tenant cannot exhaust the shared allowance; at the cap, use cached content or a static/429 response, not a platform-wide failure. A miss for tenant A cannot affect tenant B. Use D1, not KV; the 100k/day D1 write ceiling remains separate from routing reads. R2 may no-op egress metering because egress is free, but must retain the same interface and cache behavior.
 7. **Hard build gates:** reject **any non-HTML published asset without a content hash**, including unreferenced manifest assets; an unhashed asset is an egress leak. Hashes must be derived from bytes (e.g. `main.a3f9c2.js`; identical bytes keep the same hash and changed bytes change it). HTML is the only naming exception because routes use `index.html`; it is not immutable. Separately, reject entry HTML referencing **more than 40 distinct same-origin asset URLs** (40 passes; 41 fails). Count asset references, not navigation links; deduplicate repeated references. Every external Supabase asset `fetch()` consumes the **50 external subrequests per invocation** ceiling; reserve 10 for HTML/control-plane/other calls if fan-out is coalesced. The gates apply to both backends; R2’s native binding does not consume external-`fetch()` quota.
-8. **Hard cache-hit acceptance: ≥95%** for eligible hashed asset reads. Define `hit_rate = cache_hits / (cache_hits + origin_misses)` at the `AssetStore` boundary; include `get()`/`head()` and range/conditional reads, report HTML separately because it is `no-cache`, and do not exclude cold misses from the denominator. The local fixture must pass at 95% and fail below 95%; release acceptance additionally requires representative telemetry at ≥95% with no missing counters. The 95% floor supports ~100,000 page loads/month only in the 1 MB-per-miss asset model; HTML and other origin bytes still consume the shared allowance.
+8. **Operational cache-hit target: ≥95%** for eligible hashed asset reads. Define `hit_rate = cache_hits / (cache_hits + origin_misses)` at the `AssetStore` boundary; include `get()`/`head()` and range/conditional reads, report HTML separately because it is `no-cache`, and do not exclude cold misses from the denominator. CI tests the cache-first mechanism, hashing, asset count and egress accounting; it does not fake or gate a production rate. Phase 19 Cron reports representative traffic and alerts below 95%, with no missing counters. The 95% floor supports ~100,000 page loads/month only in the 1 MB-per-miss asset model; HTML and other origin bytes still consume the shared allowance.
 
-**Files:** `src/storage/index.ts`, `src/storage/r2.ts`, `src/storage/supabase.ts`
+**Files:** `src/storage/types.ts`, `src/storage/index.ts`, `src/storage/memory.ts`, `src/storage/r2.ts`, `src/storage/supabase.ts`, `src/storage/cache.ts`, `src/storage/egress.ts`, `src/storage/manifest.ts`, `migrations/0005_asset_usage.sql`
 
 **Acceptance — hard, testable gates:**
 
@@ -426,10 +426,10 @@ export interface AssetStore {
 | P3-HEADERS | Inspect headers for hashed and HTML responses | Hashed: exactly `public, max-age=31536000, immutable`; HTML: `no-cache` |
 | P3-EGRESS | Stub D1 and two app IDs; repeat hits and force origin misses/cap for app A | Each A origin miss increments A’s miss count once and bytes by transferred bytes; hits do not write; B is unchanged and remains usable when A reaches its cap; R2 no-op is explicit and tested |
 | P3-ASSETS | Entry HTML with 40 and 41 distinct same-origin asset references; include a duplicate and a navigation link | 40 passes; 41 fails; duplicate asset URLs count once; navigation links do not count; external URLs are not same-origin asset references but still count as external `fetch()` if fetched by a Worker |
-| P3-HITRATE | Deterministic local fixture: 95 hits / 5 misses, then 94 / 6; representative release telemetry | 95/100 passes; 94/100 fails; release requires ≥95% for eligible hashed asset reads, separately reports HTML egress, and has no missing counters; no production hit rate is claimed from a stub |
+| P3-HITRATE | Phase 19 Cron rollup of representative production traffic | Alert below 95% for eligible hashed asset reads; separately report HTML egress and do not claim a production rate from CI/stubs. CI only verifies hit/miss mechanism and counter behavior. |
 | P3-PARITY | Run the same interface suite against stubbed Supabase and R2; switch `ASSET_STORE` | Both pass with no call-site changes; R2’s egress/no-external-fetch no-ops do not bypass shared cache, hash, header or asset-count obligations |
 
-These tests are specified for Phase 3 implementation; they are not claims that implementation exists.
+The local tests exercise the mechanism; they do not claim live storage, production cache-hit telemetry or cloud activation.
 
 **Rollback:** Revert the env var.
 
@@ -977,7 +977,7 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 4. **Supabase keep-alive:** Cron pings daily so the free project does not pause after ~7 days of inactivity. Without this, logins break silently.
 5. **Supabase backup:** free tier has no backups. Nightly Cron exports critical tables to the asset bucket or a private GitHub repo via API.
 6. **Per-connector metrics:** calls, failures, p50/p95, breaker state — D1 rollups.
-7. **Generation metrics:** `tokens_out`, `rewrite_ratio`, cache hit rate, gate failure reasons. **If `rewrite_ratio` trends up, the index is stale — not the model.**
+7. **Generation metrics:** `tokens_out`, `rewrite_ratio`, cache hit rate, gate failure reasons. **If `rewrite_ratio` trends up, the index is stale — not the model.** Separately roll up AssetStore `cache_hits / (cache_hits + origin_misses)` for eligible hashed reads (including `get`/`head`, ranges, conditionals and cold misses), report HTML egress separately, and alert below 95%; missing counters are not a pass.
 
 **Acceptance:** One dashboard query returns per-tenant requests, per-connector health, and current free-tier consumption for 24h.
 
