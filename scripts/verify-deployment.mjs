@@ -11,6 +11,7 @@ for (const file of ['.env.production.local', '.env.production', '.env.local', '.
 }
 
 const baseUrl = (process.argv[2] || process.env.VERIFY_BASE_URL || 'http://127.0.0.1:3000').replace(/\/+$/, '');
+const canonicalOrigin = (process.env.APP_ORIGIN || 'https://www.catalystlab.tech').trim().replace(/\/+$/, '');
 const failures = [];
 
 function check(condition, message) {
@@ -54,7 +55,7 @@ async function run() {
   const article = await fetch(`${baseUrl}/blog/first-react-project`);
   const articleHtml = await article.text();
   check(article.status === 200 && articleHtml.includes('Start with a useful brief'), 'Guide detail serves substantive raw HTML');
-  check(articleHtml.includes('https://www.catalystlab.tech/blog/first-react-project'), 'Guide detail has a route-specific canonical');
+  check(articleHtml.includes(`${canonicalOrigin}/blog/first-react-project`), 'Guide detail has a route-specific canonical');
   const privacy = await fetch(`${baseUrl}/privacy`);
   check(privacy.status === 200 && (await privacy.text()).includes('web beacons'), 'Public privacy policy includes advertising disclosure');
 

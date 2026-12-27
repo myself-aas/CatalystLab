@@ -61,12 +61,15 @@ describe('Cloudflare credential verification', () => {
     expect(workflow).not.toContain('Smoke the artifact');
   });
 
-  it('surfaces exact artifact smoke assertions and readiness failures in GitHub annotations', () => {
+  it('surfaces exact artifact smoke assertions and checks the configured canonical origin', () => {
     const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
     const smoke = readFileSync('scripts/verify-deployment.mjs', 'utf8');
     expect(workflow).toContain('if [ "$ready" != "1" ]');
     expect(workflow).toContain('dist/server.cjs did not answer /api/health within 30s');
     expect(smoke).toContain('::error::');
     expect(smoke).toContain('Artifact smoke fatal:');
+    expect(smoke).toContain('process.env.APP_ORIGIN');
+    expect(smoke).toContain('canonicalOrigin}/blog/first-react-project');
+    expect(workflow.match(/APP_ORIGIN: \$\{\{ secrets\.APP_ORIGIN/g)).toHaveLength(2);
   });
 });
