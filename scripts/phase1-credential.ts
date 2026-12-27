@@ -234,6 +234,7 @@ function expiryMatches(value: CredentialToken): boolean {
   const expires = new Date(value.expiresOn).valueOf();
   if (!Number.isFinite(expires)) return false;
   if (value.name === EXPECTED_CI_TOKEN_NAME) return expires === new Date(EXPECTED_CI_TOKEN_EXPIRY).valueOf();
+  if (OLD_TOKEN_IDS.some((id) => id === value.id)) return true;
   if (!value.issuedOn) return false;
   const issued = new Date(value.issuedOn).valueOf();
   return Number.isFinite(issued) && Math.abs(expires - issued - 90 * DAY) <= DAY;
@@ -247,6 +248,10 @@ function exactScopes(value: CredentialToken): boolean {
   return groups.length === 5 && new Set(groups.map((group) => group.id)).size === 5 && comparison.actual.length === 5 && !comparison.missing.length && !comparison.extra.length;
 }
 
+function grantCountIssue(count: number): string {
+  return `Cloudflare API returned ${count} permission groups for ${EXPECTED_CI_TOKEN_NAME}; expected exactly 5. This is an upstream token-grant failure, not a scoped token. The separate catalog is not a grant source.`;
+}
+
 function replacementIssues(value: CredentialToken): string[] {
   const issues: string[] = [];
   if (value.id === LEGACY_TOKEN_ID) issues.push(`The CI secret still uses legacy token ${LEGACY_TOKEN_ID}; it must be replaced, not edited in place.`);
@@ -257,7 +262,7 @@ function replacementIssues(value: CredentialToken): string[] {
   else {
     const comparison = scopeComparison(value);
     const count = value.policies.flatMap((policy) => policy.permissionGroups).length;
-    if (count !== 5) issues.push(value.name === EXPECTED_CI_TOKEN_NAME ? `Cloudflare API returned ${count} permission groups for ${EXPECTED_CI_TOKEN_NAME}; expected exactly 5. This is an upstream token-grant failure, not a scoped token. The separate catalog is not a grant source.` : `CI token must have exactly five permission groups; found ${count}.`);
+    if (count !== 5) issues.push(value.name === EXPECTED_CI_TOKEN_NAME ? grantCountIssue(count) : `CI token must have exactly five permission groups; found ${count}.`);
     if (comparison.missing.length || comparison.extra.length) issues.push(`CI token must have exactly the five intended permissions; ${comparison.missing.length} missing, ${comparison.extra.length} extra.`);
     if (count === 5 && !exactScopes(value)) issues.push('CI token permission IDs must be distinct and match exactly the five intended permissions.');
   }
@@ -266,7 +271,7 @@ function replacementIssues(value: CredentialToken): string[] {
   if (value.name === EXPECTED_CI_TOKEN_NAME) {
     if (value.expiryState === 'none') issues.push(`The CI token has no expiry set; the operator must provide expires_on ${EXPECTED_CI_TOKEN_EXPIRY} in the API POST and verify it before installation; no in-place repair is attempted.`);
     else if (!expiryMatches(value)) issues.push(`The CI token must have explicit expires_on ${EXPECTED_CI_TOKEN_EXPIRY} from the API POST; found ${value.expiresOn ?? 'unavailable'}.`);
-  } else if (value.expiryState === 'none') issues.push('The CI token has no expiry set; set an explicit 90-day expiry.');
+  } else if (value.expiryState === 'none') issues.push(value.id === REJECTED_TOKEN_ID ? 'The rejected dashboard token has no expiry; replace it with API-created v2, not an in-place repair.' : 'The CI token has no expiry set; set an explicit 90-day expiry.');
   else if (!expiryMatches(value)) issues.push('The CI token must have an explicit 90-day expiry from issuance (within one day for dashboard date precision); Cloudflare metadata could not confirm it.');
   return [...new Set(issues)];
 }
@@ -426,7 +431,7 @@ export async function inspectTokenDetail(options: { token: string; readToken?: s
   const replacementIssuesFound = replacementIssues(parsed);
   result.replacement = { ...replacementState(parsed), issues: replacementIssuesFound };
   if (parsed.name === EXPECTED_CI_TOKEN_NAME) {
-    if (result.token.groupCount !== 5) result.issues.push(`Cloudflare API returned ${result.token.groupCount} permission groups for ${EXPECTED_CI_TOKEN_NAME}; expected exactly 5. This is an upstream token-grant failure, not a scoped token. The separate catalog is not a grant source.`);
+    if (result.token.groupCount !== 5) result.issues.push(grantCountIssue(result.token.groupCount));
     result.issues.push(...replacementIssuesFound);
   }
   result.issues = [...new Set(result.issues)];
@@ -459,12 +464,13 @@ export function routingProofIssues(proof: RotationProof | undefined, ciId: strin
 
 export async function auditCredential(options: { token: string; readToken?: string; writeToken?: string; confirmation?: string; runId?: string; routingRunId?: string; routingProof?: RotationProof; now?: Date; fetchImpl?: typeof fetch }): Promise<CredentialAudit> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const ciToken = options.token.trim();
   const readToken = options.readToken?.trim();
-  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, ...(options.runId ? { runId: options.runId } : {}), referenceRun: PHASE1_REFERENCE_RUN, tokens: [], oldTokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== options.token), listing: { attempted: false, status: 'not-attempted' }, throwaway: { attempted: false, created: false, revoked: false }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim()), selfWriteAvailable: false, ...(options.routingRunId ? { routingRunId: options.routingRunId } : {}), revocationVerified: false, actions: [], errors: [] }, warnings: [], issues: [] };
-  if (!options.token.trim()) { audit.issues.push('CLOUDFLARE_API_TOKEN is unavailable; the CI credential cannot be identified.'); return audit; }
+  const audit: CredentialAudit = { status: 'blocked', accountId: PHASE1_ACCOUNT_ID, ...(options.runId ? { runId: options.runId } : {}), referenceRun: PHASE1_REFERENCE_RUN, tokens: [], oldTokens: [], referenceMatches: [], verification: { errors: [] }, readTokenAvailable: Boolean(readToken && readToken !== ciToken), listing: { attempted: false, status: 'not-attempted' }, throwaway: { attempted: false, created: false, revoked: false }, identity: { possibleUserApiKey: false }, mutation: { requested: options.confirmation === 'APPLY', writeTokenAvailable: Boolean(options.writeToken?.trim() && options.writeToken.trim() !== ciToken), selfWriteAvailable: false, ...(options.routingRunId ? { routingRunId: options.routingRunId } : {}), revocationVerified: false, actions: [], errors: [] }, warnings: [], issues: [] };
+  if (!ciToken) { audit.issues.push('CLOUDFLARE_API_TOKEN is unavailable; the CI credential cannot be identified.'); return audit; }
   if (options.confirmation && options.confirmation !== 'APPLY') { audit.issues.push('Credential mutation confirmation must be exactly APPLY; nothing was changed.'); return audit; }
   let listed: Array<Record<string, unknown>> = [];
-  if (!readToken || readToken === options.token) audit.listing.reason = 'A separate CLOUDFLARE_TOKEN_READ_API_TOKEN with Account API Tokens Read is required for listing; the routing token was not used for listing.';
+  if (!readToken || readToken === ciToken) audit.listing.reason = 'A separate CLOUDFLARE_TOKEN_READ_API_TOKEN with Account API Tokens Read is required for listing; the routing token was not used for listing.';
   else {
     audit.listing.attempted = true;
     try {
@@ -474,13 +480,13 @@ export async function auditCredential(options: { token: string; readToken?: stri
       audit.listing.status = 'passed';
     } catch (error) { audit.listing = { attempted: true, status: 'failed', reason: `Account token listing failed: ${message(error)}. Use a separate Account API Tokens Read credential.` }; }
   }
-  audit.verification = await verify(options.token, fetchImpl);
+  audit.verification = await verify(ciToken, fetchImpl);
   const raw = new Map<string, Record<string, unknown>>();
   for (const item of listed) { const id = text(item.id); if (id) raw.set(id, item); }
   if (audit.verification.id) audit.identity = { method: 'verify', id: audit.verification.id, possibleUserApiKey: false };
   if (audit.verification.id && (audit.listing.status !== 'passed' || !audit.tokens.some((item) => item.id === audit.verification.id))) {
     try {
-      const detail = await selfDetail(audit.verification.id, options.token, fetchImpl);
+      const detail = await selfDetail(audit.verification.id, ciToken, fetchImpl);
       raw.set(audit.verification.id, detail.raw);
       const own = token(detail.raw);
       audit.detail = { endpoint: detail.endpoint, credential: 'ci-self', catalogUsed: false };
@@ -511,7 +517,7 @@ export async function auditCredential(options: { token: string; readToken?: stri
     audit.issues.push(`No account token had last_used_on inside reference run ${PHASE1_REFERENCE_RUN.id}; the CI secret may be a User API Key or user-owned token.`);
   }
 
-  const detailToken = readToken && readToken !== options.token ? readToken : options.token;
+  const detailToken = readToken && readToken !== ciToken ? readToken : ciToken;
   if (audit.identity.id && !audit.ci) {
     const listed = audit.tokens.find((item) => item.id === audit.identity.id);
     if (listed) {
@@ -521,7 +527,7 @@ export async function auditCredential(options: { token: string; readToken?: stri
         if (text(detail.id) !== listed.id) throw new Error(`Cloudflare token detail returned a different or missing ID for ${listed.id}.`);
         raw.set(listed.id, detail);
         audit.ci = mergeToken(listed, token(detail));
-        audit.detail = { endpoint, credential: readToken && readToken !== options.token ? 'separate-read' : 'ci-self', catalogUsed: false };
+        audit.detail = { endpoint, credential: readToken && readToken !== ciToken ? 'separate-read' : 'ci-self', catalogUsed: false };
       } catch (error) { audit.ci = listed; audit.issues.push(`CI token detail failed: ${message(error)}`); }
     }
   }
@@ -558,8 +564,8 @@ export async function auditCredential(options: { token: string; readToken?: stri
   }
   if (audit.ci && oldToken(audit.ci)) syncOldTokens(audit, [audit.ci]);
   if (audit.ci && audit.identity.method === 'verify' && audit.ci.id === audit.verification.id) audit.mutation.selfWriteAvailable = hasAccountTokenWrite(audit.ci);
-  const separateWrite = options.writeToken?.trim() && options.writeToken.trim() !== options.token ? options.writeToken.trim() : undefined;
-  const writeToken = separateWrite ?? (audit.mutation.selfWriteAvailable ? options.token : undefined);
+  const separateWrite = options.writeToken?.trim() && options.writeToken.trim() !== ciToken ? options.writeToken.trim() : undefined;
+  const writeToken = separateWrite ?? (audit.mutation.selfWriteAvailable ? ciToken : undefined);
   if (audit.mutation.requested && audit.listing.status !== 'passed' && audit.identity.method === 'verify' && audit.ci?.id === LEGACY_TOKEN_ID && writeToken) {
     const permissionId = permissionGroupId(audit.ci, 'Account API Tokens Read');
     if (permissionId) {
@@ -612,7 +618,7 @@ export async function auditCredential(options: { token: string; readToken?: stri
       const proofIssues = routingProofIssues(options.routingProof, audit.ci.id, options.routingRunId, options.now ?? new Date());
       if (audit.identity.method !== 'verify' || audit.verification.id !== audit.ci.id || !replacementState(audit.ci).ready || audit.identity.conflict) proofIssues.push('The current CI token is not directly verified as the exact replacement; old-token revocation is refused.');
       if (audit.ci.expiresOn && new Date(audit.ci.expiresOn).valueOf() <= (options.now ?? new Date()).valueOf()) proofIssues.push('The replacement token has expired; old-token revocation is refused.');
-      if (audit.listing.status !== 'passed' || !readToken || readToken === options.token) proofIssues.push('A separate Account API Tokens Read credential and a successful account listing are required to verify revocation of both old tokens.');
+      if (audit.listing.status !== 'passed' || !readToken || readToken === ciToken) proofIssues.push('A separate Account API Tokens Read credential and a successful account listing are required to verify revocation of both old tokens.');
       else if (!audit.tokens.some((item) => item.id === audit.ci?.id)) proofIssues.push('The separate account listing did not include the directly verified v2 ID; it cannot verify revocation of both old tokens.');
       if (audit.oldTokens.length && !separateWrite) proofIssues.push('A separate Account API Tokens Write credential is required for revoking the old tokens.');
       if (proofIssues.length) audit.mutation.errors.push(`Old-token revocation refused: ${proofIssues.join(' ')}`);

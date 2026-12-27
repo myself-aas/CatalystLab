@@ -48,7 +48,7 @@ Branch: `arena/fdd6f17e-catalystlab` · baseline PR: [#90](https://github.com/my
 
 | Command | Result / limitation |
 |---|---|
-| `npm run ci` | Passing; 383 tests / 44 files after the v2 credential gate; includes 404-vs-5, exact account/zone, two-token revocation, deeper curl and hostname-parser regressions, lint, typecheck, build, bundle, Cloudflare dry runs and dependency contract. |
+| `npm run ci` | Passing; 384 tests / 44 files after the v2 credential gate; includes 404-vs-5, exact account/zone, two-token revocation, deeper curl and hostname-parser regressions, lint, typecheck, build, bundle, Cloudflare dry runs and dependency contract. |
 | `npm run sec:secrets` | Clean in HEAD; 3 legacy matches are isolated to documented historical commit `e4bff70cb4f1` and absent from HEAD. No uncatalogued secrets. |
 | `npm run audit:phase0` | Passing locally; DNS explicitly blocked, not an empty zone. |
 | `npm run audit:phase1` | Passing local configurations for 5 Workers; DNS explicitly blocked. |

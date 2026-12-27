@@ -311,6 +311,16 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
+  it('preserves historical expiry evidence and tells the operator not to repair the rejected dashboard token', async () => {
+    const historical = fake({ tokens: [legacy({ expires_on: '2027-03-27T14:05:28Z', policies: policy() })], verification: { id: LEGACY_TOKEN_ID, status: 'active' } });
+    const historicalResult = await audit(historical);
+    expect(historicalResult.replacement?.expiry).toBe(true);
+    expect(historicalResult.issues.some((issue) => issue.includes('90-day expiry from issuance'))).toBe(false);
+    const rejectedFixture = fake({ tokens: [rejected({ policies: policy() })], verification: { id: REJECTED, status: 'active' } });
+    const rejectedResult = await audit(rejectedFixture);
+    expect(rejectedResult.issues).toEqual(expect.arrayContaining([expect.stringContaining('not an in-place repair')]));
+  });
+
   it('identifies legacy as CI if verification says so and never revokes it', async () => {
     const fixture = fake({ tokens: [legacy({ expires_on: FUTURE, policies: policy(), last_used_on: '2026-12-27T12:42:00Z' })], verification: { id: LEGACY_TOKEN_ID, status: 'active' } });
     const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
@@ -379,7 +389,12 @@ describe('Phase 1 CI credential hygiene', () => {
     const wrong = await audit(fixture, { confirmation: 'apply', writeToken: 'fixture-write' });
     expect(wrong.issues).toEqual([expect.stringContaining('exactly APPLY')]);
     const same = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-routing' });
+    expect(same.mutation.writeTokenAvailable).toBe(false);
     expect(same.mutation.errors).toEqual([expect.stringContaining('separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN')]);
+    const whitespace = await auditCredential({ token: ' fixture-routing ', readToken: 'fixture-routing', writeToken: ' fixture-routing ', confirmation: 'APPLY', now: NOW, fetchImpl: fixture.fetcher });
+    expect(whitespace.readTokenAvailable).toBe(false);
+    expect(whitespace.mutation.writeTokenAvailable).toBe(false);
+    expect(fixture.calls.every((call) => call.authorization !== 'Bearer  fixture-routing ')).toBe(true);
   });
 
   it('preserves the historical expiry-only repair, scopes/resources and the legacy token until routing proof', async () => {
