@@ -47,6 +47,12 @@ At 200 files/deploy, R2 would consume 200 Class A operations per deploy (60,000 
 - Production Wrangler configurations disable `workers.dev` and preview URLs. The existing root default remains unchanged; explicit production routing is opt-in. The existing apex/www marketing attachments are Custom Domains, not zone routes. `npm run audit:phase1` checks local configs and the DNS snapshot without network calls; `--require-complete` fails while authoritative DNS is blocked. See [`docs/routing.md`](docs/routing.md) for ownership checks, precedence, rollback and live acceptance.
 - R2 remains unverified and unselected; `ASSET_STORE=supabase` is declared in the env templates and Worker config. No live D1 database, R2 bucket, Queue, or asset binding was created; Phase 2 adds local D1 schema/tooling only.
 
+## Phase 2 — control-plane schema
+
+- D1 is used locally for schema, reset and idempotent demo seed; no remote D1 database or production binding was created. The selected asset store remains Supabase; asset bytes are intentionally not seeded in Phase 2.
+- The demo seed upserts one app and one version and deletes a stale reservation for `demo`; it writes about two rows per clean seed (plus migration bookkeeping, not a production operation). Each cold router lookup can return at most one app row through `idx_apps_subdomain`; the optional demo version join adds one indexed version row. See [`docs/query-plans.md`](docs/query-plans.md) for exact plans and logical row counts.
+- The local test resets an isolated D1 directory twice and repeats seed/migrations; no cloud quota or request usage is consumed. Remote billed row counts and Workers Free account entitlement remain unverified until Cloudflare access is available.
+
 ## Verification
 
 - `npm run audit:phase0` checks the budget decision, all 11 resource rows, and DNS snapshot structure. A blocked DNS snapshot is explicitly reported, not treated as an empty zone.
