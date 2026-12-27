@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cloudflareAccounts, formatCloudflareAccounts, formatCloudflareNotice } from '../../../scripts/verify-cloudflare-credential.mjs';
@@ -29,6 +30,18 @@ describe('Cloudflare credential verification', () => {
     expect(formatCloudflareAccounts(cloudflareAccounts(JSON.stringify({ loggedIn: true, accounts: [{ name: 'Example\nTeam', id: 'account-id' }] })))).toBe('Cloudflare account: Example Team (account-id)');
   });
 
+  it('asserts an explicitly expected account without printing a token', () => {
+    const input = JSON.stringify({ loggedIn: true, accounts: [account], token: 'fixture-token' });
+    const matched = spawnSync(process.execPath, ['scripts/verify-cloudflare-credential.mjs'], { cwd: process.cwd(), input, encoding: 'utf8', env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: account.id } });
+    expect(matched.status).toBe(0);
+    expect(matched.stdout).toContain(account.id);
+    expect(matched.stdout).not.toContain('fixture-token');
+    const mismatch = spawnSync(process.execPath, ['scripts/verify-cloudflare-credential.mjs'], { cwd: process.cwd(), input, encoding: 'utf8', env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'wrong-account' } });
+    expect(mismatch.status).toBe(1);
+    expect(mismatch.stderr).toContain('expected Cloudflare account wrong-account');
+    expect(mismatch.stderr).not.toContain('fixture-token');
+  });
+
   it('wires the manual artifact workflow to the exact Production environment without deploying', () => {
     const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
     expect(workflow).toContain('workflow_dispatch:');
@@ -46,5 +59,14 @@ describe('Cloudflare credential verification', () => {
     expect(workflow).toContain('npx wrangler whoami --json');
     expect(workflow).not.toContain('npx wrangler deploy');
     expect(workflow).not.toContain('Smoke the artifact');
+  });
+
+  it('surfaces exact artifact smoke assertions and readiness failures in GitHub annotations', () => {
+    const workflow = readFileSync('.github/workflows/deploy.yml', 'utf8');
+    const smoke = readFileSync('scripts/verify-deployment.mjs', 'utf8');
+    expect(workflow).toContain('if [ "$ready" != "1" ]');
+    expect(workflow).toContain('dist/server.cjs did not answer /api/health within 30s');
+    expect(smoke).toContain('::error::');
+    expect(smoke).toContain('Artifact smoke fatal:');
   });
 });

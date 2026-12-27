@@ -33,6 +33,7 @@
     "audit:auth": "node scripts/auth-browser-checks.mjs",
     "audit:phase0": "tsx scripts/phase0-baseline.ts",
     "audit:phase1": "tsx scripts/phase1-routing.ts",
+    "phase1:live": "tsx scripts/phase1-live.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "ci": "npm run check:env && npm run audit:phase1 && npm run check:colors && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:cloudflare:edge && npm run check:deps",

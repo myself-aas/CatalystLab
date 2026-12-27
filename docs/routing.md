@@ -5,7 +5,7 @@
 ```text
 Status: LOCALLY-COMPLETE / LIVE-BLOCKED
 Live criteria: P1-04 scoped token and Wrangler account; four edge Workers deployed; exactly 12 DNS records and four Worker routes; apex/www marketing Custom Domains unchanged; valid first-level TLS; hooks reaches webhook-in; deeper hostname returns 404 if TLS succeeds; raw apex/www baseline and post-change headers compared.
-Blocker: GitHub Production environment secret is user-reported; the sandbox/local shell has no token. Authoritative DNS export and SSL pack inspection remain blocked; sandbox curl could not resolve wildcard/control-plane names and TLS to apex/www failed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Blocker: GitHub’s exact Production environment credential is independently verified, but no live Phase 1 apply/acceptance run has yet produced green evidence. The sandbox/local shell has no token and is optional. Authoritative DNS export and SSL pack inspection remain unverified; sandbox curl could not resolve wildcard/control-plane names and TLS to apex/www failed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -126,9 +126,9 @@ gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
 gh run list --workflow cloudflare-credential.yml --limit 5
 ```
 
-The `Verify credential` step should print `Cloudflare account: <name> (<id>)`. [Manual run 52054082097](https://github.com/myself-aas/CatalystLab/actions/runs/52054082097) completed that step successfully and emitted the notice `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)`. The overall artifact workflow later failed in the separate `Smoke the artifact locally` step; that does not invalidate the credential result. The dedicated credential-only workflow avoids that unrelated step. A 403 from the later read-only routing audit is a scope problem, not evidence that the workflow secret was empty; run `npm run audit:phase1 -- --live` separately only when ready to inspect DNS/routes/SSL. Do not use a real deploy as the first credential test.
+The `Verify credential` step should print `Cloudflare account: <name> (<id>)`. [Manual run 52054082097](https://github.com/myself-aas/CatalystLab/actions/runs/52054082097) completed that step successfully and emitted the notice `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)`. The overall artifact workflow later failed in the separate `Smoke the artifact locally` step; that does not invalidate the credential result. The [dedicated credential-only run 52055511160](https://github.com/myself-aas/CatalystLab/actions/runs/52055511160) completed green and emitted the same account; it did not deploy or mutate DNS/routes. The Phase 1 live workflow also asserts that exact account ID before mutation. A 403 from a read-only routing audit is a scope problem, not evidence that the workflow secret was empty; account identity alone does not prove DNS/routes edit or deployment permission. Do not use a real deploy as the first credential test.
 
-The local shell must be configured separately (never paste the token into Git or chat):
+The local shell is optional for the Actions-only live operation. If an operator chooses to run local audits, it must be configured separately (never paste the token into Git or chat):
 
 ```sh
 export CLOUDFLARE_API_TOKEN='...'  # set in your own shell; never commit or send it
@@ -165,6 +165,19 @@ EXIT=1
 | Owner | Ashif Ahmed Shuvo / `myself-aas`; a calendar connector is unavailable here, so the importable event is provided rather than claiming a reminder was set in the owner’s calendar. |
 
 If a staging job is later added, use a separate unprotected GitHub environment (for example `staging`, if created); do not reuse `Production` or its approval policy. The current GitHub API listed `Production`, `Preview` and `copilot`; it did not list `staging`. The manual artifact workflow’s existing `staging` input is unchanged.
+
+## Guarded Actions application — not yet run
+
+`.github/workflows/phase1-live.yml` is manual-only. It requires the exact typed input `confirm=APPLY`, uses GitHub’s exact `Production` environment and `CLOUDFLARE_API_TOKEN` secret, and verifies Wrangler account `74d241df16b8aaa80914e3dbb6e16758` before mutation. It uses Node from `.nvmrc` (24), not Node 22. The workflow is serialized and uploads sanitized evidence even on failure.
+
+```sh
+gh workflow run phase1-live.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY
+gh run list --workflow phase1-live.yml --limit 5
+```
+
+Preflight reads the fixed zone `b7891f7284db0f965348db77264f43de`, DNS, Worker routes, marketing Custom Domains and certificate packs; it refuses conflicting or unexpected ownership and captures raw apex/www headers before mutation. It preserves the eight existing non-target DNS records and never deploys or changes the `catalystlab` marketing Worker or apex/www Custom Domains. The four edge configs are deployed in order: `deploy-api`, `webhook-in`, `oauth-callback`, `tenant-router`. Wrangler’s configured routes are allowed to attach automatically; the script rechecks them and only calls the zone route API if they are still absent after a finite wait. The wildcard DNS is created immediately before the tenant deployment; if that deployment or route attachment fails, only a wildcard DNS record created by this run is deleted. Pre-existing matching records are never overwritten or deleted. The three explicit records/routes remain independent of wildcard rollback.
+
+Acceptance retries propagation for a finite 18 attempts, 10 seconds apart; permission errors fail immediately. It asserts exactly 12 DNS records and four routes, an active Universal pack, first-level certificate chain/hostname/SAN validation, four health owners and build SHAs, intentional `anything` root 404, and raw apex/www status/header preservation with only `Date`, `CF-Ray`, `CF-Request-ID` and `X-Request-ID` values exempt. `a.b.catalystlab.tech` is checked for 404 only when TLS succeeds; an expected deeper TLS failure is recorded as skipped, not as a pass. The optional token-expiry step queries Cloudflare’s `/user/tokens/verify`; a 403 is reported as unconfirmed and does not change the provisional calendar.
 
 ## Ordered live operation — not run
 

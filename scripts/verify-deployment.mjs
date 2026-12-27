@@ -17,6 +17,7 @@ function check(condition, message) {
   if (!condition) {
     failures.push(message);
     console.error(`  [FAIL] ${message}`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error::${message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   } else {
     console.log(`  [PASS] ${message}`);
   }
@@ -111,6 +112,8 @@ async function run() {
 }
 
 run().catch((error) => {
+  const message = error instanceof Error ? error.message : String(error);
   console.error('[verify-deploy] Fatal error:', error);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error::Artifact smoke fatal: ${message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   process.exit(1);
 });
