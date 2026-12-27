@@ -42,7 +42,7 @@ export const PHASE1_TARGETS: readonly Phase1Target[] = [
 const WILDCARD = PHASE1_TARGETS[3];
 
 export interface HeaderPair { name: string; value: string }
-export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string }
+export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni'; tlsSni?: string; directErrors?: string[] }
 export interface TlsCapture { authorized: boolean; protocol: string | null; subject: string | null; issuer: string | null; subjectAltName: string | null; validFrom: string | null; validTo: string | null; fingerprint256: string | null }
 export interface Phase1Baseline { schemaVersion: 1; accountId: string; zoneId: string; buildSha: string; runId: string | null; capturedAt: string; dns: DnsRecord[]; domains: LiveDomain[]; routes: LiveRoute[]; marketing: Record<string, HttpCapture> }
 export interface Phase1Cloud {
@@ -264,17 +264,33 @@ function tlsProbe(host: string, timeoutMs = 10_000): Promise<TlsCapture> {
   });
 }
 
-function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
-  return Promise.resolve().then(() => {
-    const result = spawnSync('curl', ['-skS', '--max-time', '10', '--output', '/dev/null', '--write-out', '%{http_code}', `https://${host}${pathname}`], { encoding: 'utf8', timeout: 12_000 });
-    if (result.error || result.status !== 0) throw new Error(`${host}: permissive curl failed (${result.status ?? 'unknown'}${result.stderr ? `: ${result.stderr.trim()}` : ''}).`);
+interface CurlResult { status: number | null; stdout: string; stderr: string; error?: Error }
+const curlFailure = (host: string, result: CurlResult) => `${host}: permissive curl failed (${result.status ?? 'unknown'}${result.stderr ? `: ${result.stderr.trim()}` : ''}${result.error ? `: ${result.error.message}` : ''}).`;
+const tlsAlert = (error: string) => /alert (?:handshake failure|unrecognized name|number 40)|unrecognized_name/i.test(error);
+
+export function permissiveCurl(host: string, pathname: string, run: (args: string[]) => CurlResult = (args) => spawnSync('curl', args, { encoding: 'utf8', timeout: 12_000 })): HttpCapture {
+  const base = ['-sS', '-k', '--max-time', '10', '--output', '/dev/null', '--write-out', '%{http_code}'];
+  const capture = (result: CurlResult): number => {
+    if (result.error || result.status !== 0) throw new Error(curlFailure(host, result));
     const status = Number(result.stdout.trim());
     if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${result.stdout.trim() || 'empty'}).`);
-    return { status, headers: [] };
-  });
+    return status;
+  };
+  const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1']];
+  const directErrors: string[] = [];
+  for (const flags of direct) {
+    try { return { status: capture(run([...base, ...flags, `https://${host}${pathname}`])), headers: [], transport: 'direct', tlsSni: host }; }
+    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail)) throw error; }
+  }
+  // Cloudflare can reject an uncovered SNI before certificate verification (curl -k cannot bypass a server alert).
+  // Keep the HTTP Host identical to the requested hostname and use the already-verified first-level SNI only for TLS.
+  const sni = `anything.${ZONE}`;
+  if (host !== `a.b.${ZONE}`) throw new Error(directErrors.join(' '));
+  try { return { status: capture(run([...base, '--http1.1', '--header', `Host: ${host}`, `https://${sni}${pathname}`])), headers: [], transport: 'covered-sni', tlsSni: sni, directErrors }; }
+  catch (error) { throw new Error(`${directErrors.join(' ')} Covered-SNI fallback failed: ${message(error)}`); }
 }
 
-export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? curlInsecure(host, pathname) : httpsRequest(host, pathname, body), tls: tlsProbe };
+export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? Promise.resolve().then(() => permissiveCurl(host, pathname)) : httpsRequest(host, pathname, body), tls: tlsProbe };
 
 function routeFrom(raw: Record<string, unknown>): LiveRoute {
   return { id: typeof raw.id === 'string' ? raw.id : undefined, pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined, script: typeof raw.script === 'string' ? raw.script : undefined };
@@ -449,7 +465,7 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
     const deeper = `a.b.${ZONE}`;
     const acceptanceIssues: string[] = [];
-    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
+    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; requests?: Array<{ pathname: string; status: number; transport?: HttpCapture['transport']; tlsSni?: string; directErrors?: string[] }>; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
     try {
       const certificate = await network.tls(deeper);
       if (certificate.authorized) { deeperResult.tls = 'verified'; acceptanceIssues.push(`${deeper}: strict TLS unexpectedly succeeded; expected certificate failure.`); }
@@ -457,13 +473,19 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     } catch (error) { deeperResult.reason = message(error); }
     try {
       const paths = ['/', '/__health'];
-      const statuses = await Promise.all(paths.map(async (pathname) => (await network.http(deeper, pathname, false, { rejectUnauthorized: false })).status));
+      const requests = await Promise.all(paths.map(async (pathname) => {
+        const capture = await network.http(deeper, pathname, false, { rejectUnauthorized: false });
+        return { pathname, status: capture.status, transport: capture.transport, tlsSni: capture.tlsSni, directErrors: capture.directErrors };
+      }));
+      const statuses = requests.map((request) => request.status);
       deeperResult.http = statuses[0];
       deeperResult.statuses = statuses;
+      deeperResult.requests = requests;
       if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: permissive HTTP returned ${statuses.join(', ')}; expected 404 for ${paths.join(', ')}.`);
     } catch (error) { acceptanceIssues.push(`${deeper}: permissive HTTP 404 check failed (${message(error)}).`); }
     if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
-      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${deeperResult.reason})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'}`);
+      const transport = deeperResult.requests?.map((request) => request.transport ?? 'unspecified').join(', ') ?? 'unavailable';
+      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${deeperResult.reason})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'} (${transport})`);
       deeperReported = true;
     }
     const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { reservedLabels, type DnsBaseline, type DnsRecord } from '../../../scripts/phase0-baseline';
 import { CloudflareApiError, type LiveDomain, type LiveRoute, type LiveState } from '../../../scripts/phase1-routing';
-import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, marketingHeaderShape, normalizeHeaders, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
+import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, marketingHeaderShape, normalizeHeaders, permissiveCurl, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
 
 const ZONE = 'catalystlab.tech';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -196,6 +196,30 @@ describe('Phase 1 live orchestration', () => {
     await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('permissive HTTP 404 check failed (fixture: permissive transport failed)');
   });
 
+  it('uses direct permissive curl when the deeper hostname returns HTTP', () => {
+    const run = vi.fn((_args: string[]) => ({ status: 0, stdout: '404', stderr: '' }));
+    expect(permissiveCurl(`a.b.${ZONE}`, '/', run)).toMatchObject({ status: 404, transport: 'direct', tlsSni: `a.b.${ZONE}` });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0]).toContain(`https://a.b.${ZONE}/`);
+  });
+
+  it('uses a covered SNI only after direct deeper SNI receives fatal TLS alerts, preserving the HTTP Host', () => {
+    const run = vi.fn((args: string[]) => args.includes(`https://anything.${ZONE}/`) ? { status: 0, stdout: '404', stderr: '' } : { status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' });
+    const result = permissiveCurl(`a.b.${ZONE}`, '/', run);
+    expect(result).toMatchObject({ status: 404, transport: 'covered-sni', tlsSni: `anything.${ZONE}` });
+    expect(result.directErrors).toHaveLength(4);
+    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['-k', '--header', `Host: a.b.${ZONE}`, `https://anything.${ZONE}/`]));
+  });
+
+  it('does not hide DNS failures or non-404 HTTP responses with a covered-SNI fallback', () => {
+    const dns = vi.fn(() => ({ status: 6, stdout: '000', stderr: 'Could not resolve host' }));
+    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', dns)).toThrow('Could not resolve host');
+    expect(dns).toHaveBeenCalledTimes(1);
+    const wrong = vi.fn(() => ({ status: 0, stdout: '403', stderr: '' }));
+    expect(permissiveCurl(`a.b.${ZONE}`, '/', wrong)).toMatchObject({ status: 403, transport: 'direct' });
+    expect(wrong).toHaveBeenCalledTimes(1);
+  });
+
   it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
     const fake = fakeCloud({ populated: true });
     const network = fakeNetwork({ certificateSan: `DNS:${ZONE}, DNS:anything.${ZONE}` });
@@ -231,6 +255,14 @@ describe('Phase 1 live orchestration', () => {
     expect(marketingHeaderShape(replace('server-timing', 'cfEdge;dur=invalid'))).toEqual(['Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.']);
     expect(marketingHeaderShape(replace('server-timing', 'cfOrigin;dur=0'))).toEqual([]);
     expect(marketingHeaderShape(replace('server-timing', 'cfCacheStatus;desc="has,cfEdge;dur=1"'))).toEqual(['Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.']);
+  });
+
+  it('normalizes percent-encoded reporting endpoint tokens without changing other URL parameters', () => {
+    const before = headers('ray', 'date', 'abc%2Fdef%3D', 5);
+    const after = headers('ray', 'date', 'xyz%2Bghi%3D%3D', 6);
+    expect(normalizeHeaders(before)).toEqual(normalizeHeaders(after));
+    expect(normalizeHeaders(before).find((header) => header.name === 'report-to')?.value).toContain('s=<token>&keep=1');
+    expect(normalizeHeaders(before).find((header) => header.name === 'nel')?.value).toContain('s=<token>&keep=1');
   });
 
   it('does not exempt stable fields inside Report-To, Server-Timing or NEL', () => {
