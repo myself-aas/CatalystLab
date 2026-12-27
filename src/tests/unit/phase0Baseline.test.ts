@@ -7,13 +7,17 @@ const budgetRows = [
 ];
 
 function budgetFixture() {
-  const rows = budgetRows.map((name) => `| ${name} | limit | ${name === 'R2' ? 'assumed' : 'verified'} | ${name === 'R2' ? 'Use Supabase Storage' : 'Fallback'} |`);
-  return ['- Decision: `ASSET_STORE=supabase`', '', '## Part 2 ceiling table', '', '| Resource | Ceiling | Status | Fallback |', '|---|---|---|---|', ...rows, '', '## Later phases', '', '| D1 | future | assumed | another fallback |'].join('\n');
+  const rows = budgetRows.map((name) => `| ${name} | limit | ${name === 'R2' ? 'assumed' : 'verified'} | ${name === 'R2' ? 'Use Supabase Storage' : 'Fallback'} | evidence | ${name === 'R2' ? '—' : '2026-12-24'} |`);
+  return ['- Decision: `ASSET_STORE=supabase`', '', '## Part 2 ceiling table', '', '| Resource | Ceiling | Status | Fallback | Evidence | Checked |', '|---|---|---|---|---|---|', ...rows, '', '## Later phases', '', '| D1 | future | assumed | another fallback |'].join('\n');
 }
 
 describe('Phase 0 baseline', () => {
   it('accepts every budget resource with an explicit asset-store fallback', () => {
     expect(validateBudget(budgetFixture())).toEqual({ assetStore: 'supabase', issues: [] });
+  });
+
+  it('requires a dated source for every verified budget row', () => {
+    expect(validateBudget(budgetFixture().replace('| 2026-12-24 |', '| — |')).issues).toContain('Workers requests is verified and needs an ISO verification date.');
   });
 
   it('exports every DNS page and reserves existing and control-plane labels', async () => {

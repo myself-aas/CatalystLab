@@ -13,5 +13,16 @@
     "staging",
     "www"
   ],
-  "reason": "Cloudflare authentication unavailable; Wrangler did not access the zone. The empty records array means unverified, not an empty DNS zone. Listed labels are known from the plan or repository, not a complete DNS export."
+  "reason": "Cloudflare authentication unavailable; Wrangler did not access the zone. The empty records array means unverified, not an empty DNS zone. Listed labels are known from the plan or repository, not a complete DNS export.",
+  "reportedLive": {
+    "source": "user-provided-live-ground-truth",
+    "zoneId": "b7891f7284db0f965348db77264f43de",
+    "recordCount": 8,
+    "known": [
+      "apex and www: AAAA 100:: proxied",
+      "four TXT records: SPF, Firebase mail verification, hosting-site=clabhub, and one unspecified",
+      "two DKIM CNAME records; exact names/targets not supplied"
+    ],
+    "authoritativeExportAvailable": false
+  }
 }

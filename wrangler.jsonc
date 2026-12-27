@@ -8,7 +8,8 @@
   // API_ORIGIN is supplied as a Worker secret/variable at deploy time; VITE_*
   // values are build-time inputs and do not belong in this object.
   "vars": {
-    "APP_ORIGIN": "https://www.catalystlab.tech"
+    "APP_ORIGIN": "https://www.catalystlab.tech",
+    "ASSET_STORE": "supabase"
   },
   "observability": {
     "enabled": true

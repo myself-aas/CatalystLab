@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clab-control-plane",
+  "compatibility_date": "2026-12-08",
+  // Dedicated tooling config: no Worker or production routing is changed.
+  // P0-04: insert the actual database_id here only after Cloudflare returns it.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "clab-control-plane",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
