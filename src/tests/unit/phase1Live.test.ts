@@ -204,7 +204,7 @@ describe('Phase 1 live orchestration', () => {
   });
 
   it('uses a covered SNI only after direct deeper SNI receives fatal TLS alerts, preserving the HTTP Host', () => {
-    const run = vi.fn((args: string[]) => args.includes(`https://anything.${ZONE}/`) ? { status: 0, stdout: '404', stderr: '' } : args.includes('--ipv6') ? { status: 7, stdout: '000', stderr: 'Could not resolve host' } : { status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' });
+    const run = vi.fn((args: string[]) => args.includes(`https://anything.${ZONE}/`) ? { status: 0, stdout: '404', stderr: '' } : args.includes('--ipv6') ? { status: 7, stdout: '000', stderr: 'Failed to connect to a.b.catalystlab.tech port 443: Couldn’t connect to server' } : { status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' });
     const result = permissiveCurl(`a.b.${ZONE}`, '/', run);
     expect(result).toMatchObject({ status: 404, transport: 'covered-sni', tlsSni: `anything.${ZONE}` });
     expect(result.directErrors).toHaveLength(5);

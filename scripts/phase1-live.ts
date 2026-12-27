@@ -298,7 +298,7 @@ export function permissiveCurl(host: string, pathname: string, run: (args: strin
   const directErrors: string[] = [];
   for (const flags of direct) {
     try { const result = capture(run([...base('/dev/null'), ...flags, `https://${host}${pathname}`])); return { status: result.status, headers: result.headers, transport: 'direct', tlsSni: host }; }
-    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail) && !(directErrors.length > 1 && /could not resolve host|network is unreachable|no route to host/i.test(detail))) throw error; }
+    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail) && !(flags.includes('--ipv6') && directErrors.slice(0, -1).some(tlsAlert))) throw error; }
   }
   // A fatal SNI alert happens before -k can act. Keep the HTTP Host identical and try covered SNI/no-SNI transports.
   if (host !== `a.b.${ZONE}`) throw new Error(directErrors.join(' '));
