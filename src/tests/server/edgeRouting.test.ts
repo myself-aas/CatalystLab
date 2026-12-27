@@ -37,6 +37,8 @@ describe('Phase 1 edge health', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.text()).toBe('');
     expect(assets.fetch).not.toHaveBeenCalled();
+    const get = await marketing.fetch(new Request('https://catalystlab.tech/__health'), { ASSETS: assets });
+    expect((await get.json()).routePattern).toBe('catalystlab.tech, www.catalystlab.tech');
   });
 
   it('gives reserved API, hooks and auth hosts dedicated non-cacheable health and rejects other hosts', async () => {

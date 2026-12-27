@@ -2,25 +2,32 @@
 
 ## Status and scope
 
-The Worker handlers and Wrangler configurations are implemented locally. No DNS record, Worker route, certificate, or production Worker was changed. Cloudflare account access, existing wildcard ownership, authoritative DNS/SSL and the current `api`, `hooks` and `auth` ownership must still be verified before publishing. The existing marketing Worker remains the default root configuration; production routing is opt-in through `wrangler deploy --env production`.
+```text
+Status: LOCALLY-COMPLETE / LIVE-BLOCKED
+Live criteria: P1-04 scoped token and Wrangler account; four edge Workers deployed; exactly 12 DNS records and four Worker routes; apex/www marketing Custom Domains unchanged; valid first-level TLS; hooks reaches webhook-in; deeper hostname returns 404 if TLS succeeds; raw apex/www baseline and post-change headers compared.
+Blocker: Cloudflare token/account authentication unavailable; authoritative DNS export and SSL pack inspection blocked; sandbox curl could not resolve wildcard/control-plane names and TLS to apex/www failed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
+```
+
+The Worker handlers and Wrangler configurations are implemented locally. No DNS record, Worker route, certificate, or production Worker was changed. The user-provided live ground truth is authoritative for what existed before this remediation: zone `b7891f7284db0f965348db77264f43de`, active, `Free Website`, SSL `full`; eight DNS records; Worker routes `[]`; apex and www Custom Domains → `catalystlab`; deployed scripts `catalystlab`, `researchwithme`, `researchwithme-outbox`. The root marketing Worker default is unchanged; production routing is opt-in. The four edge Workers are not deployed by this session.
 
 ## Route precedence
 
-Cloudflare evaluates **more-specific Worker routes before a wildcard**. The explicit control-plane routes must stay in place independently of the wildcard; `www` also has its own explicit marketing route. The fallback `tenant-router` must never treat reserved names as tenants.
+Cloudflare evaluates **more-specific Worker routes before a wildcard**. The explicit control-plane routes must stay in place independently of the wildcard. Apex and www are **existing marketing Custom Domains**, not zone Worker routes; do not modify their live attachments. The fallback `tenant-router` must never treat reserved names as tenants and must never be attached as a Custom Domain.
 
 | Host/pattern | Worker | Wrangler config | Handling |
 |---|---|---|---|
-| `www.catalystlab.tech/*` | `catalystlab` (existing marketing/workspace Worker) | `wrangler.jsonc` → `env.production` | Marketing, public pages and existing `/api/*` proxy; explicit production route; root default remains unchanged |
+| `catalystlab.tech`, `www.catalystlab.tech` | `catalystlab` (existing marketing/workspace Worker) | `wrangler.jsonc` → `env.production.routes` with `custom_domain: true` | Existing Custom Domains; marketing, public pages and existing `/api/*` proxy; no zone Worker route |
 | `api.catalystlab.tech/*` | `deploy-api` | `workers/deploy-api/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `hooks.catalystlab.tech/*` | `webhook-in` | `workers/webhook-in/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `auth.catalystlab.tech/*` | `oauth-callback` | `workers/oauth-callback/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `*.catalystlab.tech/*` | `tenant-router` | `workers/tenant-router/wrangler.jsonc` | Single DNS label only; currently `GET/HEAD /__health` only; any other tenant path returns 404 until Phase 4/5 |
 
-The apex `catalystlab.tech` and `staging.catalystlab.tech` are reserved. The router explicitly rejects `www`, `staging`, `api`, `hooks` and `auth` as tenant labels, as well as the apex and deeper names. The current DNS snapshot is blocked rather than empty; all newly discovered existing labels must also become reserved before publication. `www` is forwarded through the `MARKETING` service binding only as a fallback if it reaches the router; a missing binding fails closed with 503. The binding targets the existing Worker name `catalystlab`, which is preserved in the production environment. `www` must not be redirected to an unrelated host or become a tenant.
+The apex `catalystlab.tech` and `staging.catalystlab.tech` are reserved. The router explicitly rejects `www`, `staging`, `api`, `hooks` and `auth` as tenant labels, as well as the apex and deeper names. The current DNS snapshot is blocked rather than empty; all newly discovered existing labels must also become reserved before publication. `www` is forwarded through the `MARKETING` service binding only as a fallback if it reaches the router; a missing binding fails closed with 503. The binding targets the existing Worker name `catalystlab`, which is preserved in the production environment. `www` must not be redirected to an unrelated host or become a tenant. The audit rejects any Custom Domain on the four edge Workers and any marketing zone route.
 
 ## DNS and certificates — pending operator verification
 
-Before creating anything, inspect current ownership and the authoritative DNS snapshot; do not overwrite any existing record or Worker route blindly. The intended records are:
+Before creating anything, inspect current ownership and the authoritative DNS snapshot; do not overwrite any existing record or Worker route blindly. The user reports eight existing records (apex/www AAAA `100::` proxied, four TXT, two DKIM CNAMEs), with no wildcard or api/hooks/auth records and no Worker routes. The exact eight-record export is still blocked: the sandbox has no token, and the user-provided summary did not include all exact names/content/TTL tuples. The intended **four additional** records are:
 
 | Type | Name | Content | Proxy |
 |---|---|---|---|
@@ -29,7 +36,7 @@ Before creating anything, inspect current ownership and the authoritative DNS sn
 | AAAA | `hooks` | `100::` | Proxied |
 | AAAA | `auth` | `100::` | Proxied |
 
-The existing `www` and apex records are not replaced by this phase. Confirm the `www` record, its proxy status and ownership separately. `100::` is Cloudflare’s documented placeholder address for a proxied record; it is not an origin to contact. The plan requires Universal SSL coverage for apex and first-level names only. A multi-label name such as `a.b.catalystlab.tech` must return a clean 404 from the router when the request reaches it; certificate coverage for deeper names is not promised and paid ACM is out of scope. An unauthenticated client cannot validate a wildcard route or certificate from a local Wrangler dry run.
+The existing `www` and apex records are not replaced by this phase. They are user-reported `AAAA 100::`, proxied. `100::` is Cloudflare’s documented placeholder address for a proxied record; it is not an origin to contact. Expected final estate: **12 DNS records and exactly four zone Worker routes** (wildcard plus api/hooks/auth); marketing Custom Domains are separate. The wildcard DNS record and wildcard route must be created in the **same operation**; if route creation fails, roll back the wildcard DNS record. The three explicit records/routes are independent and must remain if wildcard rollback is needed. Universal SSL covers apex and first-level names only; deeper names are not covered by a full-setup Universal pack. An unauthenticated client cannot validate a wildcard route or certificate from a local Wrangler dry run.
 
 ## Health contract
 
@@ -47,7 +54,7 @@ The existing `www` and apex records are not replaced by this phase. Confirm the 
 ```
 
 - `buildSha` is supplied through the non-secret `BUILD_SHA` runtime variable; it is `null` if unset. The deployment commands below inject `git rev-parse HEAD`.
-- `bindings` contains names and statuses only: `configured`, `missing` or `not_configured`. No origin, token, secret or other binding value is exposed. Future D1, Queue, OAuth and asset-store bindings are explicitly `not_configured`; they are not simulated as healthy.
+- `bindings` contains names and statuses only: `configured`, `missing` or `not_configured`. No origin, token, secret or other binding value is exposed. Future D1, Queue, OAuth and asset-store bindings are explicitly `not_configured`; they are not simulated as healthy. Marketing health reports `catalystlab.tech, www.catalystlab.tech` as Custom Domains, not a zone Worker route.
 - `dailyRequestBudget.limit` defaults to the published 100,000 Workers Free requests/day. `REQUESTS_USED_TODAY` is an optional non-secret, operator-supplied account-wide snapshot (UTC reset); if absent or invalid, `used` and `remaining` are `null`, and `source` is `not_configured`. The endpoint never fabricates a measured balance. If supplied, remaining is clamped to zero and the `environment` source is explicit. `DAILY_REQUEST_LIMIT` may override the documented default when the account plan is verified; do not claim a paid entitlement from this field.
 - Local/dev hostnames are accepted only to allow local tests; reserved hosts and deeper labels are rejected even if a matching route is accidentally misassigned.
 
@@ -61,33 +68,153 @@ npm run check:cloudflare:edge
 npm test -- --run src/tests/unit/phase1RoutingAudit.test.ts src/tests/server/edgeRouting.test.ts src/tests/server/cloudflareWorker.test.ts
 npm run audit:phase0 -- --require-complete
 npm run audit:phase1 -- --require-complete
+npm run audit:phase1 -- --live
 ```
 
-`audit:phase1` is a local, read-only config and DNS-snapshot audit; it makes no network calls. It checks all five production Worker names, entrypoints, exact route patterns and zones, disabled `workers.dev`/preview URLs, the marketing origin and the tenant-to-marketing service binding. It reports a blocked DNS snapshot explicitly; `--require-complete` exits nonzero until an authoritative snapshot contains the intended proxied records and `www`. It does not verify live route ownership, DNS propagation, certificate coverage or HTTP behavior. The strict Phase 0/1 audits will fail until the Cloudflare DNS export is complete; do not interpret a dry run or snapshot audit as DNS, routing or SSL proof. After account authentication, reconcile `docs/dns-baseline.json` and existing wildcard/control-plane Worker ownership. Then explicitly deploy **the marketing Worker first** so the `MARKETING` service binding has a target:
+`audit:phase1` is a local, read-only config and DNS-snapshot audit; it makes no network calls. It checks all five production Worker names, entrypoints, exact route patterns and zones, disabled `workers.dev`/preview URLs, marketing origin, marketing apex/www Custom Domains, no edge Custom Domains, exactly one wildcard route globally, and the tenant-to-marketing service binding. It reports a blocked DNS snapshot explicitly; `--require-complete` exits nonzero until an authoritative snapshot contains the intended proxied records and apex/www. `--live` is a separate read-only Cloudflare API audit: it requires `CLOUDFLARE_API_TOKEN`, reads zone/routes/Custom Domains/certificate packs/DNS, asserts exactly 12 records and four routes, and never mutates cloud state. It does not replace HTTP curl evidence.
+
+The strict Phase 0/1 audits will fail until the Cloudflare DNS export is complete; do not interpret a dry run or snapshot audit as DNS, routing or SSL proof. After account authentication, reconcile `docs/dns-baseline.json` and existing wildcard/control-plane ownership. The marketing Worker already exists and owns apex/www Custom Domains; do not redeploy or alter those attachments as part of this phase. Deploy only the four edge Workers, in this order (not run here):
 
 ```sh
 SHA=$(git rev-parse HEAD)
-npx wrangler deploy --env production --var BUILD_SHA:$SHA
 npx wrangler deploy --config workers/deploy-api/wrangler.jsonc --var BUILD_SHA:$SHA
 npx wrangler deploy --config workers/webhook-in/wrangler.jsonc --var BUILD_SHA:$SHA
 npx wrangler deploy --config workers/oauth-callback/wrangler.jsonc --var BUILD_SHA:$SHA
 npx wrangler deploy --config workers/tenant-router/wrangler.jsonc --var BUILD_SHA:$SHA
 ```
 
-These commands are intentionally not run here. `API_ORIGIN` for the existing marketing Worker must be supplied separately through its production secret manager; it is never committed. Set `BUILD_SHA` and, if available, `REQUESTS_USED_TODAY` as non-secret deployment variables for each Worker. All production configurations set `workers_dev=false` and `preview_urls=false`; the root’s historical default is left alone for existing local/preview workflows. The explicit root production environment preserves the Worker name `catalystlab`.
+`API_ORIGIN` for the existing marketing Worker must be supplied separately through its production secret manager; it is never committed. Set `BUILD_SHA` and, if available, `REQUESTS_USED_TODAY` as non-secret deployment variables for each edge Worker. All production configurations set `workers_dev=false` and `preview_urls=false`; the root’s historical default is left alone for existing local/preview workflows. The explicit root production environment preserves the Worker name `catalystlab`.
 
-Live acceptance, once DNS/SSL and deployment are authorized:
+## Audit regression assertions — P1-05/P1-06
 
-```sh
-curl -I https://anything.catalystlab.tech/__health
-curl -I https://hooks.catalystlab.tech/__health
-curl -I https://www.catalystlab.tech
-curl -I https://a.b.catalystlab.tech
-curl -fsS https://hooks.catalystlab.tech/__health
+The local audit fails on deliberate drift with these messages (tested):
+
+```text
+tenant: expected exactly one route *.catalystlab.tech/* in zone catalystlab.tech.
+wildcard route must be declared exactly once across all configs; found 2.
+wildcard route must be owned only by tenant-router; found in webhook.
+tenant: Custom Domains are forbidden on edge Workers (apex/www must stay on marketing).
+marketing: apex and www must remain declared as Custom Domains (catalystlab.tech and www.catalystlab.tech).
+marketing: Worker routes are forbidden; apex/www must remain Custom Domains.
 ```
 
-Expect 200 and a valid certificate without warnings for `anything` and `hooks`; confirm that `hooks` reports `webhook-in`, not `tenant-router`. `www` must retain its marketing response. The deeper hostname must return 404 when the request reaches a Worker; certificate coverage for it is not asserted. Never add a deeper wildcard or use a paid certificate service as a workaround.
+The `--live` audit also asserts exactly four zone routes, exact script ownership, no Custom Domains on any edge Worker, marketing apex/www Custom Domain ownership, active Universal SSL coverage, and 12 DNS records. It is read-only and does not deploy anything.
+
+## P1-04 — scoped token and account gate
+
+The exact routing token scope set is:
+
+```text
+Zone → Workers Routes → Edit
+Zone → DNS → Edit
+Account → Workers Scripts → Edit
+Zone → Zone → Read
+Zone → SSL and Certificates → Read
+```
+
+Supply it only through the environment (never Git or chat):
+
+```sh
+export CLOUDFLARE_API_TOKEN=...
+npx wrangler whoami
+```
+
+Observed in this session (Wrangler exit `0`, but unauthenticated):
+
+```text
+ ⛅️ wrangler 4.176.0 (update available 4.177.0)
+───────────────────────────────────────────────
+Getting User settings...
+You are not authenticated. Please run `wrangler login`.
+To deploy without logging in, run a command like `wrangler deploy --temporary` to use a temporary preview account.
+```
+
+No account name/ID was returned. `CLOUDFLARE_API_TOKEN`, `CF_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, and `CF_ZONE_ID` were all unset. The zone ID above is user-provided, not an authenticated result. The routing token does not include D1/R2 account permissions; any separate provisioning operation requires owner authorization and must not broaden this token silently. The Cloudflare connector is `unsupported`.
+
+```text
+$ npm run audit:phase1 -- --live
+[phase1] Local Wrangler routing: 5 Workers verified.
+[phase1] CLOUDFLARE_API_TOKEN is required for live routing; no live claim.
+EXIT=1
+```
+
+## Ordered live operation — not run
+
+1. Capture raw apex/www headers before any cloud change (attempted below; no headers received).
+2. Deploy `deploy-api`, `webhook-in`, `oauth-callback`, `tenant-router` as shown above. Do not deploy or modify marketing Custom Domains.
+3. In one operation, create wildcard DNS `AAAA * 100::` proxied **and** Worker route `*.catalystlab.tech/* → tenant-router`; if either half fails, do not leave wildcard DNS without its route (remove the DNS record if the route failed). Do not attach `tenant-router` as a Custom Domain.
+4. Create three explicit proxied `AAAA` records and routes: `api → deploy-api`, `hooks → webhook-in`, `auth → oauth-callback`. These remain independent of the wildcard.
+5. Verify exactly 12 DNS records and four routes, then run the curl commands below; compare apex/www headers after changes, ignoring only volatile `Date`, `CF-Ray`, `CF-Request-ID` and `X-Request-ID` values.
+
+## Live curl evidence — attempted, not verified
+
+Raw output from the sandbox (its clock reported `2026-12-27T02:28:07Z`; session date is 2026-12-24 UTC):
+
+```text
+UTC: 2026-12-27T02:28:07Z
+
+$ curl -I https://anything.catalystlab.tech/__health
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: anything.catalystlab.tech
+EXIT=6
+
+$ curl -I https://api.catalystlab.tech/__health
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: api.catalystlab.tech
+EXIT=6
+
+$ curl -I https://hooks.catalystlab.tech/__health
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: hooks.catalystlab.tech
+EXIT=6
+
+$ curl -I https://auth.catalystlab.tech/__health
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: auth.catalystlab.tech
+EXIT=6
+
+$ curl -I https://www.catalystlab.tech
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to www.catalystlab.tech:443
+EXIT=35
+
+$ curl -I https://catalystlab.tech
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to catalystlab.tech:443
+EXIT=35
+
+$ curl -I https://a.b.catalystlab.tech
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: a.b.catalystlab.tech
+EXIT=6
+
+$ curl -fsS https://hooks.catalystlab.tech/__health
+curl: (6) Could not resolve host: hooks.catalystlab.tech
+EXIT=6
+```
+
+A separate header-only baseline attempt (same sandbox, before any cloud change) also produced no headers:
+
+```text
+$ curl -sS -D - -o /dev/null --max-time 12 https://catalystlab.tech
+curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to catalystlab.tech:443
+EXIT=35
+$ curl -sS -D - -o /dev/null --max-time 12 https://www.catalystlab.tech
+curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to www.catalystlab.tech:443
+EXIT=35
+```
+
+No after-change comparison exists because no cloud change was made. Do not treat these failures as proof that live DNS or TLS is broken; they are sandbox observations. Expected live behavior once authorized: `anything` and `hooks` return 200 with valid first-level certificates; `hooks` body reports `webhook-in`, not `tenant-router`; apex/www preserve marketing; `a.b.catalystlab.tech` returns a clean 404 **if TLS succeeds**. The local Worker fetch test already returns 404 for deeper names; live P1-09 remains deferred. Never add a deeper wildcard or buy ACM as a workaround.
 
 ## Rollback
 
-Delete only the wildcard record and `*.catalystlab.tech/*` route; retain the independent explicit `api`, `hooks`, and `auth` records/routes. Keep `www` and its marketing Worker untouched. The `tenant-router` fallback to marketing is defensive, not a replacement for the explicit route. No rollback was needed or performed in this session because no live changes were made.
+Delete only the wildcard record and `*.catalystlab.tech/*` route; retain the independent explicit `api`, `hooks`, and `auth` records/routes. Keep apex/www Custom Domains and the marketing Worker untouched. The `tenant-router` fallback to marketing is defensive, not a replacement for those Custom Domains. No rollback was needed or performed in this session because no live changes were made.
