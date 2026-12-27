@@ -1,4 +1,4 @@
-/** The backend seam. Cache, metering and selection belong to the decorator/factory. */
+/** The backend seam. Keys may be relative published paths or absolute HTTP(S) tenant URLs. Cache, metering and selection belong to the decorator/factory. */
 export interface AssetStore {
   put(key: string, body: ReadableStream | ArrayBuffer, opts: AssetPutOptions): Promise<void>;
   get(key: string, range?: AssetGetOptions, options?: AssetReadOptions): Promise<AssetGetResult | null>;
@@ -8,7 +8,8 @@ export interface AssetStore {
 
 export interface AssetPutOptions {
   contentType: string;
-  cacheControl: string;
+  /** Optional override for unhashed assets; hashed assets and HTML always use the shared policy. */
+  cacheControl?: string;
   lastModified?: string;
 }
 

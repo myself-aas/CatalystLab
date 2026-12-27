@@ -17,6 +17,33 @@ function setup(caps?: { maxOriginMisses?: number; maxEgressBytes?: number }) {
 }
 
 describe('Phase 3 structural cache and egress', () => {
+  it('does not share cache entries across hostnames for identical hashed filenames', async () => {
+    const { inner, cache, egress, store } = setup();
+    const alice = 'https://alice.catalystlab.tech/main.a3f9c2.js';
+    const bob = 'https://bob.catalystlab.tech/main.a3f9c2.js';
+    await store.put(alice, bytes('alice'), opts);
+    await store.put(bob, bytes('bob'), opts);
+    const get = vi.spyOn(inner, 'get');
+    expect(cacheKey(alice)).not.toBe(cacheKey(bob));
+    expect(cacheKey(key)).not.toBe(cacheKey('https://assets.catalystlab.tech/__asset-store/apps/a/v1/main.abcdef12.js'));
+    expect(await text(await store.get(alice))).toBe('alice');
+    expect(await text(await store.get(bob))).toBe('bob');
+    expect(await text(await store.get(alice))).toBe('alice');
+    expect(await text(await store.get(bob))).toBe('bob');
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(egress.snapshot('alice.catalystlab.tech').originMisses).toBe(1);
+    expect(egress.snapshot('bob.catalystlab.tech').originMisses).toBe(1);
+    expect(await cache.match(cacheKey(alice))).toBeDefined();
+    expect(await cache.match(cacheKey(bob))).toBeDefined();
+  });
+
+  it('supports the egress-only constructor in local Node tests', async () => {
+    const store = new CachedAssetStore(new MemoryAssetStore(), new MemoryAssetEgress());
+    const url = 'https://alice.catalystlab.tech/main.a3f9c2.js';
+    await store.put(url, bytes('alice'), { contentType: 'application/javascript' });
+    expect(await text(await store.get(url))).toBe('alice'); expect(await text(await store.get(url))).toBe('alice');
+  });
+
   it('looks up the cache before origin, returns repeat hits without egress, and shares GET metadata with HEAD', async () => {
     const { inner, cache, egress, store } = setup();
     await inner.put(key, bytes('abcdef'), opts);
@@ -42,18 +69,44 @@ describe('Phase 3 structural cache and egress', () => {
     expect(egress.snapshot('a')).toEqual({ originMisses: 2, egressBytes: 6, htmlOriginMisses: 0, htmlEgressBytes: 0 });
   });
 
-  it('isolates range entries, serves a range from a full hit, and never poisons a full key', async () => {
+  it('fetches a full object on a cold range and never fragments the cache', async () => {
     const { inner, cache, egress, store } = setup(); await inner.put(key, bytes('abcdef'), opts);
-    const get = vi.spyOn(inner, 'get'); const match = vi.spyOn(cache, 'match');
-    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('bc');
-    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('bc');
-    expect(get).toHaveBeenCalledOnce(); expect(egress.snapshot('a').egressBytes).toBe(2);
-    expect(match.mock.calls[0]).toEqual([cacheKey(key, { offset: 1, length: 2 })]);
+    const get = vi.spyOn(inner, 'get'); const match = vi.spyOn(cache, 'match'); const put = vi.spyOn(cache, 'put');
+    const range = await store.get(key, { offset: 1, length: 2 });
+    expect(range).toMatchObject({ status: 206, size: 6, range: { offset: 1, length: 2 } }); expect(await text(range)).toBe('bc');
     expect(await text(await store.get(key))).toBe('abcdef');
-    expect(get).toHaveBeenCalledTimes(2);
     expect(await text(await store.get(key, { offset: 3, length: 2 }))).toBe('de');
-    expect(get).toHaveBeenCalledTimes(2); expect(egress.snapshot('a').egressBytes).toBe(8);
+    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('bc');
+    expect(get).toHaveBeenCalledOnce(); expect(get.mock.calls[0]).toEqual([key, undefined, {}]);
+    expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)], [cacheKey(key)], [cacheKey(key)]]);
+    expect(put).toHaveBeenCalledOnce(); expect(put.mock.calls[0][0]).toBe(cacheKey(key));
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 6 });
     await expect(store.get(key, { offset: 99 })).rejects.toBeInstanceOf(AssetRangeNotSatisfiable);
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it('serves a range from a fully cached object without a second backend call', async () => {
+    const { inner, cache, egress, store } = setup(); await inner.put(key, bytes('abcdefghijklmnopqrstuvwxyz'), opts);
+    const get = vi.spyOn(inner, 'get'); const match = vi.spyOn(cache, 'match');
+    expect(await text(await store.get(key))).toBe('abcdefghijklmnopqrstuvwxyz');
+    const range = await store.get(key, { offset: 0, length: 10 });
+    expect(range).toMatchObject({ status: 206, size: 26, range: { offset: 0, length: 10 } });
+    expect(await text(range)).toBe('abcdefghij');
+    expect(get).toHaveBeenCalledOnce(); expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)]]);
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 26 });
+  });
+
+  it('bypasses range caching only when the object is known to exceed the cache limit', async () => {
+    const inner = new MemoryAssetStore(); const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = new CachedAssetStore(inner, { cache, egress, maxCacheBytes: 4 });
+    await inner.put(key, bytes('abcdef'), opts);
+    const get = vi.spyOn(inner, 'get'); const put = vi.spyOn(cache, 'put');
+    expect(await store.head(key)).toMatchObject({ size: 6 });
+    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('bc');
+    expect(await text(await store.get(key, { offset: 3, length: 2 }))).toBe('de');
+    expect(get).toHaveBeenCalledTimes(2); expect(get.mock.calls[0]).toEqual([key, { offset: 1, length: 2 }, {}]);
+    expect(put).toHaveBeenCalledOnce(); expect(put.mock.calls[0][0]).toBe(cacheKey(key));
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 3, egressBytes: 4 });
   });
 
   it('evaluates conditional reads on hits and safely caches metadata from a 304 origin', async () => {
@@ -66,6 +119,23 @@ describe('Phase 3 structural cache and egress', () => {
     expect(await text(await store.get(key))).toBe('abcdef');
     expect(await store.head(key, { ifNoneMatch: metadata.etag })).toMatchObject({ status: 304 });
     expect(get).toHaveBeenCalledTimes(2); expect(egress.snapshot('a').originMisses).toBe(2);
+  });
+
+  it('does not serve HTML from cache and never applies immutable to text/html', async () => {
+    const { inner, cache, store } = setup();
+    const url = 'https://alice.catalystlab.tech/index.html';
+    await store.put(url, bytes('<!doctype html><title>first</title>'), { contentType: 'text/html' });
+    const cached = await cache.match(url);
+    expect(cached?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    const get = vi.spyOn(inner, 'get');
+    expect(await text(await store.get(url))).toContain('first');
+    await store.put(url, bytes('<!doctype html><title>second</title>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    expect(await text(await store.get(url))).toContain('second');
+    expect(get).toHaveBeenCalledTimes(2);
+    const disguised = 'https://alice.catalystlab.tech/main.abcdef12.js';
+    await store.put(disguised, bytes('<html>still html</html>'), { contentType: 'text/html; charset=utf-8', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    expect((await cache.match(disguised))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    expect(await text(await store.get(disguised))).toContain('still html');
   });
 
   it('honors If-Range by returning a full cached object when the validator no longer matches', async () => {
@@ -107,6 +177,47 @@ describe('Phase 3 structural cache and egress', () => {
     const get = vi.spyOn(inner, 'get');
     await expect(store.get(key, { offset: 0, length: 6 })).rejects.toBeInstanceOf(AssetEgressCapError);
     expect(get).not.toHaveBeenCalled(); expect(egress.snapshot('a').originMisses).toBe(0);
+  });
+
+  it('charges a HEAD origin miss against the same cap as GET and never charges a cached HEAD', async () => {
+    const { inner, egress, store } = setup({ maxOriginMisses: 2 });
+    await inner.put(key, bytes('abcdef'), opts); await inner.put(other, bytes('other'), opts);
+    const head = vi.spyOn(inner, 'head'); const get = vi.spyOn(inner, 'get');
+    expect(await store.head(key)).toMatchObject({ size: 6 });
+    expect(await store.head(key)).toMatchObject({ size: 6 });
+    expect(await store.head(other)).toMatchObject({ size: 5 });
+    await expect(store.head(assetKey('a', 'v1', 'third.abcdef12.js'))).rejects.toBeInstanceOf(AssetEgressCapError);
+    await expect(store.get(assetKey('a', 'v1', 'third.abcdef12.js'))).rejects.toBeInstanceOf(AssetEgressCapError);
+    expect(head).toHaveBeenCalledTimes(2); expect(get).not.toHaveBeenCalled();
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 2, egressBytes: 0 });
+  });
+
+  it('normalizes URL identity without merging hosts, ports or queries', async () => {
+    const alice = 'https://alice.catalystlab.tech/main.a3f9c2.js';
+    expect(cacheKey('https://ALICE.catalystlab.tech:443/main.a3f9c2.js#fragment')).toBe(cacheKey(alice));
+    expect(cacheKey('https://alice.catalystlab.tech:8443/main.a3f9c2.js')).not.toBe(cacheKey(alice));
+    expect(cacheKey(`${alice}?v=1`)).not.toBe(cacheKey(`${alice}?v=2`));
+    const { inner, store } = setup(); await inner.put(alice, bytes('alice'), opts);
+    expect(await text(await store.get('https://ALICE.catalystlab.tech:443/main.a3f9c2.js#fragment'))).toBe('alice');
+  });
+
+  it('caches an empty hashed object without mistaking it for HEAD metadata', async () => {
+    const { inner, store } = setup(); await inner.put(key, bytes(''), opts);
+    const get = vi.spyOn(inner, 'get');
+    expect(await text(await store.get(key))).toBe(''); expect(await text(await store.get(key))).toBe('');
+    expect(get).toHaveBeenCalledOnce();
+  });
+
+  it('roundtrips decorator puts and keeps cache keys stable across identical requests', async () => {
+    const { inner, cache, store } = setup();
+    const get = vi.spyOn(inner, 'get'); const match = vi.spyOn(cache, 'match');
+    await store.put(key, bytes('first'), opts);
+    expect(await text(await store.get(key))).toBe('first');
+    expect(await text(await store.get(key))).toBe('first');
+    expect(cacheKey(key)).toBe(cacheKey(key)); expect(cacheKey(key, { offset: 0, length: 1 })).toBe(cacheKey(key));
+    expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)]]); expect(get).toHaveBeenCalledOnce();
+    await store.put(key, bytes('second'), opts);
+    expect(await text(await store.get(key))).toBe('second'); expect(get).toHaveBeenCalledTimes(2);
   });
 
   it('emits hit/miss events for Phase 19 without writing counters on hits', async () => {

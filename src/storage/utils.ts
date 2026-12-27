@@ -24,17 +24,70 @@ export class AssetSubrequestLimitError extends Error {
   constructor() { super('Supabase external asset subrequest allowance exceeded'); this.name = 'AssetSubrequestLimitError'; }
 }
 
+const URL_KEY_PREFIX = '__urls';
+
+/** URL keys retain their origin (including a nondefault port), path and query; fragments are not part of HTTP identity. */
+export function assetUrl(key: string): URL | undefined {
+  if (!/^[a-z][a-z\d+.-]*:\/\//i.test(key)) {
+    if (/^https?:/i.test(key)) throw new Error(`Invalid asset key: ${key}`);
+    return undefined;
+  }
+  let url: URL;
+  try { url = new URL(key); } catch { throw new Error(`Invalid asset key: ${key}`); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error(`Invalid asset key: ${key}`);
+  const rawPath = key.replace(/^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i, '').split(/[?#]/, 1)[0];
+  const parts = rawPath.split('/').slice(1);
+  for (const [index, part] of parts.entries()) {
+    if (!part && (index === parts.length - 1 || parts.length === 1)) continue;
+    let decoded: string;
+    try { decoded = decodeURIComponent(part); } catch { throw new Error(`Invalid asset key: ${key}`); }
+    if (!part || decoded === '.' || decoded === '..' || /[/\\\0]/.test(decoded)) throw new Error(`Invalid asset key: ${key}`);
+  }
+  url.hash = '';
+  return url;
+}
+
 export function validateKey(key: string): string {
   if (!key || key.length > 1024 || key.startsWith('/') || key.includes('\\') || key.includes('\0')) throw new Error(`Invalid asset key: ${key}`);
+  const url = assetUrl(key);
+  if (url) return url.href;
   const parts = key.split('/');
-  if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\0'))) throw new Error(`Invalid asset key: ${key}`);
+  if (parts[0] === URL_KEY_PREFIX || parts.some((part) => !part || part === '.' || part === '..')) throw new Error(`Invalid asset key: ${key}`);
   return key;
 }
 
 export function validatePrefix(prefix: string): string {
   if (!prefix) throw new Error('Asset prefix must not be empty');
+  const url = assetUrl(prefix);
+  if (url) {
+    if (url.search) throw new Error('Asset URL prefixes cannot contain a query');
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    return validateKey(url.href);
+  }
   return `${validateKey(prefix.replace(/\/+$/, ''))}/`;
 }
+
+/** Backend object identity: URL origins are isolated and cannot collide with ordinary app keys. */
+export function storageKey(key: string): string {
+  const canonical = validateKey(key); const url = assetUrl(canonical);
+  if (!url) return canonical;
+  const base = `${URL_KEY_PREFIX}/${url.protocol.slice(0, -1)}/${encodeURIComponent(url.host)}`;
+  const parts = url.pathname.split('/').slice(1).filter(Boolean).map((part) => encodeURIComponent(part));
+  if (url.pathname.endsWith('/') && parts.length) parts.push(':index:');
+  if (!parts.length) parts.push(':root:');
+  if (url.search) parts.push(':query:', encodeURIComponent(url.search));
+  return `${base}/${parts.join('/')}`;
+}
+
+export function storagePrefix(prefix: string): string {
+  const canonical = validatePrefix(prefix); const url = assetUrl(canonical);
+  if (!url) return canonical;
+  const base = `${URL_KEY_PREFIX}/${url.protocol.slice(0, -1)}/${encodeURIComponent(url.host)}`;
+  const parts = url.pathname.split('/').slice(1).filter(Boolean).map((part) => encodeURIComponent(part));
+  return `${base}/${parts.length ? `${parts.join('/')}/` : ''}`;
+}
+
+export function assetPath(key: string): string { return assetUrl(key)?.pathname ?? key; }
 
 export function assetKey(appId: string, versionId: string, relativePath: string): string {
   if (!appId || !versionId || appId.includes('/') || versionId.includes('/') || relativePath.startsWith('/')) throw new Error('Invalid published asset key');
@@ -42,18 +95,20 @@ export function assetKey(appId: string, versionId: string, relativePath: string)
 }
 
 export function appIdForKey(key: string): string {
-  const parts = validateKey(key).split('/');
+  const canonical = validateKey(key); const url = assetUrl(canonical);
+  if (url) return url.host;
+  const parts = canonical.split('/');
   if (parts[0] === 'apps' && parts.length >= 4) return parts[1];
   return parts.length > 1 ? parts[0] : 'default';
 }
 
 export function assetKind(key: string, contentType?: string): AssetKind {
-  return /\.html?$/i.test(key.split('/').at(-1) ?? '') || /^text\/html(?:\s*;|$)/i.test(contentType ?? '') ? 'html' : 'asset';
+  return /\.html?$/i.test(assetPath(key).split('/').at(-1) ?? '') || /^text\/html(?:\s*;|$)/i.test(contentType ?? '') ? 'html' : 'asset';
 }
 
 /** A hash must be a separate filename token; ordinary names such as main.js fail. */
 export function filenameHash(path: string): string | null {
-  const filename = path.split('/').at(-1) ?? '';
+  const filename = assetPath(path).split('/').at(-1) ?? '';
   const dot = filename.lastIndexOf('.');
   if (dot <= 0) return null;
   const stem = filename.slice(0, dot);
@@ -76,12 +131,12 @@ export function assetCacheControl(key: string, contentType?: string): string {
   return isHashedAssetKey(key) ? IMMUTABLE_CACHE_CONTROL : HTML_CACHE_CONTROL;
 }
 
-export function normalizePutOptions(key: string, options: { contentType: string; cacheControl: string; lastModified?: string }) {
+export function normalizePutOptions(key: string, options: { contentType: string; cacheControl?: string; lastModified?: string }) {
   return { ...options, cacheControl: assetKind(key, options.contentType) === 'html' || isHashedAssetKey(key) ? assetCacheControl(key, options.contentType) : options.cacheControl || HTML_CACHE_CONTROL };
 }
 
 export function contentTypeForKey(key: string): string {
-  const extension = (key.split('/').at(-1) ?? '').split('.').at(-1)?.toLowerCase();
+  const extension = (assetPath(key).split('/').at(-1) ?? '').split('.').at(-1)?.toLowerCase();
   const types: Record<string, string> = {
     html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', js: 'application/javascript', mjs: 'application/javascript', css: 'text/css', json: 'application/json', map: 'application/json', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', wasm: 'application/wasm', pdf: 'application/pdf', xml: 'application/xml', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', ogg: 'audio/ogg', zip: 'application/zip',
   };
@@ -98,7 +153,7 @@ export function normalizeEtag(value?: string | null): string | undefined {
 }
 
 export function etagForKey(key: string): string {
-  return `"${filenameHash(key) ?? encodeURIComponent(key)}"`;
+  return `"${encodeURIComponent(validateKey(key))}"`;
 }
 
 export function normalizeRange(value?: AssetRange): AssetRange | undefined {

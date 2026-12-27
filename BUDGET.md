@@ -59,6 +59,13 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 - The demo seed upserts one app and one version and deletes a stale reservation for `demo`; it writes about two rows per clean seed (plus migration bookkeeping, not a production operation). **Rows read per routing lookup = 1** for a live match (at most one logical `apps` row per routing-cache miss; 0 for absent/non-live); the optional demo version join adds one indexed version row. See [`docs/query-plans.md`](docs/query-plans.md) for exact plans and logical row counts. D1’s 5M routing reads/day are not the binding constraint; the separate 100k/day D1 write ceiling still applies to egress counters.
 - The local test resets an isolated D1 directory twice and repeats seed/migrations; no cloud quota or request usage is consumed. Live D1 remains a separate external operation; remote billed row counts and Workers Free account entitlement remain unverified here.
 
+## Phase 3 — local asset store and deletion budget
+
+- Local implementation is complete; no live asset binding, Queue, or cloud activation was performed. Supabase remains selected; R2 remains unverified and unselected.
+- Cache identity includes the full tenant hostname (and port/path/query for URL keys); relative published keys retain `apps/<app>/<version>`. Hashed assets cache full objects only; cold ranges warm one full object and slice it. The 5 MiB publish limit is also the default full-object cache limit; oversized ranges are never stored. HTML is `no-cache` and never served from cache.
+- Every Supabase origin `GET`/`HEAD` miss consumes one per-app origin allowance; HEAD/304 transfer zero bytes. Cache hits do not write egress counters. The ≥95% hit-rate target remains a Phase 19 production alert, not a CI fixture.
+- Supabase deletion is list → one request per object. A 200-file flat prefix uses 3 list calls plus 200 deletes across five Queue messages of 40; each invocation is capped at 40 external deletion/list calls, leaving 10 reserved. Without an injected Queue, the adapter stops explicitly and returns resumable work; partial failures expose completed and pending keys. Queue bindings are not activated by this phase.
+
 ## Verification
 
 - `npm run audit:phase0` checks the budget decision, all 11 resource rows, and DNS snapshot structure. A blocked DNS snapshot is explicitly reported, not treated as an empty zone.

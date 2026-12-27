@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { AssetRangeNotSatisfiable, AssetSubrequestLimitError, IMMUTABLE_CACHE_CONTROL, cacheKey, createAssetStore } from '../../storage';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, AssetSubrequestLimitError, IMMUTABLE_CACHE_CONTROL, cacheKey, createAssetStore } from '../../storage';
 import { MemoryAssetCache, MemoryAssetEgress } from '../../storage/memory';
 import { ExternalFetchBudget, SupabaseAssetStore } from '../../storage/supabase';
 import type { AssetGetResult } from '../../storage/types';
@@ -56,9 +56,23 @@ describe('Phase 3 Supabase fetch backend', () => {
     expect(new Headers(fetcher.mock.calls[0][1].headers).get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL);
     expect(new Headers(fetcher.mock.calls[0][1].headers).get('x-upsert')).toBe('true');
     await store.deletePrefix('apps/a/v1/');
-    const deletion = fetcher.mock.calls.find((call) => call[1].method === 'DELETE');
-    expect(deletion?.[0]).toBe('https://project.supabase.co/storage/v1/object/tenant-assets');
-    expect(JSON.parse(String(deletion?.[1].body))).toEqual({ prefixes: ['apps/a/v1/main.abcdef12.js', 'apps/a/v1/nested/other.12345678.css'] });
+    const deletions = fetcher.mock.calls.filter((call) => call[1].method === 'DELETE');
+    expect(deletions.map(([url]) => url)).toEqual([
+      'https://project.supabase.co/storage/v1/object/tenant-assets/apps/a/v1/main.abcdef12.js',
+      'https://project.supabase.co/storage/v1/object/tenant-assets/apps/a/v1/nested/other.12345678.css',
+    ]);
+    expect(deletions.every(([, init]) => init.body === undefined)).toBe(true);
+  });
+
+  it('maps URL keys to hostname-isolated Supabase object paths', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    const { store } = setup(fetcher);
+    const alice = 'https://alice.catalystlab.tech/main.a3f9c2.js'; const bob = 'https://bob.catalystlab.tech/main.a3f9c2.js';
+    await store.put(alice, new ArrayBuffer(0), { contentType: 'application/javascript', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    await store.put(bob, new ArrayBuffer(0), { contentType: 'application/javascript', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    expect(fetcher.mock.calls[0][0]).toContain('/__urls/https/alice.catalystlab.tech/main.a3f9c2.js');
+    expect(fetcher.mock.calls[1][0]).toContain('/__urls/https/bob.catalystlab.tech/main.a3f9c2.js');
+    expect(fetcher.mock.calls[0][0]).not.toBe(fetcher.mock.calls[1][0]);
   });
 
   it('factory wrapping prevents direct fetch on a hit and counts a miss once', async () => {
@@ -79,6 +93,17 @@ describe('Phase 3 Supabase fetch backend', () => {
     expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
     expect(fetcher).toHaveBeenCalledOnce();
     expect(await body(await store.get(key))).toBe('abcdef'); expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts each Supabase HEAD origin call against the same tenant allowance', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => new Response(null, { headers }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress({ maxOriginMisses: 1 });
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    expect(await store.head(key)).toMatchObject({ size: 6 }); expect(await store.head(key)).toMatchObject({ size: 6 });
+    await expect(store.head('apps/a/v1/other.abcdef12.js')).rejects.toBeInstanceOf(AssetEgressCapError);
+    await expect(store.get('apps/a/v1/other.abcdef12.js')).rejects.toBeInstanceOf(AssetEgressCapError);
+    expect(fetcher).toHaveBeenCalledOnce(); expect(fetcher.mock.calls[0][1].method).toBe('HEAD');
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 0 });
   });
 
   it('reserves 10 of 50 external calls and allows HTML/control calls in that headroom', async () => {

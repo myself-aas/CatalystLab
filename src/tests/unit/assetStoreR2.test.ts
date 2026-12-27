@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { AssetRangeNotSatisfiable, CachedAssetStore, IMMUTABLE_CACHE_CONTROL, cacheKey } from '../../storage';
+import { AssetRangeNotSatisfiable, CachedAssetStore, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, cacheKey } from '../../storage';
 import { D1AssetEgress, type D1Binding } from '../../storage/egress';
 import { MemoryAssetCache, MemoryAssetEgress, NOOP_ASSET_EGRESS } from '../../storage/memory';
 import { R2AssetStore, type R2Binding } from '../../storage/r2';
@@ -63,7 +63,26 @@ describe('Phase 3 R2 binding and local D1 metering', () => {
     expect(get).toHaveBeenCalledOnce();
     expect(await text(await store.get(localKey))).toBe('abcdef');
     expect(await store.head(localKey)).toMatchObject({ size: 6 });
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledOnce();
+  }, 30_000);
+
+  it('isolates hostname keys and keeps HTML non-immutable in the real Miniflare Cache API', async () => {
+    const cache = (await mf.getCaches()).default as unknown as AssetCache;
+    const raw = new R2AssetStore(bucket); const store = new CachedAssetStore(raw, { cache, egress: NOOP_ASSET_EGRESS });
+    const alice = 'https://alice.catalystlab.tech/main.a3f9c2.js';
+    const bob = 'https://bob.catalystlab.tech/main.a3f9c2.js';
+    const html = 'https://alice.catalystlab.tech/index.html';
+    await store.put(alice, bytes('alice'), opts); await store.put(bob, bytes('bob'), opts);
+    expect(await text(await store.get(alice))).toBe('alice'); expect(await text(await store.get(bob))).toBe('bob');
+    expect(await text(await store.get(alice))).toBe('alice'); expect(await text(await store.get(bob))).toBe('bob');
+    expect((await cache.match(alice))?.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL);
+    expect((await cache.match(bob))?.headers.get('cache-control')).toBe(IMMUTABLE_CACHE_CONTROL);
+    await store.put(html, bytes('<html>first</html>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    const htmlEntry = await cache.match(html);
+    if (htmlEntry) expect(htmlEntry.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    expect(assetHeaders(html, (await store.head(html))!).get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    await store.put(html, bytes('<html>second</html>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    expect(await text(await store.get(html))).toContain('second');
   }, 30_000);
 
   it('deletes only the requested version prefix', async () => {

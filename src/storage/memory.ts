@@ -8,7 +8,7 @@ export class MemoryAssetStore implements AssetStore {
   private readonly entries = new Map<string, MemoryEntry>();
 
   async put(key: string, body: ReadableStream | ArrayBuffer, opts: AssetPutOptions): Promise<void> {
-    validateKey(key);
+    key = validateKey(key);
     const bytes = await bytesOf(body);
     const options = normalizePutOptions(key, opts);
     const etag = `"${await sha256(bytes)}"`;
@@ -16,7 +16,7 @@ export class MemoryAssetStore implements AssetStore {
   }
 
   async get(key: string, input?: AssetGetOptions, extra?: AssetReadOptions): Promise<AssetGetResult | null> {
-    validateKey(key);
+    key = validateKey(key);
     const entry = this.entries.get(key);
     if (!entry) return null;
     const { range, conditions } = readOptions(input, extra);
@@ -27,7 +27,7 @@ export class MemoryAssetStore implements AssetStore {
   }
 
   async head(key: string, conditions: AssetReadOptions = {}): Promise<AssetMetadata | null> {
-    validateKey(key);
+    key = validateKey(key);
     const entry = this.entries.get(key);
     if (!entry) return null;
     const status = conditionalStatus(entry.metadata, conditions);

@@ -1,5 +1,5 @@
 import type { AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { AssetRangeNotSatisfiable, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, validateKey, validatePrefix } from './utils';
+import { AssetRangeNotSatisfiable, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey } from './utils';
 
 export interface R2AssetObject {
   key?: string;
@@ -54,7 +54,7 @@ export class R2AssetStore implements AssetStore {
     const options = normalizePutOptions(key, opts);
     // R2 requires known-length streams; generic ReadableStreams are buffered (publish files are capped at 5 MiB).
     const value = body instanceof ArrayBuffer ? body : (await bytesOf(body)).buffer;
-    await this.bucket.put(key, value, { httpMetadata: { contentType: options.contentType, cacheControl: options.cacheControl } });
+    await this.bucket.put(storageKey(key), value, { httpMetadata: { contentType: options.contentType, cacheControl: options.cacheControl } });
   }
 
   async get(key: string, input?: AssetGetOptions, extra?: AssetReadOptions): Promise<AssetGetResult | null> {
@@ -63,7 +63,7 @@ export class R2AssetStore implements AssetStore {
     const onlyIf = nativeConditions(conditions);
     const nativeRange = conditions.ifRange ? undefined : range;
     let object: R2AssetObject | null;
-    try { object = await this.bucket.get(key, nativeRange || onlyIf ? { ...(nativeRange ? { range: nativeRange } : {}), ...(onlyIf ? { onlyIf } : {}) } : undefined); }
+    try { object = await this.bucket.get(storageKey(key), nativeRange || onlyIf ? { ...(nativeRange ? { range: nativeRange } : {}), ...(onlyIf ? { onlyIf } : {}) } : undefined); }
     catch (error) { if (range && nativeRangeError(error)) throw new AssetRangeNotSatisfiable(0); throw error; }
     if (!object) return null;
     const metadata = objectMetadata(key, object);
@@ -79,7 +79,7 @@ export class R2AssetStore implements AssetStore {
 
   async head(key: string, conditions: AssetReadOptions = {}): Promise<AssetMetadata | null> {
     validateKey(key);
-    const object = await this.bucket.head(key);
+    const object = await this.bucket.head(storageKey(key));
     if (!object) return null;
     const metadata = objectMetadata(key, object);
     const status = conditionalStatus(metadata, conditions);
@@ -87,7 +87,7 @@ export class R2AssetStore implements AssetStore {
   }
 
   async deletePrefix(prefix: string): Promise<void> {
-    const normalized = validatePrefix(prefix);
+    const normalized = storagePrefix(prefix);
     const keys: string[] = [];
     const cursors = new Set<string>();
     let cursor: string | undefined;

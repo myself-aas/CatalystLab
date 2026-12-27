@@ -2,13 +2,14 @@ import { CachedAssetStore, type CachedAssetStoreOptions } from './cache';
 import { D1AssetEgress, type D1Binding } from './egress';
 import { MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
 import { R2AssetStore, type R2Binding } from './r2';
-import { ExternalFetchBudget, SupabaseAssetStore, type SupabaseAssetOptions } from './supabase';
+import { ExternalFetchBudget, SupabaseAssetStore, type AssetDeleteQueue, type AssetDeleteQueueMessage, type SupabaseAssetOptions } from './supabase';
 import type { AssetCache, AssetEgress, AssetFetch, AssetStore, AssetTelemetry } from './types';
 
 export type { AssetBody, AssetCache, AssetEgress, AssetEgressLease, AssetFetch, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetNotModified, AssetPutOptions, AssetRange, AssetReadMetadata, AssetReadOptions, AssetStore, AssetTelemetry, AssetTelemetryEvent } from './types';
 export { CachedAssetStore, cacheKey, CACHE_ORIGIN } from './cache';
 export { D1AssetEgress, DEFAULT_ASSET_EGRESS_CAPS } from './egress';
-export { ExternalFetchBudget } from './supabase';
+export { AssetDeleteBatchError, AssetDeleteContinuationError, AssetDeleteListingError, AssetDeleteQueueError, ExternalFetchBudget, MAX_DELETE_OPERATIONS } from './supabase';
+export type { AssetDeleteListMessage, AssetDeleteMessage, AssetDeleteQueue, AssetDeleteQueueMessage } from './supabase';
 export { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
 export { AssetEgressCapError, AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetCacheControl, assetHeaders, assetKey, assetKind, assetResponse, filenameHash, isHashedAssetKey, sha256 } from './utils';
 export { AssetManifestError, MAX_ENTRY_ASSETS, MAX_EXTERNAL_FETCHES, RESERVED_EXTERNAL_FETCHES, assertExternalFetchBudget, entryAssetReferences, hashedAssetPath, validateAssetManifest, validateAssetNames } from './manifest';
@@ -32,6 +33,8 @@ export interface AssetStoreEnv {
   SUPABASE_STORAGE_BUCKET?: string;
   ASSET_ORIGIN_MISS_CAP?: string | number;
   ASSET_EGRESS_BYTES_CAP?: string | number;
+  ASSET_DELETE_QUEUE?: AssetDeleteQueue;
+  DELETE_QUEUE?: AssetDeleteQueue;
   [key: string]: unknown;
 }
 
@@ -44,7 +47,10 @@ export interface AssetStoreDependencies {
   memory?: AssetStore;
   supabase?: SupabaseAssetOptions;
   budget?: ExternalFetchBudget;
+  queue?: AssetDeleteQueue;
+  deleteQueue?: AssetDeleteQueue;
   telemetry?: AssetTelemetry;
+  maxCacheBytes?: number;
 }
 
 function configuredNumber(value: string | number | undefined): number | undefined {
@@ -69,7 +75,7 @@ function r2Binding(env: AssetStoreEnv, dependencies: AssetStoreDependencies): R2
 export function createAssetStore(env: AssetStoreEnv, dependencies: AssetStoreDependencies = {}): CachedAssetStore {
   const selection = (env.ASSET_STORE ?? 'supabase').trim().toLowerCase();
   const cache = dependencies.cache ?? defaultCache();
-  const common = { cache, telemetry: dependencies.telemetry };
+  const common = { cache, telemetry: dependencies.telemetry, maxCacheBytes: dependencies.maxCacheBytes };
   if (selection === 'r2') {
     const bucket = r2Binding(env, dependencies);
     if (!bucket) throw new Error('ASSET_STORE=r2 requires an R2 asset bucket binding');
@@ -85,12 +91,20 @@ export function createAssetStore(env: AssetStoreEnv, dependencies: AssetStoreDep
     bucket: env.SUPABASE_ASSET_BUCKET ?? env.SUPABASE_STORAGE_BUCKET,
     fetch: dependencies.fetch,
     budget: dependencies.budget,
+    queue: dependencies.queue ?? dependencies.deleteQueue ?? env.ASSET_DELETE_QUEUE ?? env.DELETE_QUEUE,
   };
   if (!config.url || !config.key) throw new Error('ASSET_STORE=supabase requires SUPABASE_URL and a Supabase asset key');
   const db = dependencies.db ?? env.DB;
   const egress = dependencies.egress ?? (db ? new D1AssetEgress(db, { maxOriginMisses: configuredNumber(env.ASSET_ORIGIN_MISS_CAP), maxEgressBytes: configuredNumber(env.ASSET_EGRESS_BYTES_CAP) }) : undefined);
   if (!egress) throw new Error('ASSET_STORE=supabase requires D1 egress metering (or an injected test meter)');
-  return new CachedAssetStore(new SupabaseAssetStore({ ...config, fetch: config.fetch ?? dependencies.fetch, budget: config.budget ?? dependencies.budget }), { ...common, egress });
+  return new CachedAssetStore(new SupabaseAssetStore({ ...config, fetch: config.fetch ?? dependencies.fetch, budget: config.budget ?? dependencies.budget, queue: config.queue ?? config.deleteQueue ?? dependencies.queue ?? dependencies.deleteQueue ?? env.ASSET_DELETE_QUEUE ?? env.DELETE_QUEUE }), { ...common, egress });
 }
 
 export function cachedAssetStore(inner: AssetStore, options: CachedAssetStoreOptions): CachedAssetStore { return new CachedAssetStore(inner, options); }
+
+/** Future Queue consumer seam; no cloud binding is activated by Phase 3. */
+export async function processAssetDeleteMessage(store: AssetStore, message: AssetDeleteQueueMessage): Promise<void> {
+  const inner = store instanceof CachedAssetStore ? store.inner : store;
+  if (!(inner instanceof SupabaseAssetStore)) throw new Error('Asset deletion queue messages require the Supabase backend');
+  await inner.processDeleteMessage(message);
+}
