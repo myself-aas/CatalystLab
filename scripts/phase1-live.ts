@@ -543,6 +543,7 @@ async function expiry(token: string, readToken?: string): Promise<void> {
     const value = await fetchTokenExpiry(token, readToken);
     await evidence(config().evidenceDir, 'expiry', value);
     console.log(`[phase1-live] Cloudflare token expiry (API): ${value.expiresOn}`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Cloudflare token expiry (API): ${value.expiresOn}`);
     await summary(`- Cloudflare token expiry (API): ${value.expiresOn}`);
   } catch (error) {
     const value = { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, reason: message(error), provisionalExpiry: '2027-01-23', calendarChanged: false };
@@ -579,9 +580,11 @@ async function main(args: string[]): Promise<void> {
   const criteria = '12 DNS records, four routes, four health owners, marketing headers, first-level TLS and deeper curl 000 (no HTTP response)';
   if (await expiryConfirmed(settings.evidenceDir)) {
     console.log(`[phase1-live] LIVE-VERIFIED: ${criteria}; token expiry confirmed.`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 LIVE-VERIFIED: token expiry confirmed.');
     await summary(`- Phase 1 live acceptance passed: ${criteria}; token expiry confirmed.`);
   } else {
     console.log(`[phase1-live] Live criteria 1–7 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 live criteria 1–7 passed; token expiry remains unconfirmed.');
     await summary(`- Phase 1 live criteria 1–7 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
   }
 }
