@@ -238,6 +238,13 @@ describe('Phase 1 live orchestration', () => {
     }
   });
 
+  it('requires verification fallback to identify the exact target token', async () => {
+    for (const result of [{ status: 'active', expires_on: '2027-01-23T12:34:56Z' }, { id: 'different-token', status: 'active', expires_on: '2027-01-23T12:34:56Z' }]) {
+      const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/user/tokens/verify') ? new Response(JSON.stringify({ success: true, result }), { status: 200 }) : new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 401 }));
+      await expect(fetchTokenExpiry('fixture-routing', undefined, fetcher)).rejects.toThrow(/target token ID|different token ID/);
+    }
+  });
+
   it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
     const fake = fakeCloud({ populated: true });
     const network = fakeNetwork({ certificateSan: `DNS:${ZONE}, DNS:anything.${ZONE}` });
