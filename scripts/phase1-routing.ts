@@ -6,27 +6,19 @@ import ts from 'typescript';
 const ZONE = 'catalystlab.tech';
 
 const WORKERS = {
-  marketing: { name: 'catalystlab', pattern: 'www.catalystlab.tech/*', main: './server/cloudflare-worker.ts' },
-  tenant: { name: 'tenant-router', pattern: '*.catalystlab.tech/*', main: '../../src/workers/tenant-router.ts' },
-  deploy: { name: 'deploy-api', pattern: 'api.catalystlab.tech/*', main: '../../src/workers/deploy-api.ts' },
-  webhook: { name: 'webhook-in', pattern: 'hooks.catalystlab.tech/*', main: '../../src/workers/webhook-in.ts' },
-  oauth: { name: 'oauth-callback', pattern: 'auth.catalystlab.tech/*', main: '../../src/workers/oauth-callback.ts' },
+  marketing: { file: 'wrangler.jsonc', name: 'catalystlab', pattern: 'www.catalystlab.tech/*', main: './server/cloudflare-worker.ts' },
+  tenant: { file: 'workers/tenant-router/wrangler.jsonc', name: 'tenant-router', pattern: '*.catalystlab.tech/*', main: '../../src/workers/tenant-router.ts' },
+  deploy: { file: 'workers/deploy-api/wrangler.jsonc', name: 'deploy-api', pattern: 'api.catalystlab.tech/*', main: '../../src/workers/deploy-api.ts' },
+  webhook: { file: 'workers/webhook-in/wrangler.jsonc', name: 'webhook-in', pattern: 'hooks.catalystlab.tech/*', main: '../../src/workers/webhook-in.ts' },
+  oauth: { file: 'workers/oauth-callback/wrangler.jsonc', name: 'oauth-callback', pattern: 'auth.catalystlab.tech/*', main: '../../src/workers/oauth-callback.ts' },
 } as const;
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-const CONFIG_FILES = {
-  marketing: 'wrangler.jsonc',
-  tenant: 'workers/tenant-router/wrangler.jsonc',
-  deploy: 'workers/deploy-api/wrangler.jsonc',
-  webhook: 'workers/webhook-in/wrangler.jsonc',
-  oauth: 'workers/oauth-callback/wrangler.jsonc',
-} as const;
-
 export async function readRoutingConfigs(root: string): Promise<Record<string, unknown>> {
-  const entries = await Promise.all(Object.entries(CONFIG_FILES).map(async ([key, file]) => {
+  const entries = await Promise.all(Object.entries(WORKERS).map(async ([key, { file }]) => {
     const text = await readFile(path.join(root, file), 'utf8');
     const parsed = ts.parseConfigFileTextToJson(file, text);
     if (parsed.error) throw new Error(`${file}: ${ts.flattenDiagnosticMessageText(parsed.error.messageText, '\n')}`);
