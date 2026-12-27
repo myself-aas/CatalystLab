@@ -84,6 +84,8 @@ jobs:
 
       - name: Smoke the artifact locally
         shell: bash
+        env:
+          APP_ORIGIN: ${{ secrets.APP_ORIGIN || vars.APP_ORIGIN || (inputs.target_environment == 'production' && 'https://www.catalystlab.tech' || 'https://staging.catalystlab.tech') }}
         run: |
           NODE_ENV=production PORT=3000 node dist/server.cjs > /tmp/server.log 2>&1 &
           SERVER_PID=$!

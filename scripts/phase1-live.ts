@@ -223,6 +223,7 @@ function redact(text: string, token: string): string { return token ? text.repla
 
 function wrangler(target: Phase1Target, sha: string, token: string): void {
   console.log(`[phase1-live] Wrangler deploy: ${target.worker} (${target.config})`);
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Deploying ${target.worker} from ${target.config}`);
   const result = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--config', target.config, '--var', `BUILD_SHA:${sha}`], {
     cwd: ROOT, encoding: 'utf8', timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: PHASE1_ACCOUNT_ID, CI: 'true', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },
@@ -469,8 +470,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main(process.argv.slice(2)).catch(async (error: unknown) => {
     const text = message(error);
     console.error(`[phase1-live] ${text}`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::error::${text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     const directory = process.env.PHASE1_EVIDENCE_DIR ?? path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'phase1-live-evidence');
     try { await evidence(directory, 'failure', { status: 'failed', command: process.argv[2], error: text }); } catch { /* evidence failure must not replace the original failure */ }
+    await summary(`- Phase 1 failed: ${text.replaceAll('\n', ' ')}`).catch(() => {});
     process.exitCode = 1;
   });
 }
