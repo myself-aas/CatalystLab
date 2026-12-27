@@ -8,10 +8,10 @@ import tls, { checkServerIdentity } from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportDnsBaseline, validateDnsBaseline, type DnsBaseline, type DnsRecord } from './phase0-baseline';
 import { auditLiveRouting, auditRoutingConfigs, cloudflare, CloudflareApiError, fetchLiveRouting, liveList, readRoutingConfigs, type LiveDomain, type LiveRoute, type LiveState } from './phase1-routing';
+import { auditCredential, credentialHygienePassed, PHASE1_ACCOUNT_ID } from './phase1-credential';
 
-export const PHASE1_ACCOUNT_ID = '74d241df16b8aaa80914e3dbb6e16758';
+export { PHASE1_ACCOUNT_ID } from './phase1-credential';
 export const PHASE1_ZONE_ID = 'b7891f7284db0f965348db77264f43de';
-export const PHASE1_TOKEN_ID = 'ff2422c5443d66ab0d0c68e4ed3d25c7';
 const ZONE = 'catalystlab.tech';
 const MARKETING = [ZONE, `www.${ZONE}`] as const;
 function replaceEndpointToken(url: string): string { return url.replace(/([?&]s=)[^&#\\]+/g, '$1<token>'); }
@@ -495,78 +495,38 @@ async function summary(text: string): Promise<void> {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
 }
 
-function isoDate(value: unknown): Date | undefined {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value)) return undefined;
-  const calendar = new Date(`${value.slice(0, 10)}T00:00:00Z`);
-  const date = new Date(value);
-  return Number.isNaN(date.valueOf()) || Number.isNaN(calendar.valueOf()) || calendar.toISOString().slice(0, 10) !== value.slice(0, 10) ? undefined : date;
+async function credentialConfirmed(directory: string): Promise<boolean> {
+  try { return credentialHygienePassed(JSON.parse(await readFile(path.join(directory, 'credential.json'), 'utf8'))); }
+  catch { return false; }
 }
 
-export interface TokenExpiryEvidence { status: 'confirmed' | 'unconfirmed'; tokenId: string; expiresOn?: string; derivedExpiry?: string; issuedOn?: string; name?: string; cloudflareStatus?: string; expiryField: 'present' | 'absent' | 'null'; reason?: string; source: string }
-
-export async function fetchTokenExpiry(token: string, readToken?: string, fetchImpl: typeof fetch = globalThis.fetch): Promise<TokenExpiryEvidence> {
-  const endpoint = `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}`;
-  const resultOf = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const source = `Cloudflare GET ${endpoint}`;
-  let result: Record<string, unknown>;
-  let from = source;
-  try { result = resultOf((await cloudflare(endpoint, readToken || token, fetchImpl)).result); }
-  catch (error) {
-    if (readToken) throw error;
-    try {
-      from = 'Cloudflare GET /user/tokens/verify';
-      result = resultOf((await cloudflare('/user/tokens/verify', token, fetchImpl)).result);
-      if (result.status !== 'active') throw new Error('Cloudflare token verification did not return an active status.');
-    } catch (verificationError) { throw new Error(`${message(error)}; fallback: ${message(verificationError)}`); }
+async function credential(token: string, directory: string): Promise<void> {
+  const value = await auditCredential({ token, readToken: process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined, writeToken: process.env.CLOUDFLARE_TOKEN_WRITE_API_TOKEN?.trim() || undefined, confirmation: process.env.PHASE1_CREDENTIAL_CONFIRMATION?.trim() || undefined });
+  await evidence(directory, 'credential', value);
+  const identity = value.ci?.name ? `${value.ci.name} (${value.ci.id})` : value.identity.id ? value.identity.id : 'not identified';
+  const expiry = value.ci?.expiryState === 'explicit' ? value.ci.expiresOn : value.ci?.expiryState === 'none' ? 'no expiry set' : 'unavailable';
+  const scopes = value.scopeComparison?.actual.join(', ') || 'not enumerated';
+  console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
+  if (!value.readTokenAvailable) console.log('[phase1-live] Separate Account API Tokens Read credential unavailable; listing was not attempted with the routing token.');
+  if (!value.verification.id && value.verification.errors.length) console.log(`[phase1-live] CI self-verification unavailable: ${value.verification.errors.join('; ')}`);
+  if (value.legacy) console.log(`[phase1-live] Legacy token: ${value.legacy.name ?? value.legacy.id} (${value.legacy.id}); expiry: ${value.legacy.expiryState === 'none' ? 'no expiry set' : value.legacy.expiresOn}.`);
+  for (const action of value.mutation.actions) console.log(`[phase1-live] ${action}`);
+  for (const item of value.tokens) console.log(`[phase1-live] Account token: ${item.name ?? '(unnamed)'} (${item.id}); last_used_on: ${item.lastUsedOn ?? 'not reported'}; expiry: ${item.expiryState === 'none' ? 'no expiry set' : item.expiresOn}.`);
+  for (const issue of value.issues) console.log(`[phase1-live] ${issue}`);
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    const line = `CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}. ${value.issues.join(' ')}`;
+    console.log(`::${value.status === 'passed' ? 'notice' : 'warning'}::${line.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
-  if (typeof result.id === 'string' && result.id !== PHASE1_TOKEN_ID) throw new Error(`${from} returned a different token ID.`);
-  if (from === 'Cloudflare GET /user/tokens/verify' && result.id !== PHASE1_TOKEN_ID) throw new Error(`${from} did not identify the target token ID; Account API Tokens Read is required.`);
-  const issued = isoDate(result.issued_on);
-  const expires = isoDate(result.expires_on);
-  const metadata = { ...(issued ? { issuedOn: issued.toISOString() } : {}), ...(typeof result.name === 'string' ? { name: result.name } : {}), ...(typeof result.status === 'string' ? { cloudflareStatus: result.status } : {}) };
-  if (expires) return { status: 'confirmed', tokenId: PHASE1_TOKEN_ID, expiresOn: expires.toISOString(), expiryField: 'present', ...metadata, source: from };
-  if (result.expires_on === null) return { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, expiryField: 'null', reason: `${from} explicitly returned null expires_on; no expiry date was inferred.`, ...metadata, source: from };
-  if (result.expires_on !== undefined) throw new Error(`${from} returned an invalid expires_on; no date was inferred.`);
-  if (issued) {
-    const calculated = new Date(issued.valueOf() + 30 * 24 * 60 * 60 * 1000);
-    return { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, expiryField: 'absent', derivedExpiry: calculated.toISOString(), reason: `${from} omitted expires_on; the 30-day calculation is conditional, not an API-confirmed expiry.`, ...metadata, source: from };
-  }
-  throw new Error(`${from} did not return expires_on or issued_on; no date was inferred.`);
-}
-
-async function expiryConfirmed(directory: string): Promise<boolean> {
-  try {
-    const value = JSON.parse(await readFile(path.join(directory, 'expiry.json'), 'utf8')) as { status?: string; tokenId?: string; expiresOn?: string };
-    return value.status === 'confirmed' && value.tokenId === PHASE1_TOKEN_ID && Boolean(isoDate(value.expiresOn));
-  } catch { return false; }
-}
-
-async function expiry(token: string, readToken?: string): Promise<void> {
-  try {
-    const value = await fetchTokenExpiry(token, readToken);
-    await evidence(config().evidenceDir, 'expiry', value.status === 'confirmed' ? value : { ...value, provisionalExpiry: '2027-01-23', calendarChanged: false });
-    if (value.status === 'confirmed' && value.expiresOn) {
-      console.log(`[phase1-live] Cloudflare token expiry (API): ${value.expiresOn}`);
-      if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Cloudflare token expiry (API): ${value.expiresOn}; token ID: ${value.tokenId}; source: ${value.source}${value.issuedOn ? `; issued_on: ${value.issuedOn}` : ''}${value.cloudflareStatus ? `; Cloudflare status: ${value.cloudflareStatus}` : ''}`);
-      await summary(`- Cloudflare token expiry (API): ${value.expiresOn}`);
-    } else {
-      const detail = `${value.reason ?? 'Cloudflare did not confirm an expiry.'}${value.issuedOn ? ` issued_on: ${value.issuedOn}.` : ''}${value.derivedExpiry ? ` Conditional 30-day date: ${value.derivedExpiry}.` : ''}${value.name ? ` Token name: ${value.name}.` : ''}${value.cloudflareStatus ? ` Cloudflare status: ${value.cloudflareStatus}.` : ''}`;
-      console.log(`::warning::Cloudflare token expiry remains unconfirmed (${detail}); provisional 2027-01-23 and the calendar were not changed.`);
-      await summary(`- Cloudflare token expiry: unconfirmed; ${detail} Provisional 2027-01-23 and the calendar were not changed.`);
-    }
-  } catch (error) {
-    const value = { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, reason: message(error), provisionalExpiry: '2027-01-23', calendarChanged: false };
-    await evidence(config().evidenceDir, 'expiry', value);
-    console.log(`::warning::Cloudflare token expiry remains unconfirmed (${value.reason}); provisional 2027-01-23 and the calendar were not changed.`);
-    await summary('- Cloudflare token expiry: unconfirmed; provisional 2027-01-23 and the calendar were not changed.');
-  }
+  await summary(`- Phase 1 criterion 8: ${value.status}; CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
+  for (const issue of value.issues) await summary(`- ${issue}`);
+  if (process.env.PHASE1_CREDENTIAL_STRICT === 'true' && value.status !== 'passed') throw new Error('Phase 1 credential hygiene remains open; see credential.json and the annotated evidence.');
 }
 
 async function main(args: string[]): Promise<void> {
-  if (args.length !== 1 || !['preflight', 'apply', 'accept', 'expiry'].includes(args[0])) throw new Error('Usage: npm run phase1:live -- <preflight|apply|accept|expiry>');
+  if (args.length !== 1 || !['preflight', 'apply', 'accept', 'credential', 'expiry'].includes(args[0])) throw new Error('Usage: npm run phase1:live -- <preflight|apply|accept|credential|expiry>');
   const settings = config();
   const cloud = realCloud(settings.token);
-  if (args[0] === 'expiry') { await expiry(settings.token, process.env.CLOUDFLARE_TOKEN_READ_API_TOKEN?.trim() || undefined); return; }
+  if (args[0] === 'credential' || args[0] === 'expiry') { await credential(settings.token, settings.evidenceDir); return; }
   if (args[0] === 'preflight') {
     const configIssues = auditRoutingConfigs(await readRoutingConfigs(ROOT));
     if (configIssues.length) throw new Error(configIssues.join('\n'));
@@ -587,14 +547,14 @@ async function main(args: string[]): Promise<void> {
   const result = await acceptPhase1(cloud, liveNetwork, baseline, settings.sha, { onError: (error, attempt) => console.warn(`[phase1-live] acceptance attempt ${attempt}/18: ${message(error)}`) });
   await evidence(settings.evidenceDir, 'acceptance', result);
   const criteria = '12 DNS records, four routes, four health owners, marketing headers, first-level TLS and deeper curl 000 (no HTTP response)';
-  if (await expiryConfirmed(settings.evidenceDir)) {
-    console.log(`[phase1-live] LIVE-VERIFIED: ${criteria}; token expiry confirmed.`);
-    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 LIVE-VERIFIED: token expiry confirmed.');
-    await summary(`- Phase 1 live acceptance passed: ${criteria}; token expiry confirmed.`);
+  if (await credentialConfirmed(settings.evidenceDir)) {
+    console.log(`[phase1-live] LIVE-VERIFIED: ${criteria}; CI credential identity, permissions and explicit expiry verified.`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 LIVE-VERIFIED: CI credential identity, permissions and explicit expiry verified.');
+    await summary(`- Phase 1 live acceptance passed: ${criteria}; CI credential identity, permissions and explicit expiry verified.`);
   } else {
-    console.log(`[phase1-live] Live criteria 1–7 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
-    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 live criteria 1–7 passed; token expiry remains unconfirmed.');
-    await summary(`- Phase 1 live criteria 1–7 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+    console.log(`[phase1-live] Live criteria 1–7 passed: ${criteria}. Criterion 8 (CI credential identity, permissions and expiry) remains open; Phase 1 remains open.`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log('::notice::Phase 1 live criteria 1–7 passed; criterion 8 (CI credential identity, permissions and expiry) remains open.');
+    await summary(`- Phase 1 live criteria 1–7 passed: ${criteria}. Criterion 8 (CI credential identity, permissions and expiry) remains open; Phase 1 remains open.`);
   }
 }
 
