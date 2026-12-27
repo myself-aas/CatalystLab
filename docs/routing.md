@@ -5,7 +5,7 @@
 ```text
 Status: LOCALLY-COMPLETE / LIVE-EXPIRY-OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
-Remaining criterion 8: confirm the routing token’s exact expiry. The exact account API returned issued_on 2026-10-30T23:27:33Z, status active and omitted expires_on; the conditional 30-day date is 2026-11-29T23:27:33Z, not confirmed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
+Remaining criterion 8: confirm the routing token’s exact expiry. The exact account API returned name raspy-wildflower-87d1, issued_on 2026-10-30T23:27:33Z, status active and omitted expires_on; the conditional 30-day date is 2026-11-29T23:27:33Z, not confirmed. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -159,7 +159,7 @@ EXIT=1
 | Field | Value |
 |---|---|
 | Exact issuance / expiry | **Expiry unconfirmed.** The owner’s session received 403 without `Account → API Tokens → Read`; `clab-ops` received 401. The routing token ID is `ff2422c5443d66ab0d0c68e4ed3d25c7`. The dashboard redirects to sign-in here; `/user/tokens/verify` also returned HTTP 401/code 1000. Do not infer expiry from GitHub secret creation time. |
-| Observed exact account API | Guarded run 52108932437 reached the exact endpoint below: `issued_on=2026-10-30T23:27:33Z`, `status=active`, and `expires_on` was absent. The earlier harness incorrectly called the derived 30-day date confirmed; that annotation is superseded. The current harness requires an explicit ISO `expires_on` or owner confirmation that the 30-day TTL applies to this exact token. |
+| Observed exact account API | Guarded runs 52108932437 and 52110077347 reached the exact endpoint below: `name=raspy-wildflower-87d1`, `issued_on=2026-10-30T23:27:33Z`, `status=active`, and `expires_on` was absent. The earlier harness incorrectly called the derived 30-day date confirmed; that annotation is superseded by run 52110077347’s unconfirmed warning. The current harness requires an explicit ISO `expires_on` or owner confirmation that the 30-day TTL applies to this exact token. The API name differs from the owner’s `clab-ops` reference; confirm the target ID if that name was intended. |
 | Option A — read-only throwaway token | The owner can create a throwaway with `Account → API Tokens → Read`, temporarily set GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN`, and rerun the guarded workflow. It requests the exact account endpoint below and records `expires_on` as ISO UTC if present. Revoke the throwaway in Cloudflare after reading; never share a token value in chat. The routing token is not broadened. |
 | Option B — confirmed creation time | The owner stated a 30-day TTL at creation. The API-confirmed issuance is **2026-10-30T23:27:33Z**, so 30 days would be **2026-11-29T23:27:33Z**; this is conditional only because `expires_on` is absent and Cloudflare reports the token active. The previously assumed `2026-12-24` issuance and `2027-01-23` expiry remain provisional and do not match the API issuance. |
 | Provisional expiry if issued 2026-12-24 UTC | **2027-01-23 UTC** (estimate only; not a confirmed expiry) |
