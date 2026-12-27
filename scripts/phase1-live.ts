@@ -502,7 +502,7 @@ function isoDate(value: unknown): Date | undefined {
   return Number.isNaN(date.valueOf()) || Number.isNaN(calendar.valueOf()) || calendar.toISOString().slice(0, 10) !== value.slice(0, 10) ? undefined : date;
 }
 
-export interface TokenExpiryEvidence { status: 'confirmed'; tokenId: string; expiresOn: string; issuedOn?: string; source: string }
+export interface TokenExpiryEvidence { status: 'confirmed' | 'unconfirmed'; tokenId: string; expiresOn?: string; derivedExpiry?: string; issuedOn?: string; name?: string; cloudflareStatus?: string; expiryField: 'present' | 'absent' | 'null'; reason?: string; source: string }
 
 export async function fetchTokenExpiry(token: string, readToken?: string, fetchImpl: typeof fetch = globalThis.fetch): Promise<TokenExpiryEvidence> {
   const endpoint = `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}`;
@@ -520,13 +520,16 @@ export async function fetchTokenExpiry(token: string, readToken?: string, fetchI
     } catch (verificationError) { throw new Error(`${message(error)}; fallback: ${message(verificationError)}`); }
   }
   if (typeof result.id === 'string' && result.id !== PHASE1_TOKEN_ID) throw new Error(`${from} returned a different token ID.`);
+  if (from === 'Cloudflare GET /user/tokens/verify' && result.id !== PHASE1_TOKEN_ID) throw new Error(`${from} did not identify the target token ID; Account API Tokens Read is required.`);
   const issued = isoDate(result.issued_on);
   const expires = isoDate(result.expires_on);
-  if (expires) return { status: 'confirmed', tokenId: PHASE1_TOKEN_ID, expiresOn: expires.toISOString(), ...(issued ? { issuedOn: issued.toISOString() } : {}), source: from };
-  if (result.expires_on !== undefined) throw new Error(`${from} returned an invalid or empty expires_on; no date was inferred.`);
+  const metadata = { ...(issued ? { issuedOn: issued.toISOString() } : {}), ...(typeof result.name === 'string' ? { name: result.name } : {}), ...(typeof result.status === 'string' ? { cloudflareStatus: result.status } : {}) };
+  if (expires) return { status: 'confirmed', tokenId: PHASE1_TOKEN_ID, expiresOn: expires.toISOString(), expiryField: 'present', ...metadata, source: from };
+  if (result.expires_on === null) return { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, expiryField: 'null', reason: `${from} explicitly returned null expires_on; no expiry date was inferred.`, ...metadata, source: from };
+  if (result.expires_on !== undefined) throw new Error(`${from} returned an invalid expires_on; no date was inferred.`);
   if (issued) {
     const calculated = new Date(issued.valueOf() + 30 * 24 * 60 * 60 * 1000);
-    return { status: 'confirmed', tokenId: PHASE1_TOKEN_ID, expiresOn: calculated.toISOString(), issuedOn: issued.toISOString(), source: `${from} (issued_on + confirmed 30-day TTL)` };
+    return { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, expiryField: 'absent', derivedExpiry: calculated.toISOString(), reason: `${from} omitted expires_on; the 30-day calculation is conditional, not an API-confirmed expiry.`, ...metadata, source: from };
   }
   throw new Error(`${from} did not return expires_on or issued_on; no date was inferred.`);
 }
@@ -541,10 +544,16 @@ async function expiryConfirmed(directory: string): Promise<boolean> {
 async function expiry(token: string, readToken?: string): Promise<void> {
   try {
     const value = await fetchTokenExpiry(token, readToken);
-    await evidence(config().evidenceDir, 'expiry', value);
-    console.log(`[phase1-live] Cloudflare token expiry (API): ${value.expiresOn}`);
-    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Cloudflare token expiry (API): ${value.expiresOn}`);
-    await summary(`- Cloudflare token expiry (API): ${value.expiresOn}`);
+    await evidence(config().evidenceDir, 'expiry', value.status === 'confirmed' ? value : { ...value, provisionalExpiry: '2027-01-23', calendarChanged: false });
+    if (value.status === 'confirmed' && value.expiresOn) {
+      console.log(`[phase1-live] Cloudflare token expiry (API): ${value.expiresOn}`);
+      if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Cloudflare token expiry (API): ${value.expiresOn}; token ID: ${value.tokenId}; source: ${value.source}${value.issuedOn ? `; issued_on: ${value.issuedOn}` : ''}${value.cloudflareStatus ? `; Cloudflare status: ${value.cloudflareStatus}` : ''}`);
+      await summary(`- Cloudflare token expiry (API): ${value.expiresOn}`);
+    } else {
+      const detail = `${value.reason ?? 'Cloudflare did not confirm an expiry.'}${value.issuedOn ? ` issued_on: ${value.issuedOn}.` : ''}${value.derivedExpiry ? ` Conditional 30-day date: ${value.derivedExpiry}.` : ''}${value.name ? ` Token name: ${value.name}.` : ''}${value.cloudflareStatus ? ` Cloudflare status: ${value.cloudflareStatus}.` : ''}`;
+      console.log(`::warning::Cloudflare token expiry remains unconfirmed (${detail}); provisional 2027-01-23 and the calendar were not changed.`);
+      await summary(`- Cloudflare token expiry: unconfirmed; ${detail} Provisional 2027-01-23 and the calendar were not changed.`);
+    }
   } catch (error) {
     const value = { status: 'unconfirmed', tokenId: PHASE1_TOKEN_ID, reason: message(error), provisionalExpiry: '2027-01-23', calendarChanged: false };
     await evidence(config().evidenceDir, 'expiry', value);
