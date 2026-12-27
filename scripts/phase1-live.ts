@@ -378,6 +378,7 @@ function health(hostname: string, worker: string, pattern: string, sha: string, 
 
 export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, baseline: Phase1Baseline, sha: string, options: { attempts?: number; intervalMs?: number; sleep?: (milliseconds: number) => Promise<void>; onError?: (error: unknown, attempt: number) => void } = {}): Promise<Record<string, unknown>> {
   let progressReported = false;
+  let deeperReported = false;
   return retry(async () => {
     const state = await cloud.state();
     const issues = [...auditLiveRouting(state), ...comparePreserved(state, baseline)];
@@ -391,20 +392,25 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
     const root = await network.http(`anything.${ZONE}`, '/');
     if (root.status !== 404) throw new Error(`anything.${ZONE}/ returned HTTP ${root.status}; expected the intentional 404.`);
     if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
-    const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });
-    const marketingIssues = compareMarketing(baseline, marketing);
-    if (marketingIssues.length) throw new Error(marketingIssues.join('\n'));
     const deeper = `a.b.${ZONE}`;
     let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; statuses?: number[]; reason?: string };
     try {
       await network.tls(deeper);
       deeperResult = { hostname: deeper, tls: 'verified' };
     } catch (error) { deeperResult = { hostname: deeper, tls: 'unavailable', reason: message(error) }; }
+    const acceptanceIssues: string[] = [];
     if (deeperResult.tls === 'verified') {
       const statuses = await Promise.all(['/', '/__health'].map(async (pathname) => (await network.http(deeper, pathname)).status));
-      if (statuses.some((status) => status !== 404)) throw new Error(`${deeper}: TLS succeeded but HTTP returned ${statuses.join(', ')}; expected 404.`);
+      if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: TLS succeeded but HTTP returned ${statuses.join(', ')}; expected 404.`);
       deeperResult.statuses = statuses;
     }
+    if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::notice::${deeper}: ${deeperResult.tls === 'verified' ? `TLS verified; HTTP ${deeperResult.statuses?.join(', ')}` : `TLS unavailable; HTTP 404 check skipped (${deeperResult.reason})`}`);
+      deeperReported = true;
+    }
+    const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });
+    acceptanceIssues.push(...compareMarketing(baseline, marketing));
+    if (acceptanceIssues.length) throw new Error(acceptanceIssues.join('\n'));
     return { status: 'passed', accountId: PHASE1_ACCOUNT_ID, zoneId: PHASE1_ZONE_ID, buildSha: sha, dnsRecords: dnsFrom(state).records.length, workerRoutes: state.routes.length, certificates, health: healthResults, marketing: Object.fromEntries(Object.entries(marketing).map(([hostname, capture]) => [hostname, { status: capture.status, headers: safeHeaders(capture.headers) }])), deeper: deeperResult, state };
   }, { attempts: options.attempts ?? 18, intervalMs: options.intervalMs ?? 10_000, sleep: options.sleep, onError: options.onError });
 }
