@@ -3,13 +3,16 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { reservedLabels, type DnsBaseline, type DnsRecord } from '../../../scripts/phase0-baseline';
 import { CloudflareApiError, type LiveDomain, type LiveRoute, type LiveState } from '../../../scripts/phase1-routing';
-import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, normalizeHeaders, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
+import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, marketingHeaderShape, normalizeHeaders, permissiveCurl, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
 
 const ZONE = 'catalystlab.tech';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
 const marketingHosts = [ZONE, `www.${ZONE}`];
-const headers = (ray = 'ray-1', date = 'Thu, 01 Jan 2026 00:00:00 GMT'): HeaderPair[] => [
-  { name: 'Content-Type', value: 'text/html' }, { name: 'Server', value: 'cloudflare' }, { name: 'Date', value: date }, { name: 'CF-Ray', value: ray }, { name: 'CF-Request-ID', value: 'request-1' }, { name: 'X-Request-ID', value: 'request-2' },
+const headers = (ray = 'ray-1', date = 'Thu, 01 Jan 2026 00:00:00 GMT', token = 'token-1', duration = 35, age = '1', maxAge = 604800): HeaderPair[] => [
+  { name: 'Content-Type', value: 'text/html' }, { name: 'Server', value: 'cloudflare' }, { name: 'Date', value: date }, { name: 'CF-Ray', value: ray }, { name: 'CF-Request-ID', value: `request-${ray}` }, { name: 'X-Request-ID', value: `request-${ray}` }, { name: 'Age', value: age },
+  { name: 'Server-Timing', value: 'cfCacheStatus;desc="HIT"' }, { name: 'Server-Timing', value: `cfEdge;dur=${duration},cfOrigin;dur=0,cfWorker;dur=${duration + 1}` },
+  { name: 'Report-To', value: `{"group":"cf-nel","max_age":${maxAge},"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=${token}&keep=1"}]}` },
+  { name: 'NEL', value: `{"report_to":"cf-nel","success_fraction":0.0,"max_age":604800,"endpoints":[{"url":"https://a.nel.cloudflare.com/report/v4?s=${token}&keep=1"}]}` },
 ];
 const dns = (id: string, name: string, type = 'AAAA', content = '100::', proxied = true): DnsRecord => ({ id, name, type, content, ttl: 1, proxied });
 const baseRecords = (): DnsRecord[] => [
@@ -48,13 +51,20 @@ function fakeCloud(options: { populated?: boolean; auto?: boolean; failTenant?: 
   return { cloud, operations, state, setRecords(value: DnsRecord[]) { records = value; }, setRoutes(value: LiveRoute[]) { routes = value; }, setDomains(value: LiveDomain[]) { currentDomains = value; } };
 }
 
-function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; hookOwner?: string; marketingDrift?: boolean } = {}) {
+function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; deeperHttpError?: boolean; hookOwner?: string; marketingDrift?: boolean; marketingVolatile?: boolean; marketingStatus?: number; certificateSan?: string } = {}) {
   const calls: string[] = [];
   const network: Phase1Network = {
-    async http(host, pathname, body) {
-      calls.push(`http:${host}${pathname}`);
-      if (marketingHosts.includes(host)) return { status: 200, headers: options.marketingDrift ? [...headers('ray-2', 'Fri, 02 Jan 2026 00:00:00 GMT'), { name: 'X-Changed', value: 'yes' }] : headers('ray-2', 'Fri, 02 Jan 2026 00:00:00 GMT') };
-      if (host === `a.b.${ZONE}`) return { status: options.deeperStatus ?? 404, headers: [] };
+    async http(host, pathname, body, settings) {
+      calls.push(`http:${host}${pathname}${settings?.rejectUnauthorized === false ? ':insecure' : ''}`);
+      if (marketingHosts.includes(host)) {
+        const marketing = options.marketingVolatile ? headers('ray-2', 'Fri, 02 Jan 2026 00:00:00 GMT', 'token-2', 77, '2', 604801) : headers();
+        return { status: options.marketingStatus ?? 200, headers: options.marketingDrift ? [...marketing, { name: 'X-Changed', value: 'yes' }] : marketing };
+      }
+      if (host === `a.b.${ZONE}`) {
+        if (settings?.rejectUnauthorized !== false) throw new Error('fixture: strict HTTP should not be used for the deeper hostname');
+        if (options.deeperHttpError) throw new Error('fixture: permissive transport failed');
+        return { status: options.deeperStatus ?? 404, headers: [], transport: 'direct' };
+      }
       if (pathname === '/') return { status: 404, headers: [] };
       const target = host === `anything.${ZONE}` ? PHASE1_TARGETS[3] : PHASE1_TARGETS.find((item) => item.hostname === host);
       if (!target) throw new Error(`Unexpected hostname ${host}`);
@@ -62,8 +72,8 @@ function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; hook
     },
     async tls(host) {
       calls.push(`tls:${host}`);
-      if (host === `a.b.${ZONE}` && options.deeperTls === false) throw new Error('fixture: certificate not valid for deeper hostname');
-      return { authorized: true, protocol: 'TLSv1.3', subject: ZONE, issuer: 'fixture CA', subjectAltName: `DNS:${ZONE}, DNS:*.${ZONE}`, validFrom: '2026-01-01', validTo: '2027-01-01', fingerprint256: 'fixture' };
+      if (host === `a.b.${ZONE}` && options.deeperTls !== true) throw new Error('fixture: certificate not valid for deeper hostname');
+      return { authorized: true, protocol: 'TLSv1.3', subject: ZONE, issuer: 'fixture CA', subjectAltName: options.certificateSan ?? `DNS:${ZONE}, DNS:*.${ZONE}`, validFrom: '2026-01-01', validTo: '2027-01-01', fingerprint256: 'fixture' };
     },
   };
   return { network, calls };
@@ -146,37 +156,105 @@ describe('Phase 1 live orchestration', () => {
     expect(fake.operations.filter((operation) => operation.startsWith('delete:'))).toEqual([]);
   });
 
-  it('accepts 12 records, four owners, first-level TLS and deeper 404 when TLS succeeds', async () => {
+  it('accepts 12 records, four owners, first-level TLS and deeper strict failure followed by permissive 404', async () => {
     const fake = fakeCloud();
-    const network = fakeNetwork();
+    const network = fakeNetwork({ deeperTls: false });
     const baseline = await preflight(fake, network.network);
     await applyPhase1(fake.cloud, baseline, SHA, { attempts: 1, intervalMs: 0 });
     const result = await acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 });
-    expect(result).toMatchObject({ status: 'passed', dnsRecords: 12, workerRoutes: 4, deeper: { tls: 'verified', statuses: [404, 404] } });
+    expect(result).toMatchObject({ status: 'passed', dnsRecords: 12, workerRoutes: 4, deeper: { tls: 'unavailable', http: 404, statuses: [404, 404] } });
     expect(result.health).toEqual(expect.arrayContaining([
       { hostname: `anything.${ZONE}`, status: 200, worker: 'tenant-router', buildSha: SHA },
       { hostname: `hooks.${ZONE}`, status: 200, worker: 'webhook-in', buildSha: SHA },
       { hostname: `api.${ZONE}`, status: 200, worker: 'deploy-api', buildSha: SHA },
       { hostname: `auth.${ZONE}`, status: 200, worker: 'oauth-callback', buildSha: SHA },
     ]));
+    expect(network.calls.filter((call) => call.includes(`a.b.${ZONE}`))).toEqual([`tls:a.b.${ZONE}`, `http:a.b.${ZONE}/:insecure`, `http:a.b.${ZONE}/__health:insecure`]);
   });
 
-  it('skips deeper HTTP only when its TLS cannot validate', async () => {
+  it('fails if deeper strict TLS succeeds even when permissive HTTP returns 404', async () => {
+    const fake = fakeCloud({ populated: true });
+    const network = fakeNetwork({ deeperTls: true });
+    const baseline = await preflight(fake, network.network);
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('strict TLS unexpectedly succeeded; expected certificate failure');
+    expect(network.calls).toContain(`http:a.b.${ZONE}/:insecure`);
+  });
+
+  it('fails finite acceptance when deeper TLS fails but permissive HTTP is not 404', async () => {
+    const fake = fakeCloud({ populated: true });
+    const network = fakeNetwork({ deeperTls: false, deeperStatus: 200 });
+    const baseline = await preflight(fake, network.network);
+    const onError = vi.fn();
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 2, intervalMs: 0, onError })).rejects.toThrow('permissive HTTP returned 200, 200; expected 404');
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails rather than skips when permissive deeper HTTP cannot connect', async () => {
+    const fake = fakeCloud({ populated: true });
+    const network = fakeNetwork({ deeperTls: false, deeperHttpError: true });
+    const baseline = await preflight(fake, network.network);
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('permissive HTTP 404 check failed (fixture: permissive transport failed)');
+  });
+
+  it('does not count a 404 from a different TLS SNI as direct same-host permissive acceptance', async () => {
     const fake = fakeCloud({ populated: true });
     const network = fakeNetwork({ deeperTls: false });
     const baseline = await preflight(fake, network.network);
-    const result = await acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 });
-    expect(result.deeper).toMatchObject({ tls: 'unavailable' });
-    expect(network.calls.filter((call) => call.startsWith(`http:a.b.${ZONE}`))).toEqual([]);
+    const original = network.network.http;
+    network.network.http = async (host, pathname, body, options) => {
+      const capture = await original(host, pathname, body, options);
+      return host === `a.b.${ZONE}` ? { ...capture, transport: 'covered-sni' } : capture;
+    };
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('direct same-host curl -k did not reach HTTP');
   });
 
-  it('fails finite acceptance when deeper TLS succeeds but HTTP is not 404', async () => {
+  it('uses direct permissive curl when the deeper hostname returns HTTP', () => {
+    const run = vi.fn((_args: string[]) => ({ status: 0, stdout: '404', stderr: '' }));
+    expect(permissiveCurl(`a.b.${ZONE}`, '/', run)).toMatchObject({ status: 404, transport: 'direct', tlsSni: `a.b.${ZONE}` });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0][0]).toContain(`https://a.b.${ZONE}/`);
+  });
+
+  it('uses a covered SNI only after direct deeper SNI receives fatal TLS alerts, preserving the HTTP Host', () => {
+    const run = vi.fn((args: string[]) => args.includes(`https://anything.${ZONE}/`) ? { status: 0, stdout: '404', stderr: '' } : args.includes('--ipv6') ? { status: 7, stdout: '000', stderr: 'Failed to connect to a.b.catalystlab.tech port 443: Couldn’t connect to server' } : { status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' });
+    const result = permissiveCurl(`a.b.${ZONE}`, '/', run);
+    expect(result).toMatchObject({ status: 404, transport: 'covered-sni', tlsSni: `anything.${ZONE}` });
+    expect(result.directErrors).toHaveLength(5);
+    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['-k', '--header', `Host: a.b.${ZONE}`, `https://anything.${ZONE}/`]));
+  });
+
+  it('tries covered apex and no-SNI IP transports only after deeper SNI alerts, preserving Host', () => {
+    const run = vi.fn((args: string[]) => {
+      const url = args.at(-1) ?? '';
+      if (url.startsWith(`https://a.b.${ZONE}/`)) return { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' };
+      if (url.startsWith('https://192.0.2.1/')) return { status: 0, stdout: '404', stderr: '' };
+      return { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' };
+    });
+    const result = permissiveCurl(`a.b.${ZONE}`, '/', run, ['192.0.2.1']);
+    expect(result).toMatchObject({ status: 404, transport: 'no-sni' });
+    expect(result.fallbackAttempts).toEqual(expect.arrayContaining([{ target: `anything.${ZONE}`, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }, { target: ZONE, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }]));
+    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['--header', `Host: a.b.${ZONE}`, 'https://192.0.2.1/']));
+  });
+
+  it('does not hide DNS failures or non-404 HTTP responses with a covered-SNI fallback', () => {
+    const dns = vi.fn(() => ({ status: 6, stdout: '000', stderr: 'Could not resolve host' }));
+    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', dns)).toThrow('Could not resolve host');
+    expect(dns).toHaveBeenCalledTimes(1);
+    const wrong = vi.fn(() => ({ status: 0, stdout: '403', stderr: '' }));
+    expect(permissiveCurl(`a.b.${ZONE}`, '/', wrong)).toMatchObject({ status: 403, transport: 'direct' });
+    expect(wrong).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports fallback 403 diagnostics instead of treating them as 404', () => {
+    const run = vi.fn((args: string[]) => args.at(-1)?.startsWith(`https://a.b.${ZONE}/`) ? { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' } : { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' });
+    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', run)).toThrow('anything.catalystlab.tech: 403 [server=cloudflare]');
+  });
+
+  it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
     const fake = fakeCloud({ populated: true });
-    const network = fakeNetwork({ deeperStatus: 200 });
+    const network = fakeNetwork({ certificateSan: `DNS:${ZONE}, DNS:anything.${ZONE}` });
     const baseline = await preflight(fake, network.network);
-    const onError = vi.fn();
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 2, intervalMs: 0, onError })).rejects.toThrow('TLS succeeded but HTTP returned 200, 200; expected 404');
-    expect(onError).toHaveBeenCalledTimes(2);
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow(`TLS certificate must be authorized and explicitly cover *.${ZONE} in its SAN`);
   });
 
   it('fails finite acceptance when hooks is owned by the wildcard worker', async () => {
@@ -186,14 +264,58 @@ describe('Phase 1 live orchestration', () => {
     await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 2, intervalMs: 0 })).rejects.toThrow('hooks.catalystlab.tech/__health ownership mismatch');
   });
 
-  it('ignores only volatile header values and hashes sensitive values for exact comparison', async () => {
+  it('normalizes only volatile header values and hashes sensitive values for exact comparison', () => {
     const before = { status: 200, headers: [...headers(), { name: 'Set-Cookie', value: 'fixture-session' }] };
-    const after = { status: 200, headers: [...headers('different', 'different'), { name: 'Set-Cookie', value: 'fixture-session' }] };
+    const after = { status: 200, headers: [...headers('different', 'different', 'other-token', 99, '2', 604801), { name: 'Set-Cookie', value: 'fixture-session' }] };
     const baseline: Phase1Baseline = { schemaVersion: 1, accountId: PHASE1_ACCOUNT_ID, zoneId: PHASE1_ZONE_ID, buildSha: SHA, runId: null, capturedAt: '2026-01-01', dns: baseRecords(), domains: domains(), routes: [], marketing: { [ZONE]: { status: before.status, headers: safeHeaders(before.headers) }, [`www.${ZONE}`]: { status: 200, headers: safeHeaders(headers()) } } };
-    expect(compareMarketing(baseline, { [ZONE]: after, [`www.${ZONE}`]: { status: 200, headers: headers('new', 'new') } })).toEqual([]);
+    expect(compareMarketing(baseline, { [ZONE]: after, [`www.${ZONE}`]: { status: 200, headers: headers('new', 'new', 'new-token', 22, '3', 604802) } })).toEqual([]);
     expect(normalizeHeaders(after.headers)).toEqual(normalizeHeaders(before.headers));
     expect(safeHeaders(before.headers).find((header) => header.name === 'Set-Cookie')?.value).toMatch(/^sha256:/);
-    expect(compareMarketing(baseline, { [ZONE]: { status: 200, headers: [...after.headers, { name: 'X-Changed', value: 'yes' }] }, [`www.${ZONE}`]: { status: 200, headers: headers() } })).toEqual([`${ZONE}: marketing headers changed beyond the four volatile values (x-changed: [] -> ["yes"]).`]);
+    expect(compareMarketing(baseline, { [ZONE]: { status: 200, headers: [...after.headers, { name: 'X-Changed', value: 'yes' }] }, [`www.${ZONE}`]: { status: 200, headers: headers() } })).toEqual([`${ZONE}: marketing headers changed after normalization (x-changed: [] -> ["yes"]).`]);
+  });
+
+  it('validates Report-To JSON and timing structure separately from volatile normalization', () => {
+    expect(marketingHeaderShape(headers())).toEqual([]);
+    expect(marketingHeaderShape(headers().filter((header) => !['report-to', 'server-timing'].includes(header.name.toLowerCase())))).toEqual(['Report-To header is missing.', 'Server-Timing header is missing.']);
+    const replace = (name: string, value: string) => headers().map((header) => header.name.toLowerCase() === name ? { ...header, value } : header);
+    expect(marketingHeaderShape(replace('report-to', 'not-json'))).toEqual(['Report-To header is not valid JSON.']);
+    expect(marketingHeaderShape(replace('report-to', '{"endpoints":[{"url":"https://example.test"}]}'))).toEqual(['Report-To must contain group and endpoints[].url.']);
+    expect(marketingHeaderShape(replace('report-to', '{"group":"cf-nel","endpoints":[{}]}'))).toEqual(['Report-To must contain group and endpoints[].url.']);
+    expect(marketingHeaderShape(replace('server-timing', 'cfWorker;dur=3'))).toEqual(['Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.']);
+    expect(marketingHeaderShape(replace('server-timing', 'cfEdge;dur=invalid'))).toEqual(['Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.']);
+    expect(marketingHeaderShape(replace('server-timing', 'cfOrigin;dur=0'))).toEqual([]);
+    expect(marketingHeaderShape(replace('server-timing', 'cfCacheStatus;desc="has,cfEdge;dur=1"'))).toEqual(['Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.']);
+  });
+
+  it('normalizes percent-encoded reporting endpoint tokens without changing other URL parameters', () => {
+    const before = headers('ray', 'date', 'abc%2Fdef%3D', 5);
+    const after = headers('ray', 'date', 'xyz%2Bghi%3D%3D', 6);
+    expect(normalizeHeaders(before)).toEqual(normalizeHeaders(after));
+    expect(normalizeHeaders(before).find((header) => header.name === 'report-to')?.value).toContain('s=<token>&keep=1');
+    expect(normalizeHeaders(before).find((header) => header.name === 'nel')?.value).toContain('s=<token>&keep=1');
+  });
+
+  it('does not exempt stable fields inside Report-To, Server-Timing or NEL', () => {
+    const changed = (name: string, from: string, to: string) => headers().map((header) => header.name.toLowerCase() === name ? { ...header, value: header.value.replace(from, to) } : header);
+    expect(normalizeHeaders(changed('report-to', 'cf-nel', 'other'))).not.toEqual(normalizeHeaders(headers()));
+    expect(normalizeHeaders(changed('report-to', 'keep=1', 'keep=2'))).not.toEqual(normalizeHeaders(headers()));
+    expect(normalizeHeaders(changed('report-to', 'a.nel.cloudflare.com', 'other.example'))).not.toEqual(normalizeHeaders(headers()));
+    expect(normalizeHeaders(changed('server-timing', 'HIT', 'MISS'))).not.toEqual(normalizeHeaders(headers()));
+    expect(normalizeHeaders(changed('nel', '604800', '604801'))).not.toEqual(normalizeHeaders(headers()));
+  });
+
+  it('passes live acceptance when only permitted volatile fields differ and marketing status is 200', async () => {
+    const fake = fakeCloud({ populated: true });
+    const baseline = await preflight(fake, fakeNetwork().network);
+    const network = fakeNetwork({ marketingVolatile: true });
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).resolves.toMatchObject({ status: 'passed' });
+  });
+
+  it('requires apex and www HTTP 200 rather than accepting another successful status', async () => {
+    const fake = fakeCloud({ populated: true });
+    const baseline = await preflight(fake, fakeNetwork().network);
+    const network = fakeNetwork({ marketingStatus: 204 });
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('marketing returned HTTP 204; expected 200');
   });
 
   it('fails nonvolatile marketing header drift in live acceptance', async () => {
@@ -201,7 +323,7 @@ describe('Phase 1 live orchestration', () => {
     const baselineNetwork = fakeNetwork().network;
     const baseline = await preflight(fake, baselineNetwork);
     const network = fakeNetwork({ marketingDrift: true });
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('marketing headers changed beyond the four volatile values');
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('marketing headers changed after normalization');
   });
 
   it('retries transient failures finitely but stops immediately on permission errors', async () => {

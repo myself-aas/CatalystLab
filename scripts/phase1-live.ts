@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { lookup, resolve6 } from 'node:dns/promises';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import type { IncomingHttpHeaders } from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +15,22 @@ export const PHASE1_ACCOUNT_ID = '74d241df16b8aaa80914e3dbb6e16758';
 export const PHASE1_ZONE_ID = 'b7891f7284db0f965348db77264f43de';
 const ZONE = 'catalystlab.tech';
 const MARKETING = [ZONE, `www.${ZONE}`] as const;
-const VOLATILE = new Set(['date', 'cf-ray', 'cf-request-id', 'x-request-id']);
+function replaceEndpointToken(url: string): string { return url.replace(/([?&]s=)[^&#\\]+/g, '$1<token>'); }
+
+function normalizeEndpointToken(value: string): string {
+  return value.replace(/("url"\s*:\s*")([^"]+)(")/g, (_match, prefix: string, url: string, suffix: string) => `${prefix}${replaceEndpointToken(url)}${suffix}`);
+}
+
+const VOLATILE: Record<string, (value: string) => string> = {
+  'server-timing': (value) => value.replace(/(\bdur=)\d+(?:\.\d+)?(?=[;,\s]|$)/gi, '$1<n>'),
+  'report-to': (value) => normalizeEndpointToken(value).replace(/("max_age"\s*:\s*)\d+(?=\s*[,}])/g, '$1<n>'),
+  'cf-ray': () => '<volatile>',
+  date: () => '<volatile>',
+  age: () => '<volatile>',
+  nel: (value) => normalizeEndpointToken(value).replace(/https?:\/\/[^"'\s,}]+/g, replaceEndpointToken),
+  'cf-request-id': () => '<volatile>',
+  'x-request-id': () => '<volatile>',
+};
 const SENSITIVE = new Set(['authorization', 'cookie', 'set-cookie', 'proxy-authorization']);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -27,7 +44,7 @@ export const PHASE1_TARGETS: readonly Phase1Target[] = [
 const WILDCARD = PHASE1_TARGETS[3];
 
 export interface HeaderPair { name: string; value: string }
-export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string }
+export interface HttpCapture { status: number; headers: HeaderPair[]; body?: string; transport?: 'direct' | 'covered-sni' | 'no-sni'; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: Array<{ target: string; status?: number; error?: string; headers?: HeaderPair[]; bodySnippet?: string }> }
 export interface TlsCapture { authorized: boolean; protocol: string | null; subject: string | null; issuer: string | null; subjectAltName: string | null; validFrom: string | null; validTo: string | null; fingerprint256: string | null }
 export interface Phase1Baseline { schemaVersion: 1; accountId: string; zoneId: string; buildSha: string; runId: string | null; capturedAt: string; dns: DnsRecord[]; domains: LiveDomain[]; routes: LiveRoute[]; marketing: Record<string, HttpCapture> }
 export interface Phase1Cloud {
@@ -39,7 +56,7 @@ export interface Phase1Cloud {
   createRoute(target: Phase1Target): Promise<void>;
   deploy(target: Phase1Target, sha: string): Promise<void>;
 }
-export interface Phase1Network { http(host: string, pathname: string, body?: boolean): Promise<HttpCapture>; tls(host: string): Promise<TlsCapture> }
+export interface Phase1Network { http(host: string, pathname: string, body?: boolean, options?: { rejectUnauthorized?: boolean }): Promise<HttpCapture>; tls(host: string): Promise<TlsCapture> }
 interface ApplyResult { deployed: string[]; dns: Array<{ hostname: string; action: 'created' | 'existing' }>; routes: Array<{ pattern: string; action: 'wrangler' | 'api' | 'existing' }>; wildcardRollback?: string }
 
 const wait = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
@@ -125,12 +142,32 @@ function safeValue(name: string, value: string): string {
 export function normalizeHeaders(headers: HeaderPair[]): HeaderPair[] {
   return headers.map(({ name, value }) => {
     const lower = name.toLowerCase();
-    return { name: lower, value: VOLATILE.has(lower) ? '<volatile>' : safeValue(lower, value) };
+    return { name: lower, value: Object.hasOwn(VOLATILE, lower) ? VOLATILE[lower](value) : safeValue(lower, value) };
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function safeHeaders(headers: HeaderPair[]): HeaderPair[] {
   return headers.map(({ name, value }) => ({ name, value: safeValue(name, value) }));
+}
+
+export function marketingHeaderShape(headers: HeaderPair[]): string[] {
+  const issues: string[] = [];
+  const reports = headers.filter((header) => header.name.toLowerCase() === 'report-to');
+  if (!reports.length) issues.push('Report-To header is missing.');
+  for (const header of reports) {
+    let report: unknown;
+    try { report = JSON.parse(header.value) as unknown; } catch { issues.push('Report-To header is not valid JSON.'); continue; }
+    const object = report && typeof report === 'object' && !Array.isArray(report) ? report as Record<string, unknown> : undefined;
+    const endpoints = Array.isArray(object?.endpoints) ? object.endpoints : [];
+    if (typeof object?.group !== 'string' || !object.group.trim() || !endpoints.length || endpoints.some((endpoint) => !endpoint || typeof endpoint !== 'object' || typeof (endpoint as Record<string, unknown>).url !== 'string' || !(endpoint as Record<string, string>).url.trim())) issues.push('Report-To must contain group and endpoints[].url.');
+  }
+  const timings = headers.filter((header) => header.name.toLowerCase() === 'server-timing');
+  if (!timings.length) issues.push('Server-Timing header is missing.');
+  else {
+    const timingMetrics = timings.flatMap((header) => header.value.match(/(?:[^,"]|"(?:\\.|[^"])*")+/g) ?? []);
+    if (!timingMetrics.some((metric) => /^(cfEdge|cfOrigin);dur=\d+/.test(metric.trim()))) issues.push('Server-Timing must contain cfEdge;dur=<number> or cfOrigin;dur=<number>.');
+  }
+  return issues;
 }
 
 function headerDifferences(before: HeaderPair[], after: HeaderPair[]): string[] {
@@ -150,15 +187,19 @@ export function compareMarketing(baseline: Phase1Baseline, current: Record<strin
     const before = baseline.marketing[hostname];
     const after = current[hostname];
     if (!before || !after) { issues.push(`${hostname}: missing marketing header capture.`); continue; }
-    if (before.status !== after.status) issues.push(`${hostname}: marketing status changed from ${before.status} to ${after.status}.`);
+    if (before.status !== after.status) issues.push(`${hostname}: marketing status changed from ${before.status} to ${after.status}; expected HTTP 200 before and after.`);
+    else if (before.status !== 200) issues.push(`${hostname}: marketing must return HTTP 200 before and after (found ${before.status}).`);
+    for (const [phase, capture] of [['baseline', before], ['after', after]] as const) for (const issue of marketingHeaderShape(capture.headers)) issues.push(`${hostname}: ${phase} ${issue}`);
     const differences = headerDifferences(before.headers, after.headers);
-    if (differences.length) issues.push(`${hostname}: marketing headers changed beyond the four volatile values (${differences.join('; ')}).`);
+    if (differences.length) issues.push(`${hostname}: marketing headers changed after normalization (${differences.join('; ')}).`);
   }
   return issues;
 }
 
 function marketingStatus(capture: HttpCapture, hostname: string): void {
-  if (capture.status < 200 || capture.status >= 400) throw new Error(`${hostname} marketing baseline returned HTTP ${capture.status}.`);
+  if (capture.status !== 200) throw new Error(`${hostname} marketing returned HTTP ${capture.status}; expected 200.`);
+  const issues = marketingHeaderShape(capture.headers);
+  if (issues.length) throw new Error(`${hostname} marketing header shape failed: ${issues.join(' ')}`);
 }
 
 export async function retry<T>(operation: (attempt: number) => Promise<T>, options: { attempts: number; intervalMs: number; sleep?: (milliseconds: number) => Promise<void>; onError?: (error: unknown, attempt: number) => void }): Promise<T> {
@@ -225,7 +266,107 @@ function tlsProbe(host: string, timeoutMs = 10_000): Promise<TlsCapture> {
   });
 }
 
-export const liveNetwork: Phase1Network = { http: httpsRequest, tls: tlsProbe };
+interface CurlResult { status: number | null; stdout: string; stderr: string; error?: Error }
+const curlFailure = (host: string, result: CurlResult) => `${host}: permissive curl failed (${result.status ?? 'unknown'}${result.stderr ? `: ${result.stderr.trim()}` : ''}${result.error ? `: ${result.error.message}` : ''}).`;
+const tlsAlert = (error: string) => /alert (?:handshake failure|unrecognized name|number 40)|unrecognized_name/i.test(error);
+
+export function permissiveCurl(host: string, pathname: string, run: (args: string[]) => CurlResult = (args) => spawnSync('curl', args, { encoding: 'utf8', timeout: 12_000 }), addresses: string[] = []): HttpCapture {
+  const marker = '\n__CATALYST_HTTP_STATUS__:';
+  const base = (output: string) => ['-sS', '-k', '--max-time', '10', '--dump-header', '-', '--output', output, '--write-out', `${marker}%{http_code}`];
+  const capture = (result: CurlResult): { status: number; headers: HeaderPair[]; bodySnippet?: string } => {
+    if (result.error || result.status !== 0) throw new Error(curlFailure(host, result));
+    const index = result.stdout.lastIndexOf(marker);
+    const raw = index >= 0 ? result.stdout.slice(0, index) : '';
+    const code = index >= 0 ? result.stdout.slice(index + marker.length).trim() : result.stdout.trim();
+    const status = Number(code);
+    if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error(`${host}: permissive curl returned an invalid HTTP status (${code || 'empty'}).`);
+    const separator = raw.indexOf('\r\n\r\n') >= 0 ? '\r\n\r\n' : '\n\n';
+    const split = raw.indexOf(separator);
+    const headerBlock = split >= 0 ? raw.slice(0, split) : raw;
+    const body = split >= 0 ? raw.slice(split + separator.length) : '';
+    const title = body.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
+    const bodySnippet = title ?? (body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || undefined);
+    const headers = headerBlock.split(/\r?\n/).flatMap((line) => {
+      const colon = line.indexOf(':');
+      if (colon < 1) return [];
+      const name = line.slice(0, colon).trim().toLowerCase();
+      return ['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via', 'cache-control', 'x-robots-tag'].includes(name) ? [{ name, value: line.slice(colon + 1).trim() }] : [];
+    });
+    return { status, headers, bodySnippet };
+  };
+  const direct = [[], ['--http1.1'], ['--tls-max', '1.2', '--http1.1'], ['--ipv4', '--http1.1'], ['--ipv6', '--http1.1']];
+  const directErrors: string[] = [];
+  for (const flags of direct) {
+    try { const result = capture(run([...base('/dev/null'), ...flags, `https://${host}${pathname}`])); return { status: result.status, headers: result.headers, transport: 'direct', tlsSni: host }; }
+    catch (error) { const detail = message(error); directErrors.push(detail); if (!tlsAlert(detail) && !(flags.includes('--ipv6') && directErrors.slice(0, -1).some(tlsAlert))) throw error; }
+  }
+  // A fatal SNI alert happens before -k can act. Keep the HTTP Host identical and try covered SNI/no-SNI transports.
+  if (host !== `a.b.${ZONE}`) throw new Error(directErrors.join(' '));
+  const fallbackAttempts: NonNullable<HttpCapture['fallbackAttempts']> = [];
+  const candidates: Array<{ target: string; flags: string[]; transport: 'covered-sni' | 'no-sni'; tlsSni?: string }> = [
+    { target: `anything.${ZONE}`, flags: ['--http1.1'], transport: 'covered-sni', tlsSni: `anything.${ZONE}` },
+    { target: `anything.${ZONE}`, flags: [], transport: 'covered-sni', tlsSni: `anything.${ZONE}` },
+    { target: ZONE, flags: ['--http1.1'], transport: 'covered-sni', tlsSni: ZONE },
+    { target: ZONE, flags: [], transport: 'covered-sni', tlsSni: ZONE },
+    ...addresses.map((address) => ({ target: address.includes(':') ? `[${address}]` : address, flags: ['--http1.1'], transport: 'no-sni' as const })),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const result = capture(run([...base('-'), ...candidate.flags, '--header', `Host: ${host}`, '--user-agent', 'CatalystLab-Phase1-Acceptance/1.0', `https://${candidate.target}${pathname}`]));
+      fallbackAttempts.push({ target: candidate.target, status: result.status, headers: result.headers, bodySnippet: result.bodySnippet });
+      if (result.status === 404) return { status: result.status, headers: result.headers, transport: candidate.transport, tlsSni: candidate.tlsSni, directErrors, fallbackAttempts };
+    } catch (error) { fallbackAttempts.push({ target: candidate.target, error: message(error) }); }
+  }
+  throw new Error(`${directErrors[0]} Covered-SNI/no-SNI fallback did not return 404 (${fallbackAttempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}${attempt.bodySnippet ? ` ${attempt.bodySnippet}` : ''}`).join('; ')}).`);
+}
+
+function diagnosticHeaders(headers: IncomingHttpHeaders): HeaderPair[] {
+  return Object.entries(headers).flatMap(([name, value]) => !['server', 'cf-ray', 'cf-mitigated', 'content-type', 'location', 'via', 'cache-control', 'x-robots-tag'].includes(name) || value === undefined ? [] : [{ name, value: Array.isArray(value) ? value.join(', ') : value }]);
+}
+
+function noSniHttp(address: string, host: string, pathname: string): Promise<HttpCapture> {
+  return new Promise((resolve, reject) => {
+    const request = https.request({ hostname: address, port: 443, path: pathname, method: 'GET', servername: '', rejectUnauthorized: false, agent: false, headers: { Host: host, 'User-Agent': 'CatalystLab-Phase1-Acceptance/1.0', Connection: 'close' } }, (response) => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      response.on('data', (chunk: Buffer) => { if (size < 16_384) { chunks.push(chunk.subarray(0, 16_384 - size)); size += Math.min(chunk.length, 16_384 - size); } });
+      response.on('error', reject);
+      response.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const title = body.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
+        const snippet = title ?? (body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || undefined);
+        resolve({ status: response.statusCode ?? 0, headers: diagnosticHeaders(response.headers), transport: 'no-sni', fallbackAttempts: [{ target: address, status: response.statusCode ?? 0, headers: diagnosticHeaders(response.headers), bodySnippet: snippet }] });
+      });
+    });
+    request.setTimeout(10_000, () => request.destroy(new Error(`${host}: no-SNI HTTPS request timed out after 10s.`)));
+    request.on('error', reject);
+    request.end();
+  });
+}
+
+async function curlInsecure(host: string, pathname: string): Promise<HttpCapture> {
+  let addresses: string[] = [];
+  if (host === `a.b.${ZONE}`) {
+    const ipv4 = await lookup(host, { all: true, family: 4 }).then((items) => items.map((item) => item.address)).catch(() => []);
+    const ipv6 = await resolve6(host).catch(() => []);
+    addresses = [...new Set([...ipv4.slice(0, 1), ...ipv6.slice(0, 1), ...ipv4.slice(1, 2)])];
+  }
+  try { return permissiveCurl(host, pathname, undefined, addresses); }
+  catch (error) {
+    if (!tlsAlert(message(error)) || !addresses.length) throw error;
+    const attempts: NonNullable<HttpCapture['fallbackAttempts']> = [];
+    for (const address of addresses) {
+      try {
+        const result = await noSniHttp(address, host, pathname);
+        attempts.push(...(result.fallbackAttempts ?? []));
+        if (result.status === 404) return { ...result, directErrors: [message(error)], fallbackAttempts: attempts };
+      } catch (noSniError) { attempts.push({ target: address, error: message(noSniError) }); }
+    }
+    throw new Error(`${message(error)} Explicit no-SNI HTTPS did not return 404 (${attempts.map((attempt) => `${attempt.target}: ${attempt.status ?? attempt.error ?? 'unknown'}${attempt.headers?.length ? ` [${attempt.headers.map((header) => `${header.name}=${header.value}`).join(', ')}]` : ''}${attempt.bodySnippet ? ` ${attempt.bodySnippet}` : ''}`).join('; ')}).`);
+  }
+}
+
+export const liveNetwork: Phase1Network = { http: (host, pathname, body = false, options) => options?.rejectUnauthorized === false ? curlInsecure(host, pathname) : httpsRequest(host, pathname, body), tls: tlsProbe };
 
 function routeFrom(raw: Record<string, unknown>): LiveRoute {
   return { id: typeof raw.id === 'string' ? raw.id : undefined, pattern: typeof raw.pattern === 'string' ? raw.pattern : undefined, script: typeof raw.script === 'string' ? raw.script : undefined };
@@ -388,24 +529,41 @@ export async function acceptPhase1(cloud: Phase1Cloud, network: Phase1Network, b
       ...PHASE1_TARGETS.filter((target) => target.key !== 'tenant').map((target) => ({ hostname: target.hostname, target })),
     ];
     const certificates = Object.fromEntries(await Promise.all(hosts.map(async ({ hostname }) => [hostname, await network.tls(hostname)] as const)));
+    const wildcard = `*.${ZONE}`;
+    for (const { hostname } of hosts) {
+      const certificate = certificates[hostname];
+      const names = certificate.subjectAltName?.split(',').map((name) => name.trim().replace(/^DNS:/i, '').toLowerCase()) ?? [];
+      if (!certificate.authorized || !names.includes(wildcard)) throw new Error(`${hostname}: TLS certificate must be authorized and explicitly cover ${wildcard} in its SAN.`);
+    }
     const healthResults = await Promise.all(hosts.map(async ({ hostname, target }) => health(hostname, target.worker, target.pattern, sha, await network.http(hostname, '/__health', true))));
     const root = await network.http(`anything.${ZONE}`, '/');
     if (root.status !== 404) throw new Error(`anything.${ZONE}/ returned HTTP ${root.status}; expected the intentional 404.`);
     if (!progressReported && process.env.GITHUB_ACTIONS === 'true') { console.log('::notice::Live API state, four health owners and first-level TLS passed; comparing marketing headers.'); progressReported = true; }
     const deeper = `a.b.${ZONE}`;
-    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; statuses?: number[]; reason?: string };
-    try {
-      await network.tls(deeper);
-      deeperResult = { hostname: deeper, tls: 'verified' };
-    } catch (error) { deeperResult = { hostname: deeper, tls: 'unavailable', reason: message(error) }; }
     const acceptanceIssues: string[] = [];
-    if (deeperResult.tls === 'verified') {
-      const statuses = await Promise.all(['/', '/__health'].map(async (pathname) => (await network.http(deeper, pathname)).status));
-      if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: TLS succeeded but HTTP returned ${statuses.join(', ')}; expected 404.`);
+    let deeperResult: { hostname: string; tls: 'verified' | 'unavailable'; http: number | null; statuses: number[]; requests?: Array<{ pathname: string; status: number; transport?: HttpCapture['transport']; tlsSni?: string; directErrors?: string[]; fallbackAttempts?: HttpCapture['fallbackAttempts'] }>; reason?: string } = { hostname: deeper, tls: 'unavailable', http: null, statuses: [] };
+    try {
+      const certificate = await network.tls(deeper);
+      if (certificate.authorized) { deeperResult.tls = 'verified'; acceptanceIssues.push(`${deeper}: strict TLS unexpectedly succeeded; expected certificate failure.`); }
+      else deeperResult.reason = 'TLS certificate was not authorized.';
+    } catch (error) { deeperResult.reason = message(error); }
+    try {
+      const paths = ['/', '/__health'];
+      const requests = await Promise.all(paths.map(async (pathname) => {
+        const capture = await network.http(deeper, pathname, false, { rejectUnauthorized: false });
+        return { pathname, status: capture.status, transport: capture.transport, tlsSni: capture.tlsSni, directErrors: capture.directErrors, fallbackAttempts: capture.fallbackAttempts };
+      }));
+      const statuses = requests.map((request) => request.status);
+      deeperResult.http = statuses[0];
       deeperResult.statuses = statuses;
-    }
+      deeperResult.requests = requests;
+      if (statuses.some((status) => status !== 404)) acceptanceIssues.push(`${deeper}: permissive HTTP returned ${statuses.join(', ')}; expected 404 for ${paths.join(', ')}.`);
+      if (statuses.every((status) => status === 404) && requests.some((request) => request.transport && request.transport !== 'direct')) acceptanceIssues.push(`${deeper}: permissive 404 used a different TLS SNI or no SNI; direct same-host curl -k did not reach HTTP.`);
+    } catch (error) { acceptanceIssues.push(`${deeper}: permissive HTTP 404 check failed (${message(error)}).`); }
     if (!deeperReported && process.env.GITHUB_ACTIONS === 'true') {
-      console.log(`::notice::${deeper}: ${deeperResult.tls === 'verified' ? `TLS verified; HTTP ${deeperResult.statuses?.join(', ')}` : `TLS unavailable; HTTP 404 check skipped (${deeperResult.reason})`}`);
+      const transport = deeperResult.requests?.map((request) => request.transport ?? 'unspecified').join(', ') ?? 'unavailable';
+      const reason = deeperResult.reason?.replace(/\s+/g, ' ').trim();
+      console.log(`::notice::${deeper}: strict TLS ${deeperResult.tls === 'verified' ? 'unexpectedly succeeded' : `failed as expected (${reason ?? 'no reason'})`}; permissive HTTP ${deeperResult.statuses.length ? deeperResult.statuses.join(', ') : 'unavailable'} (${transport})`);
       deeperReported = true;
     }
     const marketing = await captureMarketing(network, { attempts: 1, intervalMs: 0 });
@@ -438,6 +596,13 @@ async function baselineFrom(directory: string, sha: string, runId?: string): Pro
 
 async function summary(text: string): Promise<void> {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+}
+
+async function expiryConfirmed(directory: string): Promise<boolean> {
+  try {
+    const value = JSON.parse(await readFile(path.join(directory, 'expiry.json'), 'utf8')) as { status?: string; expiresOn?: string };
+    return value.status === 'confirmed' && typeof value.expiresOn === 'string' && !Number.isNaN(new Date(value.expiresOn).valueOf());
+  } catch { return false; }
 }
 
 async function expiry(token: string): Promise<void> {
@@ -483,8 +648,14 @@ async function main(args: string[]): Promise<void> {
   }
   const result = await acceptPhase1(cloud, liveNetwork, baseline, settings.sha, { onError: (error, attempt) => console.warn(`[phase1-live] acceptance attempt ${attempt}/18: ${message(error)}`) });
   await evidence(settings.evidenceDir, 'acceptance', result);
-  console.log('[phase1-live] LIVE-VERIFIED: 12 DNS records, four routes, four health owners, marketing headers and first-level TLS.');
-  await summary('- Phase 1 live acceptance passed: 12 DNS records, four routes, four health owners, marketing headers and first-level TLS.');
+  const criteria = '12 DNS records, four routes, four health owners, marketing headers, first-level TLS and deeper strict failure/permissive 404';
+  if (await expiryConfirmed(settings.evidenceDir)) {
+    console.log(`[phase1-live] LIVE-VERIFIED: ${criteria}; token expiry confirmed.`);
+    await summary(`- Phase 1 live acceptance passed: ${criteria}; token expiry confirmed.`);
+  } else {
+    console.log(`[phase1-live] Live acceptance 1–8 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+    await summary(`- Phase 1 live acceptance 1–8 passed: ${criteria}. Token expiry remains unconfirmed; Phase 1 remains open.`);
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
