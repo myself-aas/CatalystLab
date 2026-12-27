@@ -518,7 +518,7 @@ async function tokenDetail(token: string, directory: string): Promise<void> {
   await evidence(directory, 'token-detail', value);
   const identity = value.token?.name ? `${value.token.name} (${value.token.id})` : value.tokenId ?? 'not identified';
   const expiry = value.token?.expiresOn ?? (value.token?.expiryField === 'null' || value.token?.expiryField === 'absent' ? 'NONE' : 'unavailable');
-  const grants = value.token ? `${value.token.policyCount} policies; ${value.token.groupCount} permission groups from exact token detail` : 'not retrieved';
+  const grants = value.token ? `${value.token.policyCount} policies; ${value.token.groupCount} permission groups from exact token detail (${value.token.uniqueGroupIdCount} distinct IDs; ${value.token.uniqueGroupNameCount} distinct names)` : 'not retrieved';
   const catalog = value.catalog?.status === 'passed' ? `${value.catalog.groupCount} groups in the separate global catalog` : value.catalog?.status === 'blocked' ? `global catalog unavailable: ${value.catalog.issue}` : 'global catalog not requested';
   const headline = `Exact account token detail: ${identity}; endpoint=${value.endpoint ?? 'unavailable'}; credential=${value.credential ?? 'unavailable'}; ${grants}; expires_on=${expiry}; ${catalog}.`;
   console.log(`[phase1-live] ${headline}`);
@@ -528,7 +528,9 @@ async function tokenDetail(token: string, directory: string): Promise<void> {
   for (const [index, policy] of (value.token?.policies ?? []).entries()) {
     const names = policy.groups.map((group) => group.name ?? group.id ?? '(unnamed)');
     const resources = JSON.stringify(policy.resources ?? {});
-    await summary(`- Policy ${index + 1}: effect=${policy.effect ?? 'unavailable'}; groups=${policy.groupCount}; resources=${resources}.`);
+    const policyLine = `Policy ${index + 1}: effect=${policy.effect ?? 'unavailable'}; groups=${policy.groupCount}; resources=${resources}.`;
+    await summary(`- ${policyLine}`);
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::${policyLine.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     if (names.length <= 10) await summary(`  - Granted names: ${names.join(', ') || '(none)'}.`);
   }
   if (value.token?.policies.length) await summary(`<details><summary>Exact token-detail policies (grant data only; catalog is not merged)</summary>\n\n\`\`\`json\n${JSON.stringify(value.token.policies, null, 2)}\n\`\`\`\n\n</details>`);
@@ -543,7 +545,7 @@ async function credential(token: string, directory: string): Promise<void> {
   const identity = value.ci?.name ? `${value.ci.name} (${value.ci.id})` : value.identity.id ? value.identity.id : 'not identified';
   const expiry = value.ci?.expiryState === 'explicit' ? value.ci.expiresOn : value.ci?.expiryState === 'none' ? 'no expiry set' : 'unavailable';
   const scopes = value.scopeComparison?.actual.join(', ') || 'not enumerated';
-  const scopeSummary = value.scopeComparison ? `${value.scopeComparison.actual.length} permission groups; ${value.scopeComparison.missing.length} intended missing; ${value.scopeComparison.extra.length} extra` : 'not enumerated';
+  const scopeSummary = value.scopeComparison ? `${value.detail?.groupCount ?? value.scopeComparison.actual.length} raw permission groups; ${value.scopeComparison.actual.length} distinct names; ${value.scopeComparison.missing.length} intended missing; ${value.scopeComparison.extra.length} extra names` : 'not enumerated';
   console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
   if (value.detail) {
     const detail = `Grant source: ${value.detail.endpoint}; credential=${value.detail.credential}; ${value.detail.policyCount ?? 'unknown'} policies; ${value.detail.groupCount ?? 'unknown'} groups; global catalog used only for names=${value.detail.catalogUsed}.`;
@@ -563,7 +565,7 @@ async function credential(token: string, directory: string): Promise<void> {
   for (const warning of value.warnings) console.log(`[phase1-live] ${warning}`);
   for (const issue of value.issues) console.log(`[phase1-live] ${issue}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
-    const line = `CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}. ${value.issues.join(' ')}${value.listing.reason ? ` ${value.listing.reason}` : ''}${value.throwaway.attempted ? ` Temporary read token: created=${value.throwaway.created}, revoked=${value.throwaway.revoked}.` : ''}${value.ci?.lastUsedOn ? ` CI last_used_on: ${value.ci.lastUsedOn}; reference match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.` : ''}`;
+    const line = `CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}. ${value.issues.join(' ')}${value.detail ? ` Grant source: ${value.detail.endpoint}; credential=${value.detail.credential}; catalog used only for names=${value.detail.catalogUsed}.` : ''}${value.listing.reason ? ` ${value.listing.reason}` : ''}${value.throwaway.attempted ? ` Temporary read token: created=${value.throwaway.created}, revoked=${value.throwaway.revoked}.` : ''}${value.ci?.lastUsedOn ? ` CI last_used_on: ${value.ci.lastUsedOn}; reference match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.` : ''}`;
     console.log(`::${value.status === 'passed' ? 'notice' : 'warning'}::${line.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
     for (const warning of value.warnings) console.log(`::warning::${warning.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }

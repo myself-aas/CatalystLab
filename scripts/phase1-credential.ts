@@ -24,7 +24,7 @@ export interface TokenDetailInspection {
   attempts: Array<{ credential: 'separate-read' | 'ci-self'; status: 'passed' | 'blocked'; issue?: string }>;
   token?: {
     id: string; name?: string; status?: string; issuedOn?: string; expiryField: 'absent' | 'null' | 'present' | 'invalid'; expiresOn?: string;
-    policyCount: number; groupCount: number;
+    policyCount: number; groupCount: number; uniqueGroupIdCount: number; uniqueGroupNameCount: number;
     policies: Array<{ effect?: string; groupCount: number; groups: Array<{ id?: string; name?: string; scopes?: string[] }>; resources?: Record<string, string> }>;
   };
   catalog?: { endpoint: string; status: 'passed' | 'blocked'; groupCount?: number; issue?: string };
@@ -320,7 +320,8 @@ export async function inspectTokenDetail(options: { token: string; readToken?: s
   });
   const expiry = raw.expires_on;
   const expiryField = expiry === undefined ? 'absent' : expiry === null ? 'null' : iso(expiry) ? 'present' : 'invalid';
-  result.token = { id: tokenId, ...(text(raw.name) ? { name: text(raw.name) } : {}), ...(text(raw.status) ? { status: text(raw.status) } : {}), ...(iso(raw.issued_on) ? { issuedOn: iso(raw.issued_on) } : {}), expiryField, ...(iso(expiry) ? { expiresOn: iso(expiry) } : {}), policyCount: rawPolicies?.length ?? 0, groupCount: policies.reduce((total, policy) => total + policy.groupCount, 0), policies };
+  const groups = policies.flatMap((policy) => policy.groups);
+  result.token = { id: tokenId, ...(text(raw.name) ? { name: text(raw.name) } : {}), ...(text(raw.status) ? { status: text(raw.status) } : {}), ...(iso(raw.issued_on) ? { issuedOn: iso(raw.issued_on) } : {}), expiryField, ...(iso(expiry) ? { expiresOn: iso(expiry) } : {}), policyCount: rawPolicies?.length ?? 0, groupCount: policies.reduce((total, policy) => total + policy.groupCount, 0), uniqueGroupIdCount: new Set(groups.map((group) => group.id).filter((id): id is string => Boolean(id))).size, uniqueGroupNameCount: new Set(groups.map((group) => group.name).filter((name): name is string => Boolean(name))).size, policies };
   if (!rawPolicies) result.issues.push('Cloudflare token detail did not include a policies array; grants cannot be assessed.');
   if (expiryField === 'invalid') result.issues.push('Cloudflare token detail returned an invalid expires_on value.');
   if (options.includeCatalog) {

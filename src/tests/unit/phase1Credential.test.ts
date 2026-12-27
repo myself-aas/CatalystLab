@@ -89,6 +89,14 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
+  it('reports raw and distinct grant counts separately when policies repeat a permission', async () => {
+    const target = 'duplicate-fixture';
+    const group = { id: 'same-id', name: 'Same permission' };
+    const fixture = fake({ detail: { [target]: { id: target, policies: [{ permission_groups: [group] }, { permission_groups: [group] }] } } });
+    const result = await inspectTokenDetail({ token: 'fixture-routing', tokenId: target, fetchImpl: fixture.fetcher });
+    expect(result.token).toMatchObject({ policyCount: 2, groupCount: 2, uniqueGroupIdCount: 1, uniqueGroupNameCount: 1 });
+  });
+
   it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
     const fixture = fake();
     const result = await audit(fixture);
