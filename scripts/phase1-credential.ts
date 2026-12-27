@@ -262,12 +262,12 @@ export async function auditCredential(options: { token: string; readToken?: stri
       if (audit.ci.expiryState === 'none') {
         try {
           const detail = raw.get(audit.ci.id) ?? {};
-          const expiresOn = new Date((options.now ?? new Date()).valueOf() + 90 * 24 * 60 * 60 * 1000).toISOString();
+          const expiresOn = new Date((options.now ?? new Date()).valueOf() + 90 * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
           const body = { name: audit.ci.name, policies: updatePolicies(detail.policies), ...(text(detail.status) ? { status: text(detail.status) } : {}), ...(detail.condition !== undefined ? { condition: detail.condition } : {}), ...(text(detail.not_before) ? { not_before: text(detail.not_before) } : {}), expires_on: expiresOn };
           if (!body.name) throw new Error('CI token name was unavailable; refusing to update expiry.');
           await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, writeToken, fetchImpl, { method: 'PUT', body, includeErrorMessage: true });
           const refreshed = token((await cloudflare(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/${audit.ci.id}`, detailToken, fetchImpl)).result);
-          if (refreshed.expiryState !== 'explicit' || refreshed.expiresOn !== expiresOn) throw new Error('Cloudflare did not confirm the requested expiry after update.');
+          if (refreshed.expiryState !== 'explicit' || !refreshed.expiresOn || new Date(refreshed.expiresOn).valueOf() !== new Date(expiresOn).valueOf()) throw new Error('Cloudflare did not confirm the requested expiry after update.');
           audit.ci = mergeToken(audit.ci, refreshed);
           audit.mutation.actions.push(`Set CI token ${audit.ci.name ?? audit.ci.id} expiry to ${expiresOn} (90 days${separateWrite ? '' : '; used its existing verified Account API Tokens Write permission without changing scopes'}).`);
         } catch (error) { audit.mutation.errors.push(`Expiry update failed: ${message(error)}`); }

@@ -156,7 +156,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.ci?.expiresOn).toBe('2030-04-01T12:00:00.000Z');
     expect(result.legacy).toBeUndefined();
     expect(result.mutation.actions).toEqual([expect.stringContaining('90 days'), expect.stringContaining('Revoked legacy token raspy-wildflower-87d1')]);
-    expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: FUTURE, policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
+    expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: '2030-04-01T12:00:00Z', policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
     expect(fixture.updated?.policies).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'policy-fixture' })]));
     expect(fixture.calls.filter((call) => call.method !== 'GET')).toEqual([expect.objectContaining({ method: 'PUT', authorization: 'Bearer fixture-write', url: expect.stringContaining(CI) }), expect.objectContaining({ method: 'DELETE', authorization: 'Bearer fixture-write', url: expect.stringContaining(LEGACY_TOKEN_ID) })]);
   });
