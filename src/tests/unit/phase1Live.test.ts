@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { reservedLabels, type DnsBaseline, type DnsRecord } from '../../../scripts/phase0-baseline';
 import { CloudflareApiError, type LiveDomain, type LiveRoute, type LiveState } from '../../../scripts/phase1-routing';
-import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, marketingHeaderShape, normalizeHeaders, permissiveCurl, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
+import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, curlHttpCode, fetchTokenExpiry, marketingHeaderShape, normalizeHeaders, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_TOKEN_ID, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
 
 const ZONE = 'catalystlab.tech';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -51,19 +51,14 @@ function fakeCloud(options: { populated?: boolean; auto?: boolean; failTenant?: 
   return { cloud, operations, state, setRecords(value: DnsRecord[]) { records = value; }, setRoutes(value: LiveRoute[]) { routes = value; }, setDomains(value: LiveDomain[]) { currentDomains = value; } };
 }
 
-function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; deeperHttpError?: boolean; hookOwner?: string; marketingDrift?: boolean; marketingVolatile?: boolean; marketingStatus?: number; certificateSan?: string } = {}) {
+function fakeNetwork(options: { deeperCode?: string; deeperCurlError?: boolean; hookOwner?: string; marketingDrift?: boolean; marketingVolatile?: boolean; marketingStatus?: number; certificateSan?: string } = {}) {
   const calls: string[] = [];
   const network: Phase1Network = {
-    async http(host, pathname, body, settings) {
-      calls.push(`http:${host}${pathname}${settings?.rejectUnauthorized === false ? ':insecure' : ''}`);
+    async http(host, pathname, body) {
+      calls.push(`http:${host}${pathname}`);
       if (marketingHosts.includes(host)) {
         const marketing = options.marketingVolatile ? headers('ray-2', 'Fri, 02 Jan 2026 00:00:00 GMT', 'token-2', 77, '2', 604801) : headers();
         return { status: options.marketingStatus ?? 200, headers: options.marketingDrift ? [...marketing, { name: 'X-Changed', value: 'yes' }] : marketing };
-      }
-      if (host === `a.b.${ZONE}`) {
-        if (settings?.rejectUnauthorized !== false) throw new Error('fixture: strict HTTP should not be used for the deeper hostname');
-        if (options.deeperHttpError) throw new Error('fixture: permissive transport failed');
-        return { status: options.deeperStatus ?? 404, headers: [], transport: 'direct' };
       }
       if (pathname === '/') return { status: 404, headers: [] };
       const target = host === `anything.${ZONE}` ? PHASE1_TARGETS[3] : PHASE1_TARGETS.find((item) => item.hostname === host);
@@ -72,8 +67,13 @@ function fakeNetwork(options: { deeperTls?: boolean; deeperStatus?: number; deep
     },
     async tls(host) {
       calls.push(`tls:${host}`);
-      if (host === `a.b.${ZONE}` && options.deeperTls !== true) throw new Error('fixture: certificate not valid for deeper hostname');
+      if (host === `a.b.${ZONE}`) throw new Error('fixture: the deeper hostname must only use ordinary curl');
       return { authorized: true, protocol: 'TLSv1.3', subject: ZONE, issuer: 'fixture CA', subjectAltName: options.certificateSan ?? `DNS:${ZONE}, DNS:*.${ZONE}`, validFrom: '2026-01-01', validTo: '2027-01-01', fingerprint256: 'fixture' };
+    },
+    async curl(host) {
+      calls.push(`curl:${host}`);
+      if (options.deeperCurlError) throw new Error('fixture: curl could not start');
+      return options.deeperCode ?? '000';
     },
   };
   return { network, calls };
@@ -156,98 +156,86 @@ describe('Phase 1 live orchestration', () => {
     expect(fake.operations.filter((operation) => operation.startsWith('delete:'))).toEqual([]);
   });
 
-  it('accepts 12 records, four owners, first-level TLS and deeper strict failure followed by permissive 404', async () => {
+  it('accepts 12 records, four owners, first-level TLS and deeper ordinary curl 000', async () => {
     const fake = fakeCloud();
-    const network = fakeNetwork({ deeperTls: false });
+    const network = fakeNetwork();
     const baseline = await preflight(fake, network.network);
     await applyPhase1(fake.cloud, baseline, SHA, { attempts: 1, intervalMs: 0 });
     const result = await acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 });
-    expect(result).toMatchObject({ status: 'passed', dnsRecords: 12, workerRoutes: 4, deeper: { tls: 'unavailable', http: 404, statuses: [404, 404] } });
+    expect(result).toMatchObject({ status: 'passed', dnsRecords: 12, workerRoutes: 4, deeper: { hostname: `a.b.${ZONE}`, http: '000' } });
     expect(result.health).toEqual(expect.arrayContaining([
       { hostname: `anything.${ZONE}`, status: 200, worker: 'tenant-router', buildSha: SHA },
       { hostname: `hooks.${ZONE}`, status: 200, worker: 'webhook-in', buildSha: SHA },
       { hostname: `api.${ZONE}`, status: 200, worker: 'deploy-api', buildSha: SHA },
       { hostname: `auth.${ZONE}`, status: 200, worker: 'oauth-callback', buildSha: SHA },
     ]));
-    expect(network.calls.filter((call) => call.includes(`a.b.${ZONE}`))).toEqual([`tls:a.b.${ZONE}`, `http:a.b.${ZONE}/:insecure`, `http:a.b.${ZONE}/__health:insecure`]);
+    expect(network.calls.filter((call) => call.includes(`a.b.${ZONE}`))).toEqual([`curl:a.b.${ZONE}`]);
   });
 
-  it('fails if deeper strict TLS succeeds even when permissive HTTP returns 404', async () => {
+  it.each(['200', '403', '404'])('fails immediately when deeper ordinary curl receives HTTP %s', async (deeperCode) => {
     const fake = fakeCloud({ populated: true });
-    const network = fakeNetwork({ deeperTls: true });
-    const baseline = await preflight(fake, network.network);
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('strict TLS unexpectedly succeeded; expected certificate failure');
-    expect(network.calls).toContain(`http:a.b.${ZONE}/:insecure`);
-  });
-
-  it('fails finite acceptance when deeper TLS fails but permissive HTTP is not 404', async () => {
-    const fake = fakeCloud({ populated: true });
-    const network = fakeNetwork({ deeperTls: false, deeperStatus: 200 });
+    const network = fakeNetwork({ deeperCode });
     const baseline = await preflight(fake, network.network);
     const onError = vi.fn();
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 2, intervalMs: 0, onError })).rejects.toThrow('permissive HTTP returned 200, 200; expected 404');
-    expect(onError).toHaveBeenCalledTimes(2);
+    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 2, intervalMs: 0, onError })).rejects.toThrow(`ordinary curl returned ${deeperCode}; expected 000 (no HTTP response — rejected at TLS)`);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(network.calls.filter((call) => call.includes(`a.b.${ZONE}`))).toEqual([`curl:a.b.${ZONE}`]);
   });
 
-  it('fails rather than skips when permissive deeper HTTP cannot connect', async () => {
+  it('fails when curl cannot run or returns no code, rather than skipping the criterion', async () => {
     const fake = fakeCloud({ populated: true });
-    const network = fakeNetwork({ deeperTls: false, deeperHttpError: true });
-    const baseline = await preflight(fake, network.network);
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('permissive HTTP 404 check failed (fixture: permissive transport failed)');
+    const failed = fakeNetwork({ deeperCurlError: true });
+    const baseline = await preflight(fake, failed.network);
+    await expect(acceptPhase1(fake.cloud, failed.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('ordinary curl failed (fixture: curl could not start)');
+    const empty = fakeNetwork({ deeperCode: '' });
+    await expect(acceptPhase1(fake.cloud, empty.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('ordinary curl returned (empty); expected 000');
   });
 
-  it('does not count a 404 from a different TLS SNI as direct same-host permissive acceptance', async () => {
-    const fake = fakeCloud({ populated: true });
-    const network = fakeNetwork({ deeperTls: false });
-    const baseline = await preflight(fake, network.network);
-    const original = network.network.http;
-    network.network.http = async (host, pathname, body, options) => {
-      const capture = await original(host, pathname, body, options);
-      return host === `a.b.${ZONE}` ? { ...capture, transport: 'covered-sni' } : capture;
-    };
-    await expect(acceptPhase1(fake.cloud, network.network, baseline, SHA, { attempts: 1, intervalMs: 0 })).rejects.toThrow('direct same-host curl -k did not reach HTTP');
-  });
-
-  it('uses direct permissive curl when the deeper hostname returns HTTP', () => {
-    const run = vi.fn((_args: string[]) => ({ status: 0, stdout: '404', stderr: '' }));
-    expect(permissiveCurl(`a.b.${ZONE}`, '/', run)).toMatchObject({ status: 404, transport: 'direct', tlsSni: `a.b.${ZONE}` });
+  it('runs ordinary curl exactly once and returns 000 even when curl exits for TLS failure', () => {
+    const run = vi.fn((_args: string[]) => ({ status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' }));
+    expect(curlHttpCode(`a.b.${ZONE}`, run)).toBe('000');
     expect(run).toHaveBeenCalledTimes(1);
-    expect(run.mock.calls[0][0]).toContain(`https://a.b.${ZONE}/`);
+    expect(run).toHaveBeenCalledWith(['-s', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '10', `https://a.b.${ZONE}`]);
   });
 
-  it('uses a covered SNI only after direct deeper SNI receives fatal TLS alerts, preserving the HTTP Host', () => {
-    const run = vi.fn((args: string[]) => args.includes(`https://anything.${ZONE}/`) ? { status: 0, stdout: '404', stderr: '' } : args.includes('--ipv6') ? { status: 7, stdout: '000', stderr: 'Failed to connect to a.b.catalystlab.tech port 443: Couldn’t connect to server' } : { status: 35, stdout: '000', stderr: 'curl: (35) OpenSSL: sslv3 alert handshake failure' });
-    const result = permissiveCurl(`a.b.${ZONE}`, '/', run);
-    expect(result).toMatchObject({ status: 404, transport: 'covered-sni', tlsSni: `anything.${ZONE}` });
-    expect(result.directErrors).toHaveLength(5);
-    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['-k', '--header', `Host: a.b.${ZONE}`, `https://anything.${ZONE}/`]));
+  it('reports HTTP codes verbatim and does not retry, change SNI or ignore certificate validation', () => {
+    for (const code of ['200', '403', '404']) {
+      const run = vi.fn((_args: string[]) => ({ stdout: `${code}\n` }));
+      expect(curlHttpCode(`a.b.${ZONE}`, run)).toBe(code);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(run.mock.calls[0][0]).not.toContain('-k');
+    }
+    const failed = vi.fn(() => ({ stdout: '', error: new Error('curl unavailable') }));
+    expect(() => curlHttpCode(`a.b.${ZONE}`, failed)).toThrow('ordinary curl failed (curl unavailable)');
   });
 
-  it('tries covered apex and no-SNI IP transports only after deeper SNI alerts, preserving Host', () => {
-    const run = vi.fn((args: string[]) => {
-      const url = args.at(-1) ?? '';
-      if (url.startsWith(`https://a.b.${ZONE}/`)) return { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' };
-      if (url.startsWith('https://192.0.2.1/')) return { status: 0, stdout: '404', stderr: '' };
-      return { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' };
-    });
-    const result = permissiveCurl(`a.b.${ZONE}`, '/', run, ['192.0.2.1']);
-    expect(result).toMatchObject({ status: 404, transport: 'no-sni' });
-    expect(result.fallbackAttempts).toEqual(expect.arrayContaining([{ target: `anything.${ZONE}`, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }, { target: ZONE, status: 403, headers: [{ name: 'server', value: 'cloudflare' }] }]));
-    expect(run.mock.calls.at(-1)?.[0]).toEqual(expect.arrayContaining(['--header', `Host: a.b.${ZONE}`, 'https://192.0.2.1/']));
+  it('reads routing-token expiry from the exact account endpoint using only the optional read token', async () => {
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: { id: PHASE1_TOKEN_ID, issued_on: '2026-12-24T12:34:56Z', expires_on: '2027-01-23T12:34:56Z' } }), { status: 200 }));
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toEqual({ status: 'confirmed', tokenId: PHASE1_TOKEN_ID, issuedOn: '2026-12-24T12:34:56.000Z', expiresOn: '2027-01-23T12:34:56.000Z', source: `Cloudflare GET /accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}` });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}`, expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer fixture-read' }) }));
   });
 
-  it('does not hide DNS failures or non-404 HTTP responses with a covered-SNI fallback', () => {
-    const dns = vi.fn(() => ({ status: 6, stdout: '000', stderr: 'Could not resolve host' }));
-    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', dns)).toThrow('Could not resolve host');
-    expect(dns).toHaveBeenCalledTimes(1);
-    const wrong = vi.fn(() => ({ status: 0, stdout: '403', stderr: '' }));
-    expect(permissiveCurl(`a.b.${ZONE}`, '/', wrong)).toMatchObject({ status: 403, transport: 'direct' });
-    expect(wrong).toHaveBeenCalledTimes(1);
+  it('derives expiry only from an exact API issuance and the known 30-day TTL when expires_on is absent', async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { issued_on: '2026-12-24T12:34:56Z' } }), { status: 200 }));
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ expiresOn: '2027-01-23T12:34:56.000Z', source: expect.stringContaining('issued_on + confirmed 30-day TTL') });
   });
 
-  it('reports fallback 403 diagnostics instead of treating them as 404', () => {
-    const run = vi.fn((args: string[]) => args.at(-1)?.startsWith(`https://a.b.${ZONE}/`) ? { status: 35, stdout: '000', stderr: 'curl: (35) sslv3 alert handshake failure' } : { status: 0, stdout: 'HTTP/1.1 403 Forbidden\r\nServer: cloudflare\r\n\n__CATALYST_HTTP_STATUS__:403', stderr: '' });
-    expect(() => permissiveCurl(`a.b.${ZONE}`, '/', run)).toThrow('anything.catalystlab.tech: 403 [server=cloudflare]');
+  it('falls back to token verification only when no separate read token was supplied', async () => {
+    const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => String(input).endsWith('/user/tokens/verify') ? new Response(JSON.stringify({ success: true, result: { id: PHASE1_TOKEN_ID, status: 'active', expires_on: '2027-01-23T12:34:56Z' } }), { status: 200 }) : new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 401 }));
+    await expect(fetchTokenExpiry('fixture-routing', undefined, fetcher)).resolves.toMatchObject({ expiresOn: '2027-01-23T12:34:56.000Z', source: 'Cloudflare GET /user/tokens/verify' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    fetcher.mockClear();
+    const denied = vi.fn(async () => new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 403 }));
+    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', denied)).rejects.toThrow('HTTP 403');
+    expect(denied).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not infer a date from invalid, empty or unrelated token responses', async () => {
+    for (const result of [{ expires_on: '2027-01-23' }, { expires_on: '2027-02-30T12:34:56Z' }, { expires_on: null, issued_on: '2026-12-24T12:34:56Z' }, {}, { id: 'different-token', expires_on: '2027-01-23T12:34:56Z' }]) {
+      const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result }), { status: 200 }));
+      await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).rejects.toThrow();
+    }
   });
 
   it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
@@ -346,6 +334,7 @@ describe('Phase 1 live orchestration', () => {
     expect(workflow).toContain(`CLOUDFLARE_ACCOUNT_ID: '${PHASE1_ACCOUNT_ID}'`);
     expect(workflow).toContain(`CLOUDFLARE_ZONE_ID: '${PHASE1_ZONE_ID}'`);
     expect(workflow).toContain('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}');
+    expect(workflow).toContain('CLOUDFLARE_TOKEN_READ_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_READ_API_TOKEN }}');
     expect(workflow).toContain('if [ "${CONFIRMATION:-}" != \'APPLY\' ]');
     expect(workflow).toContain('node-version-file: .nvmrc');
     expect(workflow).toContain('npx wrangler whoami --json');
