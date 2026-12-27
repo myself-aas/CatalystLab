@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { reservedLabels, type DnsBaseline, type DnsRecord } from '../../../scripts/phase0-baseline';
 import { CloudflareApiError, type LiveDomain, type LiveRoute, type LiveState } from '../../../scripts/phase1-routing';
-import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, curlHttpCode, fetchTokenExpiry, marketingHeaderShape, normalizeHeaders, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_TOKEN_ID, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
+import { acceptPhase1, applyPhase1, auditPreflight, compareMarketing, curlHttpCode, marketingHeaderShape, normalizeHeaders, PHASE1_ACCOUNT_ID, PHASE1_TARGETS, PHASE1_ZONE_ID, preflightPhase1, retry, safeHeaders, type HeaderPair, type Phase1Baseline, type Phase1Cloud, type Phase1Network, type Phase1Target } from '../../../scripts/phase1-live';
 
 const ZONE = 'catalystlab.tech';
 const SHA = '0123456789abcdef0123456789abcdef01234567';
@@ -209,47 +209,6 @@ describe('Phase 1 live orchestration', () => {
     expect(() => curlHttpCode(`a.b.${ZONE}`, failed)).toThrow('ordinary curl failed (curl unavailable)');
   });
 
-  it('reads routing-token expiry from the exact account endpoint using only the optional read token', async () => {
-    const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({ success: true, result: { id: PHASE1_TOKEN_ID, issued_on: '2026-12-24T12:34:56Z', expires_on: '2027-01-23T12:34:56Z' } }), { status: 200 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toEqual({ status: 'confirmed', tokenId: PHASE1_TOKEN_ID, issuedOn: '2026-12-24T12:34:56.000Z', expiresOn: '2027-01-23T12:34:56.000Z', expiryField: 'present', source: `Cloudflare GET /accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}` });
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher).toHaveBeenCalledWith(`https://api.cloudflare.com/client/v4/accounts/${PHASE1_ACCOUNT_ID}/tokens/${PHASE1_TOKEN_ID}`, expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer fixture-read' }) }));
-  });
-
-  it('reports a conditional 30-day date without confirming expiry when Cloudflare omits expires_on', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { name: 'clab-ops', status: 'active', issued_on: '2026-10-30T23:27:33Z' } }), { status: 200 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ status: 'unconfirmed', expiryField: 'absent', derivedExpiry: '2026-11-29T23:27:33.000Z', name: 'clab-ops', cloudflareStatus: 'active', reason: expect.stringContaining('conditional, not an API-confirmed expiry') });
-  });
-
-  it('reports explicit null expiry as unconfirmed and does not infer a date', async () => {
-    const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result: { expires_on: null, issued_on: '2026-12-24T12:34:56Z' } }), { status: 200 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).resolves.toMatchObject({ status: 'unconfirmed', expiryField: 'null', reason: expect.stringContaining('explicitly returned null') });
-  });
-
-  it('falls back to token verification only when no separate read token was supplied', async () => {
-    const fetcher = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => String(input).endsWith('/user/tokens/verify') ? new Response(JSON.stringify({ success: true, result: { id: PHASE1_TOKEN_ID, status: 'active', expires_on: '2027-01-23T12:34:56Z' } }), { status: 200 }) : new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 401 }));
-    await expect(fetchTokenExpiry('fixture-routing', undefined, fetcher)).resolves.toMatchObject({ expiresOn: '2027-01-23T12:34:56.000Z', source: 'Cloudflare GET /user/tokens/verify' });
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    fetcher.mockClear();
-    const denied = vi.fn(async () => new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 403 }));
-    await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', denied)).rejects.toThrow('HTTP 403');
-    expect(denied).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not infer a date from invalid, empty or unrelated token responses', async () => {
-    for (const result of [{ expires_on: '2027-01-23' }, { expires_on: '2027-02-30T12:34:56Z' }, {}, { id: 'different-token', expires_on: '2027-01-23T12:34:56Z' }]) {
-      const fetcher = vi.fn(async () => new Response(JSON.stringify({ success: true, result }), { status: 200 }));
-      await expect(fetchTokenExpiry('fixture-routing', 'fixture-read', fetcher)).rejects.toThrow();
-    }
-  });
-
-  it('requires verification fallback to identify the exact target token', async () => {
-    for (const result of [{ status: 'active', expires_on: '2027-01-23T12:34:56Z' }, { id: 'different-token', status: 'active', expires_on: '2027-01-23T12:34:56Z' }]) {
-      const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/user/tokens/verify') ? new Response(JSON.stringify({ success: true, result }), { status: 200 }) : new Response(JSON.stringify({ success: false, errors: [{ code: 1000 }] }), { status: 401 }));
-      await expect(fetchTokenExpiry('fixture-routing', undefined, fetcher)).rejects.toThrow(/target token ID|different token ID/);
-    }
-  });
-
   it('requires the actual first-level certificate SAN to cover the wildcard', async () => {
     const fake = fakeCloud({ populated: true });
     const network = fakeNetwork({ certificateSan: `DNS:${ZONE}, DNS:anything.${ZONE}` });
@@ -347,6 +306,9 @@ describe('Phase 1 live orchestration', () => {
     expect(workflow).toContain(`CLOUDFLARE_ZONE_ID: '${PHASE1_ZONE_ID}'`);
     expect(workflow).toContain('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}');
     expect(workflow).toContain('CLOUDFLARE_TOKEN_READ_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_READ_API_TOKEN }}');
+    expect(workflow).toContain('npm run phase1:live -- credential');
+    expect(workflow).not.toContain('CLOUDFLARE_TOKEN_WRITE_API_TOKEN');
+    expect(workflow).not.toContain('PHASE1_CREDENTIAL_CONFIRMATION');
     expect(workflow).toContain('if [ "${CONFIRMATION:-}" != \'APPLY\' ]');
     expect(workflow).toContain('node-version-file: .nvmrc');
     expect(workflow).toContain('npx wrangler whoami --json');

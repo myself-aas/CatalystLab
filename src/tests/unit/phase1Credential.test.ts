@@ -1,0 +1,210 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, INTENDED_PERMISSIONS, LEGACY_TOKEN_ID, PHASE1_ACCOUNT_ID, PHASE1_REFERENCE_RUN } from '../../../scripts/phase1-credential';
+
+const CI = 'ci-token-fixture';
+const NOW = new Date('2030-01-01T12:00:00Z');
+const FUTURE = '2030-04-01T12:00:00.000Z';
+const scopes = ['Workers Routes Write', 'DNS Write', 'Workers Scripts Write', 'Zone Read', 'SSL and Certificates Read'];
+const policy = (names = scopes) => [{ effect: 'allow', id: 'policy-fixture', permission_groups: names.map((name, index) => ({ id: `permission-${index}`, name })), resources: { [`com.cloudflare.api.account.zone.fixture`]: '*' } }];
+const ci = (extras: Record<string, unknown> = {}) => ({ id: CI, name: EXPECTED_CI_TOKEN_NAME, status: 'active', issued_on: '2026-10-01T00:00:00Z', last_used_on: '2026-12-27T12:42:00Z', policies: policy(), ...extras });
+const legacy = (extras: Record<string, unknown> = {}) => ({ id: LEGACY_TOKEN_ID, name: 'raspy-wildflower-87d1', status: 'active', issued_on: '2026-10-30T23:27:33Z', ...extras });
+
+function fake(options: { tokens?: Array<Record<string, unknown>>; detail?: Record<string, Record<string, unknown>>; verification?: Record<string, unknown>; listingStatus?: number; detailStatus?: number; updateStatus?: number; deleteStatus?: number; verificationStatus?: number; permissionNames?: Array<Record<string, unknown>> } = {}) {
+  const tokens = options.tokens ?? [ci({ expires_on: FUTURE })];
+  let current = structuredClone(tokens);
+  let updated: Record<string, unknown> | undefined;
+  const calls: Array<{ method: string; url: string; authorization?: string; body?: Record<string, unknown> }> = [];
+  const response = (result: unknown, status = 200) => new Response(JSON.stringify(status >= 400 ? { success: false, errors: [{ code: 1000 }] } : { success: true, result }), { status });
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    const headers = new Headers(init?.headers);
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined;
+    calls.push({ method, url, authorization: headers.get('Authorization') ?? undefined, ...(body ? { body } : {}) });
+    if (url.endsWith('/user/tokens/verify') || url.endsWith(`/accounts/${PHASE1_ACCOUNT_ID}/tokens/verify`)) return response(options.verification ?? { id: CI, status: 'active' }, options.verificationStatus ?? 200);
+    if (url.includes('/permission_groups')) return response(options.permissionNames ?? []);
+    if (url.includes('/tokens?')) return response(current, options.listingStatus ?? 200);
+    const id = url.split('/').at(-1)!;
+    if (method === 'PUT') {
+      if (options.updateStatus) return response(null, options.updateStatus);
+      updated = body;
+      current = current.map((item) => item.id === id ? { ...item, ...(body ?? {}) } : item);
+      return response(current.find((item) => item.id === id));
+    }
+    if (method === 'DELETE') {
+      if (options.deleteStatus) return response(null, options.deleteStatus);
+      current = current.filter((item) => item.id !== id);
+      return response({ id });
+    }
+    if (options.detailStatus) return response(null, options.detailStatus);
+    return response(options.detail?.[id] ?? current.find((item) => item.id === id) ?? {});
+  });
+  return { fetcher, calls, get updated() { return updated; } };
+}
+
+const audit = (fixture: ReturnType<typeof fake>, options: { confirmation?: string; readToken?: string; writeToken?: string; token?: string } = {}) => auditCredential({ token: options.token ?? 'fixture-routing', readToken: options.readToken ?? 'fixture-read', writeToken: options.writeToken, confirmation: options.confirmation, now: NOW, fetchImpl: fixture.fetcher });
+
+describe('Phase 1 CI credential hygiene', () => {
+  it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
+    const fixture = fake();
+    const result = await audit(fixture);
+    expect(result.status).toBe('passed');
+    expect(result.identity).toMatchObject({ method: 'verify', id: CI, name: EXPECTED_CI_TOKEN_NAME });
+    expect(result.ci).toMatchObject({ id: CI, expiryState: 'explicit', expiresOn: FUTURE });
+    expect(result.scopeComparison).toEqual({ intended: INTENDED_PERMISSIONS, actual: scopes.toSorted(), missing: [], extra: [] });
+    expect(credentialHygienePassed(result, NOW)).toBe(true);
+    expect(fixture.calls[0]).toMatchObject({ method: 'GET', authorization: 'Bearer fixture-read' });
+    expect(fixture.calls.find((call) => call.url.endsWith('/tokens/verify'))).toMatchObject({ authorization: 'Bearer fixture-routing' });
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it.each([undefined, null])('treats omitted or null expires_on as no expiry set, never a derived date (%s)', async (expiry) => {
+    const fixture = fake({ tokens: [ci({ ...(expiry === undefined ? {} : { expires_on: expiry }) })] });
+    const result = await audit(fixture);
+    expect(result.status).toBe('open');
+    expect(result.ci).toMatchObject({ expiryState: 'none', expiryField: expiry === null ? 'null' : 'absent' });
+    expect(result.ci?.expiresOn).toBeUndefined();
+    expect(result.issues).toContain('The CI token has no expiry set; set an explicit 30- or 90-day expiry.');
+    expect(JSON.stringify(result)).not.toMatch(/derivedExpiry|provisionalExpiry/);
+    expect(credentialHygienePassed(result, NOW)).toBe(false);
+  });
+
+  it('does not assume the legacy ID is CI and records its omitted expiry separately', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE }), legacy()] });
+    const result = await audit(fixture);
+    expect(result.ci?.id).toBe(CI);
+    expect(result.legacy).toMatchObject({ id: LEGACY_TOKEN_ID, expiryState: 'none', expiryField: 'absent' });
+    expect(result.issues).toEqual([expect.stringContaining('Legacy token raspy-wildflower-87d1 is not the CI token')]);
+    expect(result.status).toBe('open');
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('identifies legacy as CI if verification says so and never revokes it', async () => {
+    const fixture = fake({ tokens: [legacy({ expires_on: FUTURE, policies: policy(), last_used_on: '2026-12-27T12:42:00Z' })], verification: { id: LEGACY_TOKEN_ID, status: 'active' } });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.identity.id).toBe(LEGACY_TOKEN_ID);
+    expect(result.ci?.name).toBe('raspy-wildflower-87d1');
+    expect(result.status).toBe('passed');
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('matches the reference GitHub run when direct verification is unavailable, without assuming the token name', async () => {
+    const fixture = fake({ tokens: [ci({ name: 'actual-name', expires_on: FUTURE })], verificationStatus: 401 });
+    const result = await audit(fixture);
+    expect(result.identity).toMatchObject({ method: 'last-used', id: CI, name: 'actual-name' });
+    expect(result.referenceMatches).toEqual([{ id: CI, name: 'actual-name', lastUsedOn: '2026-12-27T12:42:00.000Z' }]);
+    expect(result.status).toBe('passed');
+  });
+
+  it('does not identify a token or revoke anything when no token matches the reference run', async () => {
+    const fixture = fake({ tokens: [legacy({ last_used_on: '2026-12-01T12:00:00Z' })], verificationStatus: 401 });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.identity).toMatchObject({ possibleUserApiKey: true });
+    expect(result.ci).toBeUndefined();
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('may be a User API Key or user-owned token'), expect.stringContaining('No credential mutation was attempted')]));
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('refuses ambiguous reference matches and does not use an unverified ID to revoke', async () => {
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE }), legacy({ last_used_on: '2026-12-27T12:42:00Z' })], verificationStatus: 401 });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.identity.id).toBeUndefined();
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('Multiple account tokens'), expect.stringContaining('No credential mutation was attempted')]));
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('never uses the routing token for account-token listing when the throwaway is absent', async () => {
+    const fixture = fake();
+    const result = await auditCredential({ token: 'fixture-routing', now: NOW, fetchImpl: fixture.fetcher });
+    expect(result.readTokenAvailable).toBe(false);
+    expect(result.verification.id).toBe(CI);
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN')]));
+    expect(fixture.calls.some((call) => call.url.includes('/tokens?'))).toBe(false);
+    expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
+  });
+
+  it('reports verification ID even when list permission is unavailable; no false CI name or expiry', async () => {
+    const fixture = fake({ listingStatus: 403 });
+    const result = await audit(fixture);
+    expect(result.status).toBe('blocked');
+    expect(result.verification.id).toBe(CI);
+    expect(result.identity.id).toBe(CI);
+    expect(result.ci).toBeUndefined();
+    expect(result.issues).toEqual([expect.stringContaining('Account token listing failed'), expect.stringContaining('name and scopes still require')]);
+    expect(fixture.calls.some((call) => call.url.endsWith('/tokens/verify'))).toBe(true);
+  });
+
+  it('requires a separate write credential and exact APPLY; routing permission is never broadened', async () => {
+    const fixture = fake({ tokens: [ci(), legacy()] });
+    const noWrite = await audit(fixture, { confirmation: 'APPLY' });
+    expect(noWrite.mutation.errors).toEqual([expect.stringContaining('separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN')]);
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+    const wrong = await audit(fixture, { confirmation: 'apply', writeToken: 'fixture-write' });
+    expect(wrong.issues).toEqual([expect.stringContaining('exactly APPLY')]);
+    const same = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-routing' });
+    expect(same.mutation.errors).toEqual([expect.stringContaining('separate CLOUDFLARE_TOKEN_WRITE_API_TOKEN')]);
+  });
+
+  it('sets 90 days from the operation, preserves scopes/resources and revokes only a confirmed unrelated legacy token', async () => {
+    const fixture = fake({ tokens: [ci(), legacy()] });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.status).toBe('passed');
+    expect(result.ci?.expiresOn).toBe('2030-04-01T12:00:00.000Z');
+    expect(result.legacy).toBeUndefined();
+    expect(result.mutation.actions).toEqual([expect.stringContaining('90 days'), expect.stringContaining('Revoked legacy token raspy-wildflower-87d1')]);
+    expect(fixture.updated).toMatchObject({ name: EXPECTED_CI_TOKEN_NAME, expires_on: FUTURE, policies: [{ effect: 'allow', permission_groups: scopes.map((_name, index) => ({ id: `permission-${index}` })), resources: policy()[0].resources }] });
+    expect(fixture.updated?.policies).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'policy-fixture' })]));
+    expect(fixture.calls.filter((call) => call.method !== 'GET')).toEqual([expect.objectContaining({ method: 'PUT', authorization: 'Bearer fixture-write', url: expect.stringContaining(CI) }), expect.objectContaining({ method: 'DELETE', authorization: 'Bearer fixture-write', url: expect.stringContaining(LEGACY_TOKEN_ID) })]);
+  });
+
+  it('does not revoke when a unique last-used match has an unverified, different name', async () => {
+    const fixture = fake({ tokens: [ci({ name: 'another-name', expires_on: FUTURE }), legacy()], verificationStatus: 401 });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.status).toBe('open');
+    expect(result.legacy?.id).toBe(LEGACY_TOKEN_ID);
+    expect(fixture.calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('does not mutate when policies cannot be preserved and does not revoke after a failed expiry update', async () => {
+    const fixture = fake({ tokens: [ci({ policies: [] }), legacy()] });
+    const result = await audit(fixture, { confirmation: 'APPLY', writeToken: 'fixture-write' });
+    expect(result.mutation.errors).toEqual([expect.stringContaining('refusing to update expiry')]);
+    expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('rejects invalid expiry data and flags extra/missing scopes rather than silently broadening', async () => {
+    const invalid = fake({ tokens: [ci({ expires_on: '2030-02-30T12:00:00Z' })] });
+    expect((await audit(invalid)).status).toBe('blocked');
+    const extra = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes.slice(1), 'Account API Tokens Write']) })] });
+    const result = await audit(extra);
+    expect(result.scopeComparison?.missing).toEqual(['Zone → Workers Routes → Edit']);
+    expect(result.scopeComparison?.extra).toEqual(['Account API Tokens Write']);
+    expect(result.status).toBe('open');
+  });
+
+  it('resolves permission IDs from the catalog when names are omitted', async () => {
+    const unnamed = policy().map((item) => ({ ...item, permission_groups: item.permission_groups.map(({ id }) => ({ id })) }));
+    const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: unnamed })], permissionNames: scopes.map((name, index) => ({ id: `permission-${index}`, name })) });
+    const result = await audit(fixture);
+    expect(result.status).toBe('passed');
+    expect(result.scopeComparison?.actual).toEqual(scopes.toSorted());
+  });
+
+  it('rejects stale, missing or mismatched hygiene evidence and wires separate guarded mutation in the credential workflow', async () => {
+    const result = await audit(fake());
+    expect(credentialHygienePassed({ ...result, status: 'open' }, NOW)).toBe(false);
+    expect(credentialHygienePassed({ ...result, referenceRun: { id: 'wrong' } }, NOW)).toBe(false);
+    expect(credentialHygienePassed({ ...result, ci: { ...result.ci, expiresOn: '2029-01-01T00:00:00.000Z' } }, NOW)).toBe(false);
+    const workflow = readFileSync('.github/workflows/cloudflare-credential.yml', 'utf8');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).toContain('environment: Production');
+    expect(workflow).toContain('PHASE1_CREDENTIAL_CONFIRMATION: ${{ inputs.confirm }}');
+    expect(workflow).toContain('CLOUDFLARE_TOKEN_WRITE_API_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN_WRITE_API_TOKEN }}');
+    expect(workflow).toContain('npm run phase1:live -- credential');
+    expect(workflow).toContain('phase1-credential-evidence');
+    expect(workflow).not.toContain('wrangler deploy');
+    expect(PHASE1_REFERENCE_RUN.id).toBe('52110077347');
+  });
+});
