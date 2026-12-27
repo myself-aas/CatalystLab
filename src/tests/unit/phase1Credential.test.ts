@@ -305,6 +305,21 @@ describe('Phase 1 CI credential hygiene', () => {
     expect((await audit(split)).status).toBe('passed');
   });
 
+  it('accepts an exact zone selector nested under the account, as returned by Cloudflare token detail', async () => {
+    const split = fake({ tokens: [ci({ expires_on: FUTURE, policies: [
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name === 'Workers Scripts Write'), resources: { [accountResource]: '*' } },
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name !== 'Workers Scripts Write'), resources: { [accountResource]: { [zoneResource]: '*' } } },
+    ] })] });
+    const result = await audit(split);
+    expect(result.status).toBe('passed');
+    expect(result.replacement?.resources).toBe(true);
+    const wildcard = fake({ tokens: [ci({ expires_on: FUTURE, policies: [
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name === 'Workers Scripts Write'), resources: { [accountResource]: '*' } },
+      { effect: 'allow', permission_groups: policy()[0].permission_groups.filter((group) => group.name !== 'Workers Scripts Write'), resources: { [accountResource]: { 'com.cloudflare.api.account.zone.*': '*' } } },
+    ] })] });
+    expect((await audit(wildcard)).replacement?.resources).toBe(false);
+  });
+
   it('counts a same-name permission at the wrong scope as extra and accepts explicit correct scope names', async () => {
     const wrong = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy([...scopes, 'Account: SSL and Certificates Read']) })] });
     const result = await audit(wrong);

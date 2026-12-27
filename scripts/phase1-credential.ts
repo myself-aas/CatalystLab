@@ -151,6 +151,27 @@ function resourceObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
+function resourceSelectors(value: unknown): { account: boolean; zone: boolean; invalid: boolean } {
+  const resources = resourceObject(value);
+  if (!resources || !Object.keys(resources).length) return { account: false, zone: false, invalid: true };
+  let account = false;
+  let zone = false;
+  let invalid = false;
+  for (const [key, selector] of Object.entries(resources)) {
+    if (key === ACCOUNT_RESOURCE && selector === '*') account = true;
+    else if (key === ZONE_RESOURCE && selector === '*') zone = true;
+    else if (key === ACCOUNT_RESOURCE && selector && typeof selector === 'object' && !Array.isArray(selector)) {
+      const nested = Object.entries(selector);
+      if (!nested.length) invalid = true;
+      for (const [nestedKey, nestedSelector] of nested) {
+        if (nestedKey === ZONE_RESOURCE && nestedSelector === '*') zone = true;
+        else invalid = true;
+      }
+    } else invalid = true;
+  }
+  return { account, zone, invalid };
+}
+
 function resourceIssues(value: CredentialToken): string[] {
   if (!value.policies?.length) return ['CI token resources could not be verified: policies were unavailable.'];
   const issues: string[] = [];
@@ -161,15 +182,16 @@ function resourceIssues(value: CredentialToken): string[] {
     if (policy.effect && policy.effect !== 'allow') { issues.push(`CI token contains an unexpected ${policy.effect} policy.`); continue; }
     const resources = resourceObject(policy.resources);
     if (!resources || !Object.keys(resources).length) { issues.push('CI token resources could not be verified: a policy has no resource selectors.'); continue; }
-    if (Object.entries(resources).some(([key, selector]) => ![ACCOUNT_RESOURCE, ZONE_RESOURCE].includes(key) || selector !== '*')) issues.push(`CI token resources are not restricted to account ${PHASE1_ACCOUNT_ID} and zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}) only.`);
+    const selectors = resourceSelectors(resources);
+    if (selectors.invalid) issues.push(`CI token resources are not restricted to account ${PHASE1_ACCOUNT_ID} and zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}) only.`);
     for (const group of policy.permissionGroups) {
       const permission = intendedPermission(group);
       if (permission?.startsWith('Account →')) {
         account = true;
-        if (resources[ACCOUNT_RESOURCE] !== '*') issues.push(`Workers Scripts Edit must target only account ${PHASE1_ACCOUNT_ID}; it cannot be zone-scoped in Cloudflare.`);
+        if (!selectors.account) issues.push(`Workers Scripts Edit must target only account ${PHASE1_ACCOUNT_ID}; it cannot be zone-scoped in Cloudflare.`);
       } else if (permission?.startsWith('Zone →')) {
         zone = true;
-        if (resources[ZONE_RESOURCE] !== '*') issues.push(`${group.name ?? group.id} must target only zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}).`);
+        if (!selectors.zone) issues.push(`${group.name ?? group.id} must target only zone ${PHASE1_ZONE_NAME} (${PHASE1_ZONE_ID}).`);
       }
     }
   }
