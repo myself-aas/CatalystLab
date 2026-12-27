@@ -8,7 +8,7 @@ import tls, { checkServerIdentity } from 'node:tls';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportDnsBaseline, validateDnsBaseline, type DnsBaseline, type DnsRecord } from './phase0-baseline';
 import { auditLiveRouting, auditRoutingConfigs, cloudflare, CloudflareApiError, fetchLiveRouting, liveList, readRoutingConfigs, type LiveDomain, type LiveRoute, type LiveState } from './phase1-routing';
-import { auditCredential, credentialHygienePassed, inspectTokenDetail, PHASE1_ACCOUNT_ID, PHASE1_ZONE_ID, type RotationProof } from './phase1-credential';
+import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_EXPIRY, EXPECTED_CI_TOKEN_NAME, inspectTokenDetail, PHASE1_ACCOUNT_ID, PHASE1_ZONE_ID, type RotationProof } from './phase1-credential';
 
 export { PHASE1_ACCOUNT_ID, PHASE1_ZONE_ID } from './phase1-credential';
 const ZONE = 'catalystlab.tech';
@@ -519,11 +519,12 @@ async function tokenDetail(token: string, directory: string): Promise<void> {
   const identity = value.token?.name ? `${value.token.name} (${value.token.id})` : value.tokenId ?? 'not identified';
   const expiry = value.token?.expiresOn ?? (value.token?.expiryField === 'null' || value.token?.expiryField === 'absent' ? 'NONE' : 'unavailable');
   const grants = value.token ? `${value.token.policyCount} policies; ${value.token.groupCount} permission groups from exact token detail (${value.token.uniqueGroupIdCount} distinct IDs; ${value.token.uniqueGroupNameCount} distinct names)` : 'not retrieved';
-  const catalog = value.catalog?.status === 'passed' ? `${value.catalog.groupCount} groups in the separate global catalog` : value.catalog?.status === 'blocked' ? `global catalog unavailable: ${value.catalog.issue}` : 'global catalog not requested';
+  const catalog = value.catalog?.status === 'passed' ? `${value.catalog.groupCount} groups in the separate global catalog${value.catalog.namesResolved ? `; ${value.catalog.namesResolved} names resolved from it, not counted as grants` : ''}` : value.catalog?.status === 'blocked' ? `global catalog unavailable: ${value.catalog.issue}` : 'global catalog not requested';
   const headline = `Exact account token detail: ${identity}; endpoint=${value.endpoint ?? 'unavailable'}; credential=${value.credential ?? 'unavailable'}; ${grants}; expires_on=${expiry}; ${catalog}.`;
   console.log(`[phase1-live] ${headline}`);
   if (process.env.GITHUB_ACTIONS === 'true') console.log(`::${value.status === 'passed' ? 'notice' : 'warning'}::${headline.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   await summary(`- ${headline}`);
+  if (value.replacement) await summary(`- Replacement assessment for ${EXPECTED_CI_TOKEN_NAME}: ${value.replacement.ready ? 'ready' : 'not a scoped replacement'}; two policies=${value.replacement.policies}; five scopes=${value.replacement.scopes}; exact resources=${value.replacement.resources}; expected expires_on=${EXPECTED_CI_TOKEN_EXPIRY}; expiry=${value.replacement.expiry}.`);
   for (const attempt of value.attempts) if (attempt.issue) await summary(`- ${attempt.credential}: ${attempt.issue}`);
   for (const [index, policy] of (value.token?.policies ?? []).entries()) {
     const names = policy.groups.map((group) => group.name ?? group.id ?? '(unnamed)');
@@ -535,7 +536,7 @@ async function tokenDetail(token: string, directory: string): Promise<void> {
   }
   if (value.token?.policies.length) await summary(`<details><summary>Exact token-detail policies (grant data only; catalog is not merged)</summary>\n\n\`\`\`json\n${JSON.stringify(value.token.policies, null, 2)}\n\`\`\`\n\n</details>`);
   for (const issue of value.issues) await summary(`- ${issue}`);
-  if (value.status !== 'passed') throw new Error('Exact Cloudflare account token detail could not be verified; see token-detail.json.');
+  if (value.status !== 'passed') throw new Error('Exact Cloudflare account token detail or v2 replacement verification failed; see token-detail.json.');
 }
 
 async function credential(token: string, directory: string): Promise<void> {
@@ -548,18 +549,18 @@ async function credential(token: string, directory: string): Promise<void> {
   const scopeSummary = value.scopeComparison ? `${value.detail?.groupCount ?? value.scopeComparison.actual.length} raw permission groups; ${value.scopeComparison.actual.length} distinct names; ${value.scopeComparison.missing.length} intended missing; ${value.scopeComparison.extra.length} extra names` : 'not enumerated';
   console.log(`[phase1-live] CI credential: ${identity}; scopes: ${scopes}; expiry: ${expiry}.`);
   if (value.detail) {
-    const detail = `Grant source: ${value.detail.endpoint}; credential=${value.detail.credential}; ${value.detail.policyCount ?? 'unknown'} policies; ${value.detail.groupCount ?? 'unknown'} groups; global catalog used only for names=${value.detail.catalogUsed}.`;
+    const detail = `Grant source: ${value.detail.endpoint}; credential=${value.detail.credential}; ${value.detail.policyCount ?? 'unknown'} policies; ${value.detail.groupCount ?? 'unknown'} groups (${value.detail.uniqueGroupIdCount ?? 'unknown'} distinct IDs; ${value.detail.uniqueGroupNameCount ?? 'unknown'} distinct names); global catalog used only for names=${value.detail.catalogUsed}.`;
     console.log(`[phase1-live] ${detail}`);
     await summary(`- ${detail}`);
   }
-  if (value.replacement) console.log(`[phase1-live] Replacement policy: name=${value.replacement.name}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; 90-day expiry=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
-  if (value.mutation.routingRunId) console.log(`[phase1-live] Legacy revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'verified' : 'not verified'}; old token remains active unless an explicit revocation succeeded.`);
+  if (value.replacement) console.log(`[phase1-live] Replacement policy (${EXPECTED_CI_TOKEN_NAME}): name=${value.replacement.name}; two policies=${value.replacement.policies}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; expires_on=${EXPECTED_CI_TOKEN_EXPIRY} verified=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
+  if (value.mutation.routingRunId) console.log(`[phase1-live] Old-token revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'both old IDs verified absent' : 'not verified'}; neither old token is revoked before proof.`);
   if (value.ci?.lastUsedOn) console.log(`[phase1-live] CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   if (value.listing.reason) console.log(`[phase1-live] ${value.listing.reason}`);
   if (value.throwaway.attempted) console.log(`[phase1-live] Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
   if (value.mutation.requested) console.log(`[phase1-live] Account API Tokens Write: separate credential ${value.mutation.writeTokenAvailable ? 'available' : 'unavailable'}; verified CI self-write ${value.mutation.selfWriteAvailable ? 'available' : 'unavailable'}.`);
   if (!value.verification.id && value.verification.errors.length) console.log(`[phase1-live] CI self-verification unavailable: ${value.verification.errors.join('; ')}`);
-  if (value.legacy) console.log(`[phase1-live] ${value.legacy.id === value.ci?.id ? 'Historical token (same as CI)' : 'Legacy token'}: ${value.legacy.name ?? value.legacy.id} (${value.legacy.id}); expiry: ${value.legacy.expiryState === 'none' ? 'no expiry set' : value.legacy.expiresOn}.`);
+  for (const old of value.oldTokens) console.log(`[phase1-live] ${old.id === value.ci?.id ? 'Old token (same as CI)' : 'Old token'}: ${old.name ?? old.id} (${old.id}); expiry: ${old.expiryState === 'none' ? 'no expiry set' : old.expiresOn}.`);
   for (const action of value.mutation.actions) console.log(`[phase1-live] ${action}`);
   for (const item of value.tokens) console.log(`[phase1-live] Account token: ${item.name ?? '(unnamed)'} (${item.id}); last_used_on: ${item.lastUsedOn ?? 'not reported'}; expiry: ${item.expiryState === 'none' ? 'no expiry set' : item.expiresOn}.`);
   for (const warning of value.warnings) console.log(`[phase1-live] ${warning}`);
@@ -570,8 +571,8 @@ async function credential(token: string, directory: string): Promise<void> {
     for (const warning of value.warnings) console.log(`::warning::${warning.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
   await summary(`- Phase 1 criterion 8: ${value.status}; CI credential: ${identity}; scopes: ${scopeSummary}; expiry: ${expiry}.`);
-  if (value.replacement) await summary(`- Replacement policy: name=${value.replacement.name}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; 90-day expiry=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
-  if (value.mutation.routingRunId) await summary(`- Legacy revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'verified' : 'not verified'}.`);
+  if (value.replacement) await summary(`- Replacement policy (${EXPECTED_CI_TOKEN_NAME}): name=${value.replacement.name}; two policies=${value.replacement.policies}; exactly five scopes=${value.replacement.scopes}; account/zone resources=${value.replacement.resources}; expires_on=${EXPECTED_CI_TOKEN_EXPIRY} verified=${value.replacement.expiry}; ready=${value.replacement.ready}.`);
+  if (value.mutation.routingRunId) await summary(`- Old-token revocation routing proof ${value.mutation.routingRunId}: ${value.mutation.revocationVerified ? 'both old IDs verified absent' : 'not verified'}.`);
   if (value.throwaway.attempted) await summary(`- Temporary Account API Tokens Read credential: created=${value.throwaway.created}; revoked=${value.throwaway.revoked}.`);
   if (value.ci?.lastUsedOn) await summary(`- CI token last_used_on: ${value.ci.lastUsedOn}; reference run ${value.referenceRun.id} match: ${value.referenceMatches.some((item) => item.id === value.ci?.id) ? 'yes' : 'no'}.`);
   for (const warning of value.warnings) await summary(`- ${warning}`);

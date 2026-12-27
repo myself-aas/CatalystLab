@@ -315,6 +315,8 @@ interface CapabilityFlags {
 
 **Acceptance:** Every row in `BUDGET.md` is `verified` or has a named fallback. `ASSET_STORE` is decided and recorded.
 
+**Current execution gate:** Phase 0 remains mandatory. R2 activation is unverified; `ASSET_STORE=supabase` is selected and must not be treated as R2 activation.
+
 **Rollback:** None needed — read-only plus one D1 database.
 
 **Budget:** 0 requests.
@@ -347,7 +349,9 @@ interface CapabilityFlags {
 - `curl -I https://anything.catalystlab.tech/__health` → 200, valid cert, no warning
 - `curl -I https://hooks.catalystlab.tech/__health` → reaches `webhook-in`, not the router
 - `curl -I https://www.catalystlab.tech` → unaffected marketing site
-- `curl -I https://a.b.catalystlab.tech` → clean 404 (deeper names need paid ACM)
+- `curl -I https://a.b.catalystlab.tech` → ordinary curl `000`, no HTTP response (TLS alert 40; deeper names need paid ACM)
+
+**Current credential gate:** An authorized operator must API-create `clab-ops-ci-v2` with two policies, five grants, exact account/zone resources and `expires_on: "2027-03-27T00:00:00Z"`; verify exact detail before GitHub `Production` installation. The read-only credential workflow must pass, then Phase 1 must pass 7/7 with that verified ID before revoking both old tokens. See `docs/routing.md` for the 404-grant vs five-grant diagnostic and operator handoff.
 
 **Rollback:** Delete the wildcard record and route; control-plane routes are independent.
 
@@ -369,7 +373,7 @@ interface CapabilityFlags {
 
 **Files:** `migrations/*.sql`, `scripts/seed.ts`, `docs/query-plans.md`
 
-**Acceptance:** Migrations run clean from empty. `EXPLAIN QUERY PLAN` shows `USING INDEX idx_apps_subdomain`. Rows-read-per-request documented.
+**Acceptance:** Migrations run clean from empty. The exact query is `EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'`; it must show `USING INDEX idx_apps_subdomain`, never `SCAN apps`. Rows-read-per-request documented. Live D1 remains gated behind Phase 0 and the Phase 1 credential/routing proof.
 
 **Rollback:** `wrangler d1 delete` + recreate.
 
