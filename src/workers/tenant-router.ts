@@ -1,6 +1,7 @@
 import type { D1Database } from '../api/apps';
 import { healthRoute, type HealthEnv } from '../health';
 import { servePublishedTenant } from '../router/published';
+import { FORM_ROUTE, handleFormSubmit } from '../forms/submit';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
 import { cspHeaders, withHeaders } from '../security/csp';
@@ -94,6 +95,11 @@ export function createTenantRouter(dependencies: TenantDependencies = {}) {
       const fault = faults.get(env);
       if (fault) return misconfigured(fault);
       if (!(await admitTenant(env, label, dependencies.cache, dependencies.now?.() ?? Date.now()))) return rateLimited();
+      const form = FORM_ROUTE.exec(url.pathname);
+      if (form) {
+        const submitted = await handleFormSubmit(request, label, form[1], { db: env.DB!, now: dependencies.now ?? Date.now });
+        return withHeaders(submitted, cspHeaders());
+      }
       const served = await servePublishedTenant(request, label, env.DB, assetStore(env, dependencies), { cache: dependencies.cache });
       return withHeaders(served, cspHeaders());
     },
