@@ -10,6 +10,7 @@ import { createDeployApi } from '../../workers/deploy-api';
 import { suspendApp } from '../../api/suspension';
 import { createTenantRouter } from '../../workers/tenant-router';
 import { MemoryAssetCache, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
+import type { AssetStore } from '../../storage/types';
 import { CachedAssetStore, assetKey, cacheKey } from '../../storage';
 import { createAssetStore } from '../../storage/factory';
 import type { PublishFile } from '../../storage/publishManifest';
@@ -426,7 +427,7 @@ describe('Phase 13 publish gate at activation', () => {
     expect(body.gates.map((gate) => gate.gate)).toEqual(['js-budget']);
   });
 
-  it('does not gate versions that were not built from a template', async () => {
+  it('runs no contrast gate on versions that were not built from a template', async () => {
     const appId = await app('gate-none');
     const html = file('index.html', page(`<link rel="stylesheet" href="x">`));
     const style = css('style.css', BAD);
@@ -434,6 +435,49 @@ describe('Phase 13 publish gate at activation', () => {
     expect(response.status).toBe(201);
     await uploadMany(appId, id, [html, style]);
     expect((await activate(appId, id)).status).toBe(200);
+  });
+
+  it('budget-gates an untemplated upload too: a bundle over the platform ceiling is refused by name', async () => {
+    const appId = await app('gate-untemplated-js');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    // Distinct SHA-256 blocks, base64-encoded: about 170 KB of text that gzips well above the 100 KiB platform ceiling.
+    const payload = Buffer.concat(Array.from({ length: 4000 }, (_, block) => createHash('sha256').update(String(block)).digest())).toString('base64');
+    const script = file(`assets/app.${hash(payload).slice(0, 12)}.js`, payload);
+    const { id, response } = await registerWithTemplate(appId, [html, script], undefined);
+    expect(response.status, await response.clone().text()).toBe(201);
+    await uploadMany(appId, id, [html, script]);
+    const blocked = await activate(appId, id);
+    expect(blocked.status).toBe(422);
+    const body = (await blocked.json()) as { gates: { gate: string }[] };
+    expect(body.gates.map((gate) => gate.gate)).toEqual(['js-budget']);
+  });
+
+  it('refuses an untemplated upload over the read bound from declared sizes, reading nothing from storage', async () => {
+    // A store wrapper that counts reads. Uploads still go through, so the count isolates the activation gate.
+    const reads = { count: 0 };
+    const counting: AssetStore = {
+      put: (key, body, opts) => memory.put(key, body, opts),
+      get: (key, range, options) => { reads.count += 1; return memory.get(key, range, options); },
+      head: (key, options) => memory.head(key, options),
+      countObjects: (prefix, expected) => memory.countObjects!(prefix, expected),
+      deletePrefix: (prefix) => memory.deletePrefix(prefix),
+    };
+    const countingWorker = createDeployApi({ verifyToken: verifier, now: () => now, store: counting, queue, cache });
+    const appId = await app('gate-untemplated-huge');
+    const html = file('index.html', page(''));
+    const payload = 'a'.repeat(2 * 1024 * 1024 + 1024);
+    const script = file(`assets/big.${hash(payload).slice(0, 12)}.js`, payload);
+    const id = randomUUID();
+    const created = await countingWorker.fetch(jsonRequest(`/api/apps/${appId}/versions`, { versionId: id, entry: 'index.html', ...totals([html, script]), files: [html.meta, script.meta] }), { DB: db });
+    expect(created.status, await created.clone().text()).toBe(201);
+    for (const item of [html, script]) expect((await countingWorker.fetch(uploadRequest(appId, id, item.meta, item.bytes), { DB: db })).status).toBe(200);
+    reads.count = 0;
+    const blocked = await countingWorker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}/activate`), { DB: db });
+    expect(reads.count).toBe(0);
+    expect(blocked.status).toBe(422);
+    const body = (await blocked.json()) as { gates: { gate: string; limit: number }[] };
+    expect(body.gates.map((gate) => gate.gate)).toEqual(['gated-bytes']);
+    expect(body.gates[0].limit).toBe(2 * 1024 * 1024);
   });
 
   it('rejects an unknown template at registration', async () => {

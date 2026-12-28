@@ -2,7 +2,7 @@ import type { AssetCache, AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
 import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, bytesOf, countStoredObjects, sha256 } from '../storage/utils';
-import { PublishBlocked, assertPublishable, templateBudgets, type Tree } from '../gates';
+import { PublishBlocked, UNTEMPLATED_BUDGETS, assertPublishable, templateBudgets, type Tree } from '../gates';
 import { cacheKey } from '../storage/cache';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
@@ -188,8 +188,18 @@ async function postdeploy(version: VersionRecord, dependencies: PublishDependenc
 
 /** Only the text types the static gates read are loaded at activation. */
 const GATED_TEXT = /\.(?:html?|css|m?js)$/i;
+function oversize(bytes: number): GateReport {
+  return { gate: 'gated-bytes', value: bytes, limit: MAX_GATED_BYTES, detail: 'text and script bytes exceed the gate read bound; the version was refused before its bundle was read in full' };
+}
 /** Bound on bytes read per gated activation: each read is storage egress, the first budget ceiling. Oversize is refused, never partly gated. */
 export const MAX_GATED_BYTES = 2 * 1024 * 1024;
+
+/** A refusal report. `gated-bytes` is a read bound, not a static gate, so it is not in the GateResult union. */
+type GateReport = { gate: string; value: number | string; limit: number | string; detail: string };
+
+function gatesBlocked(failing: readonly GateReport[]): Response {
+  return json(422, { ok: false, error: 'Publish blocked by quality gates.', gates: failing.map((g) => ({ gate: g.gate, value: g.value, limit: g.limit, detail: g.detail })) });
+}
 
 async function gateTree(store: AssetStore | undefined, appId: string, versionId: string, paths: string[]): Promise<{ ok: true; tree: Tree } | { ok: false; response: Response }> {
   if (!store) return { ok: false, response: fail(503, 'Service misconfigured: the asset store binding is not configured.') };
@@ -201,7 +211,7 @@ async function gateTree(store: AssetStore | undefined, appId: string, versionId:
       if (!got || got.body === null || !('body' in got)) return { ok: false, response: fail(502, 'Asset storage could not read the version for quality gating.') };
       const bytes = await bytesOf(got.body);
       total += bytes.byteLength;
-      if (total > MAX_GATED_BYTES) return { ok: false, response: json(422, { ok: false, error: 'Version is too large to quality-gate.', limitBytes: MAX_GATED_BYTES }) };
+      if (total > MAX_GATED_BYTES) return { ok: false, response: gatesBlocked([oversize(total)]) };
       tree.set(path, bytes);
     }
   } catch {
@@ -231,18 +241,22 @@ async function activation(request: Request, appId: string, id: string, dependenc
     if (error instanceof AssetSubrequestLimitError) return fail(503, 'Asset storage listing allowance exceeded.', { 'Retry-After': '60' });
     return fail(502, 'Asset storage could not verify version completeness.');
   }
-  // Phase 13 publish gate. Applies only to versions built from a template; their declared budgets are the thresholds.
-  if (current.template_id !== null) {
-    const budgets = templateBudgets(current.template_id);
-    if (!budgets) return fail(409, 'The version template is no longer valid; the version cannot be gated.');
-    const loaded = await gateTree(dependencies.store, appId, id, files.map((file) => file.path));
-    if (!loaded.ok) return loaded.response;
-    try {
-      assertPublishable(loaded.tree, budgets);
-    } catch (error) {
-      if (error instanceof PublishBlocked) return json(422, { ok: false, error: 'Publish blocked by quality gates.', gates: error.failing.map((g) => ({ gate: g.gate, value: g.value, limit: g.limit, detail: g.detail })) });
-      throw error;
-    }
+  // Phase 13 publish gate, for every version. Budget and asset-count gates protect egress and need no tokens. Contrast
+  // needs the design tokens a template declares, so it runs only for template-built versions.
+  const templated = current.template_id !== null;
+  const budgets = templated ? templateBudgets(current.template_id!) : UNTEMPLATED_BUDGETS;
+  if (!budgets) return fail(409, 'The version template is no longer valid; the version cannot be gated.');
+  // Refuse from declared sizes before reading anything, so an oversize upload costs no storage egress.
+  const gatedFiles = files.filter((file) => GATED_TEXT.test(file.path));
+  const declaredBytes = gatedFiles.reduce((sum, file) => sum + file.size_bytes, 0);
+  if (declaredBytes > MAX_GATED_BYTES) return gatesBlocked([oversize(declaredBytes)]);
+  const loaded = await gateTree(dependencies.store, appId, id, gatedFiles.map((file) => file.path));
+  if (!loaded.ok) return loaded.response;
+  try {
+    assertPublishable(loaded.tree, { budgets, contrast: templated });
+  } catch (error) {
+    if (error instanceof PublishBlocked) return gatesBlocked(error.failing);
+    throw error;
   }
   try {
     // Capture the outgoing live version first: its cached entry document must be purged along with the new one.

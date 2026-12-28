@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compileTokenPatch } from '../../design/compile';
-import { LIGHTHOUSE_FLOOR, assertPublishable, PublishBlocked, runStaticGates, templateBudgets } from '../../gates';
+import { LIGHTHOUSE_FLOOR, UNTEMPLATED_BUDGETS, assertPublishable, PublishBlocked, runPublishGates, runStaticGates, templateBudgets } from '../../gates';
 
 const BLOG = templateBudgets('static.blog.v1')!;
 import { assetCountGate, contrastGate, cssBudgetGate, jsBudgetGate, mediaBodies, reducedMotionGate, type Tree } from '../../gates/static';
@@ -66,7 +66,7 @@ describe('contrast gate', () => {
 
   it('blocks publish with PublishBlocked, not a silent pass', () => {
     const bad = page(`<style>${root(G.paper, G.faint, G.muted, G.navy)}</style>`);
-    expect(() => assertPublishable(tree({ 'index.html': bad }), BLOG)).toThrow(PublishBlocked);
+    expect(() => assertPublishable(tree({ 'index.html': bad }), { budgets: BLOG, contrast: true })).toThrow(PublishBlocked);
   });
 });
 
@@ -153,9 +153,9 @@ describe('template budgets drive the gates', () => {
 
   it('applies the declared jsKb: the same 60 KiB script passes a looser budget and fails the 40 KiB blog', () => {
     const files = { 'index.html': page(`<style>${GOOD_COLOURS}</style>`), 'app.js': noise(60 * 1024) };
-    expect(assertPublishable(tree(files), { jsKb: 200, cssKb: 25 })).toBeDefined();
+    expect(assertPublishable(tree(files), { budgets: { jsKb: 200, cssKb: 25 }, contrast: true })).toBeDefined();
     let thrown: unknown = null;
-    try { assertPublishable(tree(files), BLOG); } catch (error) { thrown = error; }
+    try { assertPublishable(tree(files), { budgets: BLOG, contrast: true }); } catch (error) { thrown = error; }
     expect(thrown).toBeInstanceOf(PublishBlocked);
     expect((thrown as PublishBlocked).failing.map((g) => g.gate)).toEqual(['js-budget']);
   });
@@ -163,5 +163,30 @@ describe('template budgets drive the gates', () => {
   it('every shipped template clears the Lighthouse floor of 90', () => {
     for (const id of ['static.blog.v1', 'static.landing.v1', 'static.portfolio.v1']) expect(templateBudgets(id)!.lighthouse).toBeGreaterThanOrEqual(LIGHTHOUSE_FLOOR);
     expect(LIGHTHOUSE_FLOOR).toBe(90);
+  });
+});
+
+describe('publish policy: budgets for every version, contrast only for templates', () => {
+  const BAD_COLOURS = page(`<style>${root(G.paper, G.faint, G.muted, G.navy)}</style>`);
+  const big = (bytes: number) => {
+    const out = new Uint8Array(bytes);
+    for (let block = 0; block * 32 < bytes; block += 1) out.set(createHash('sha256').update(String(block)).digest().subarray(0, Math.min(32, bytes - block * 32)), block * 32);
+    return out;
+  };
+
+  it('runs contrast only when the policy says the version is templated', () => {
+    expect(runPublishGates(tree({ 'index.html': BAD_COLOURS }), { budgets: BLOG, contrast: false }).map((g) => g.gate)).not.toContain('contrast');
+    expect(runPublishGates(tree({ 'index.html': BAD_COLOURS }), { budgets: BLOG, contrast: true }).map((g) => g.gate)).toContain('contrast');
+  });
+
+  it('an untemplated page with failing colours still publishes: no contrast gate applies to it', () => {
+    expect(() => assertPublishable(tree({ 'index.html': BAD_COLOURS }), { budgets: UNTEMPLATED_BUDGETS, contrast: false })).not.toThrow();
+  });
+
+  it('an untemplated bundle over the platform ceiling is blocked by js-budget', () => {
+    let thrown: unknown = null;
+    try { assertPublishable(tree({ 'index.html': page(''), 'app.js': big(300 * 1024) }), { budgets: UNTEMPLATED_BUDGETS, contrast: false }); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(PublishBlocked);
+    expect((thrown as PublishBlocked).failing.map((g) => g.gate)).toEqual(['js-budget']);
   });
 });
