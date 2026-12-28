@@ -1,0 +1,45 @@
+{
+  "validPatch": {
+    "preset": "editorial",
+    "color": {
+      "brand": "#1d4ed8",
+      "surface": "tinted"
+    },
+    "type": {
+      "display": "Georgia, serif",
+      "scale": "generous"
+    },
+    "radius": "md",
+    "motion": "subtle",
+    "density": "airy"
+  },
+  "badBrand": {
+    "color": {
+      "brand": "blue"
+    }
+  },
+  "shortHexRejected": {
+    "color": {
+      "accent": "#fff"
+    }
+  },
+  "cssInjectionFont": {
+    "type": {
+      "display": "Georgia; } body { background: red"
+    }
+  },
+  "unknownTopKey": {
+    "layout": "grid"
+  },
+  "outOfEnumRadius": {
+    "radius": "huge"
+  },
+  "unknownColourField": {
+    "color": {
+      "gradient": "#1d4ed8"
+    }
+  },
+  "badPresetClamped": {
+    "preset": "neon"
+  }
+}

@@ -1,0 +1,145 @@
+/**
+ * The generation pipeline (Phase 12). Deterministic stages run locally. The three model stages (intent, content,
+ * polish) sit behind the ModelStages interface, so the pipeline is proven with recorded model outputs and a real model
+ * is a drop-in. Nothing reaches a model until classification and template selection have succeeded, and every model
+ * output is validated before use. A refusal or a clarifying question spends zero model tokens.
+ *
+ * Not built here: the rewrite_ratio measurement (it needs a real stage 7 diff), persistence of generations, rendering to
+ * HTML, the feature flag, and tier-2 classification.
+ */
+import { compose } from './compose';
+import { classify, type Category } from './classify';
+import { parseTokenPatch } from './intent';
+import { MANIFESTS, selectTemplate } from './select';
+import { wireCapabilities } from './capabilities';
+import { type TokenPatch } from '../design/patch';
+import { type CompileResult } from '../design/compile';
+
+export interface ModelUsage { tokensIn: number; tokensOut: number }
+export interface IntentOutput extends ModelUsage { raw: unknown }
+export interface ContentOutput extends ModelUsage { slots: Record<string, string> }
+export interface PolishOutput extends ModelUsage { replacements: Record<string, string> }
+
+/** The three model stages. Implementations may call a model; tests use recorded outputs. */
+export interface ModelStages {
+  intent(input: { prompt: string; templateId: string; sections: string[] }): Promise<IntentOutput>;
+  content(input: { templateId: string; sections: string[] }): Promise<ContentOutput>;
+  polish(input: { changes: { slot: string; text: string }[] }): Promise<PolishOutput>;
+}
+
+export interface GenerationCache {
+  get(key: string): Promise<Generation | undefined>;
+  set(key: string, generation: Generation): Promise<void>;
+}
+
+export interface Generation {
+  promptKey: string;
+  category: Category;
+  subcategory: string;
+  templateId: string;
+  templateCategory: string;
+  patch: TokenPatch;
+  clamped: string[];
+  sections: string[];
+  tokens: CompileResult;
+  modules: string[];
+  requiresReview: boolean;
+  slots: Record<string, string>;
+  usage: { intent: ModelUsage; content: ModelUsage; polish: ModelUsage; total: number };
+}
+
+export type PipelineResult =
+  | { status: 'generated'; generation: Generation }
+  | { status: 'cached'; generation: Generation }
+  | { status: 'clarify'; question: string; reason: string; candidates: string[] }
+  | { status: 'refused'; stage: string; reason: string };
+
+const SLOT_KEY = /^[a-z][a-z0-9.-]{0,63}$/;
+const MAX_SLOTS = 40;
+const MAX_SLOT_CHARS = 500;
+
+/** Lowercase, punctuation and spacing folded, so near-identical prompts share one key. */
+export function normalizePrompt(prompt: string): string {
+  return prompt.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export async function promptKey(prompt: string): Promise<string> {
+  const bytes = new TextEncoder().encode(normalizePrompt(prompt));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const sumUsage = (...parts: ModelUsage[]) => parts.reduce((n, p) => n + p.tokensIn + p.tokensOut, 0);
+
+export async function generate(prompt: string, models: ModelStages, cache?: GenerationCache): Promise<PipelineResult> {
+  const key = await promptKey(prompt);
+  const cached = cache ? await cache.get(key) : undefined;
+  if (cached) return { status: 'cached', generation: cached };
+
+  const classification = classify(prompt);
+  if (classification.kind === 'clarify') return { status: 'clarify', question: classification.question, reason: classification.reason, candidates: classification.candidates };
+
+  const selection = selectTemplate(classification.subcategory);
+  if (selection.kind === 'refused') return { status: 'refused', stage: 'select', reason: selection.reason };
+  const manifest = MANIFESTS[selection.templateId];
+
+  const intentOut = await models.intent({ prompt, templateId: manifest.id, sections: manifest.sections });
+  const intent = parseTokenPatch(intentOut.raw, prompt.split(/\s+/));
+  if (!intent.ok) return { status: 'refused', stage: 'intent', reason: intent.reason };
+
+  const composed = compose(manifest, intent.patch);
+  if (!composed.ok) return { status: 'refused', stage: 'compose', reason: composed.reason };
+
+  const wiring = wireCapabilities(manifest, selection.templateCategory as Category);
+  if (!wiring.ok) return { status: 'refused', stage: 'capabilities', reason: wiring.reason };
+
+  const contentOut = await models.content({ templateId: manifest.id, sections: composed.sections });
+  const slots = validateSlots(contentOut.slots);
+  if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason };
+
+  const polishOut = await models.polish({ changes: Object.entries(slots.slots).map(([slot, text]) => ({ slot, text })) });
+  const polished = applyPolish(slots.slots, polishOut.replacements);
+  if (!polished.ok) return { status: 'refused', stage: 'polish', reason: polished.reason };
+
+  const usage = { intent: intentOut, content: contentOut, polish: polishOut };
+  const generation: Generation = {
+    promptKey: key,
+    category: classification.category,
+    subcategory: classification.subcategory,
+    templateId: manifest.id,
+    templateCategory: selection.templateCategory,
+    patch: intent.patch,
+    clamped: intent.clamped,
+    sections: composed.sections,
+    tokens: composed.tokens,
+    modules: wiring.modules,
+    requiresReview: wiring.requiresReview,
+    slots: polished.slots,
+    usage: { intent: { tokensIn: intentOut.tokensIn, tokensOut: intentOut.tokensOut }, content: { tokensIn: contentOut.tokensIn, tokensOut: contentOut.tokensOut }, polish: { tokensIn: polishOut.tokensIn, tokensOut: polishOut.tokensOut }, total: sumUsage(usage.intent, usage.content, usage.polish) },
+  };
+  if (cache) await cache.set(key, generation);
+  return { status: 'generated', generation };
+}
+
+function validateSlots(slots: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
+  const entries = Object.entries(slots);
+  if (entries.length > MAX_SLOTS) return { ok: false, reason: `more than ${MAX_SLOTS} slots` };
+  for (const [key, value] of entries) {
+    if (!SLOT_KEY.test(key)) return { ok: false, reason: 'a slot name is not a plain identifier' };
+    if (typeof value !== 'string' || value.length > MAX_SLOT_CHARS) return { ok: false, reason: `slot "${key}" is not text within ${MAX_SLOT_CHARS} characters` };
+    if (/[<>]/.test(value)) return { ok: false, reason: `slot "${key}" contains markup` };
+  }
+  return { ok: true, slots };
+}
+
+/** Polish may only replace slots that exist. It cannot add content. */
+function applyPolish(slots: Record<string, string>, replacements: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
+  const out = { ...slots };
+  for (const [key, value] of Object.entries(replacements)) {
+    if (!(key in slots)) return { ok: false, reason: `polish named a slot that does not exist: "${key}"` };
+    const checked = validateSlots({ [key]: value });
+    if (!checked.ok) return checked;
+    out[key] = value;
+  }
+  return { ok: true, slots: out };
+}

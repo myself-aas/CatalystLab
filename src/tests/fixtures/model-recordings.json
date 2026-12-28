@@ -1,0 +1,82 @@
+{
+  "portfolio for a photographer": {
+    "intent": {
+      "raw": {
+        "preset": "minimal",
+        "color": {
+          "brand": "#1d4ed8"
+        },
+        "type": {
+          "display": "Georgia, serif"
+        },
+        "radius": "sm"
+      },
+      "tokensIn": 240,
+      "tokensOut": 60
+    },
+    "content": {
+      "slots": {
+        "hero.title": "Ana Ruiz, photographer",
+        "hero.subtitle": "Weddings and portraits in Dhaka",
+        "about.body": "Twelve years behind the lens.",
+        "contact.cta": "Book a session"
+      },
+      "tokensIn": 520,
+      "tokensOut": 280
+    },
+    "polish": {
+      "replacements": {
+        "about.body": "Twelve years behind the lens, mostly in natural light."
+      },
+      "tokensIn": 380,
+      "tokensOut": 220
+    }
+  },
+  "a landing page for a waitlist": {
+    "intent": {
+      "raw": {
+        "preset": "playful",
+        "color": {
+          "accent": "#f59e0b"
+        },
+        "motion": "expressive"
+      },
+      "tokensIn": 230,
+      "tokensOut": 55
+    },
+    "content": {
+      "slots": {
+        "hero.title": "Join the waitlist"
+      },
+      "tokensIn": 300,
+      "tokensOut": 40
+    },
+    "polish": {
+      "replacements": {},
+      "tokensIn": 90,
+      "tokensOut": 5
+    }
+  },
+  "a blog about bread": {
+    "intent": {
+      "raw": {
+        "preset": "playful-ish-invalid",
+        "color": {
+          "brand": "not-hex"
+        }
+      },
+      "tokensIn": 200,
+      "tokensOut": 30
+    },
+    "content": {
+      "slots": {},
+      "tokensIn": 100,
+      "tokensOut": 5
+    },
+    "polish": {
+      "replacements": {},
+      "tokensIn": 40,
+      "tokensOut": 2
+    }
+  }
+}
