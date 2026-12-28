@@ -166,3 +166,39 @@ describe('capture: sections of the rendered page', () => {
     expect(store.rows).toEqual([]);
   });
 });
+
+describe('capture runs only after activation (the deploy is stubbed)', () => {
+  const stubbedVersion = { appId: 'app-1', versionId: 'ver-1', requests: 1, manifest: { files: [], entry: 'index.html' } };
+  const deps = (deploy: unknown) => ({
+    library: { store: memoryIngestStore(), embedder: hashingEmbedder(64), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+    deploy: deploy as never,
+  });
+
+  it('a version that is uploaded but not active is not captured: the library is never written', async () => {
+    const deploy = vi.fn().mockResolvedValue({ ...stubbedVersion, status: 'uploaded' });
+    const library = deps(deploy).library;
+    const insert = vi.spyOn(library.store, 'insertPlaced');
+    const outcome = await publishGeneration(await base({ library, deploy: deploy as never }));
+    expect(deploy).toHaveBeenCalledOnce();
+    expect(outcome).toMatchObject({ status: 'published', captured: null });
+    expect(insert).not.toHaveBeenCalled();
+  });
+
+  it('the same stub reporting active is captured, so the first test is not passing for the wrong reason', async () => {
+    const deploy = vi.fn().mockResolvedValue({ ...stubbedVersion, status: 'active' });
+    const library = deps(deploy).library;
+    const insert = vi.spyOn(library.store, 'insertPlaced');
+    const outcome = await publishGeneration(await base({ library, deploy: deploy as never }));
+    expect(outcome).toMatchObject({ status: 'published' });
+    expect(insert).toHaveBeenCalled();
+  });
+
+  it('a deploy that throws is reported as a refusal at publish, and captures nothing', async () => {
+    const deploy = vi.fn().mockRejectedValue(new Error('register failed'));
+    const library = deps(deploy).library;
+    const insert = vi.spyOn(library.store, 'insertPlaced');
+    const outcome = await publishGeneration(await base({ library, deploy: deploy as never }));
+    expect(outcome).toMatchObject({ status: 'refused', stage: 'publish' });
+    expect(insert).not.toHaveBeenCalled();
+  });
+});

@@ -21,7 +21,7 @@ import palettes from '../../../design-system/palettes.json';
 import recordings from '../fixtures/model-recordings.json';
 import { generate, normalizePrompt, type ModelStages } from '../../generate/pipeline';
 import { publishGeneration, type PublishOutcome } from '../../publish/site';
-import { d1IngestStore } from '../../library/d1Ingest';
+import { d1IngestStore, bodyKey } from '../../library/d1Ingest';
 import { hashingEmbedder } from '../../library/embed';
 import { readTemplate } from '../helpers/templates';
 
@@ -61,7 +61,7 @@ async function migration(file: string) {
 beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
-  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql'); await migration('migrations/0004_library.sql'); await migration('migrations/0010_form_submissions.sql'); await migration('migrations/0011_app_form_cap.sql');
+  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql'); await migration('migrations/0004_library.sql'); await migration('migrations/0010_form_submissions.sql'); await migration('migrations/0011_app_form_cap.sql'); await migration('migrations/0012_asset_prefix.sql');
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
@@ -545,7 +545,7 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
       },
       ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e', fetch: fetcher as unknown as typeof globalThis.fetch,
       db: raw as unknown as D1Database,
-      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+      library: { store: d1IngestStore(raw as unknown as D1Database, memory, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
     });
     expect(outcome).toMatchObject({ status: 'published' });
     if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
@@ -579,7 +579,7 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
       },
       ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e-2', fetch: fetcher as unknown as typeof globalThis.fetch,
       db: raw as unknown as D1Database,
-      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+      library: { store: d1IngestStore(raw as unknown as D1Database, memory, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
     });
     expect(again.status).toBe('published');
     const second = (again as Extract<PublishOutcome, { status: 'published' }>).captured;
@@ -601,7 +601,7 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
       },
       ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e-3', fetch: fetcher as unknown as typeof globalThis.fetch,
       db: raw as unknown as D1Database,
-      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(64), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+      library: { store: d1IngestStore(raw as unknown as D1Database, memory, () => now), embedder: hashingEmbedder(64), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
     });
     const third = (other as Extract<PublishOutcome, { status: 'published' }>).captured;
     if (third === null || 'error' in third) throw new Error(`third capture did not run: ${JSON.stringify(third)}`);
@@ -618,4 +618,69 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
     const stored = await raw.prepare('SELECT COUNT(*) AS n FROM form_submissions WHERE payload LIKE ?').bind(`%${token}%`).first<{ n: number }>();
     expect(stored?.n).toBe(1);
   }, 60_000);
+});
+
+describe('POST /api/generate through the worker: the whole flow', () => {
+  const assets = {
+    urls: { image: 'https://images.example/hero.jpg', portrait: 'https://images.example/ana.jpg' },
+    listUrls: { projects: [1, 2, 3].map((n) => ({ src: `https://images.example/work-${n}.jpg` })), links: [{ href: '#projects' }, { href: '#contact' }] },
+  };
+  const recordedModels = (): ModelStages => {
+    const rec = (recordings as any)[normalizePrompt('portfolio for a photographer')];
+    return {
+      intent: async () => ({ raw: rec.intent.raw, tokensIn: 10, tokensOut: 5 }),
+      content: async () => ({ slots: rec.content.slots, lists: rec.content.lists, tokensIn: 20, tokensOut: 8 }),
+      polish: async () => ({ replacements: rec.polish.replacements, tokensIn: 3, tokensOut: 2 }),
+    };
+  };
+  const generator = (models: ModelStages | null) => createDeployApi({
+    verifyToken: verifier, now: () => now, store: memory, queue, cache, models,
+    templateFor: (id) => (id === 'static.portfolio.v1' ? readTemplate(id).render : null),
+    embedder: hashingEmbedder(256),
+  });
+  const generateRequestFor = (subdomain: string, token = 'user-owner') => new Request('https://api.catalystlab.tech/api/generate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ prompt: 'portfolio for a photographer', subdomain, assets }),
+  });
+
+  it('answers 503 naming the model binding when no model is configured, and publishes nothing', async () => {
+    const response = await generator(null).fetch(generateRequestFor('ana-unmodelled'), { DB: db });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('the generation model binding is not bound');
+    expect(await raw.prepare('SELECT COUNT(*) AS n FROM apps WHERE subdomain = ?').bind('ana-unmodelled').first()).toEqual({ n: 0 });
+  });
+
+  it('answers 401 without a token, before any model is called', async () => {
+    const models = { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    const request = new Request('https://api.catalystlab.tech/api/generate', { method: 'POST', body: '{}' });
+    const response = await generator(models).fetch(request, { DB: db });
+    expect(response.status).toBe(401);
+    expect(models.intent).not.toHaveBeenCalled();
+  });
+
+  it('generates, renders, gates, publishes, captures; the page is served and the captured bodies are in storage', async () => {
+    const response = await generator(recordedModels()).fetch(generateRequestFor('ana-gen'), { DB: db });
+    const body = await response.json() as { ok: boolean; url: string; generationId: string; rewriteRatio: number; captured: { status: string; inserted: number; variants: number } };
+    expect(response.status).toBe(201);
+    expect(body).toMatchObject({ ok: true, url: 'https://ana-gen.catalystlab.tech', rewriteRatio: 0, captured: { status: 'captured', variants: 0 } });
+    expect(body.generationId).toMatch(/^[0-9a-f-]{36}$/);
+
+    const page = await tenant.fetch(new Request('https://ana-gen.catalystlab.tech/'), { DB: db });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('https://images.example/hero.jpg');
+
+    const rows = await raw.prepare('SELECT id, asset_prefix FROM artifacts WHERE status = ? ORDER BY id').bind('staging').all<{ id: string; asset_prefix: string }>();
+    expect(rows.results).toHaveLength(body.captured.inserted);
+    for (const row of rows.results) {
+      expect(row.asset_prefix).toBe(`library/${row.id}/`);
+      const stored = await memory.get(bodyKey(row.asset_prefix));
+      expect(stored).not.toBeNull();
+      const text = await new Response(stored!.body).text();
+      // The scrubber keeps structure and strips attributes it does not allow (data-section among them).
+      expect(text).toMatch(/^<(section|footer)\b/);
+      expect(text).not.toContain('ana-gen');
+    }
+    const generation = await raw.prepare('SELECT status FROM generations WHERE id = ?').bind(body.generationId).first();
+    expect(generation).toEqual({ status: 'published' });
+  });
 });

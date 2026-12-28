@@ -2,13 +2,27 @@ import { healthRoute, type HealthEnv } from '../health';
 import { appRequest, json, type D1Database } from '../api/apps';
 import { bearerToken, verifyDeployToken, type DeployAuthEnv, type DeployTokenVerifier } from '../api/auth';
 import { filesRequest, versionRequest } from '../api/files';
+import { generateRequest } from '../api/generate';
+import type { Embedder } from '../library/embed';
+import type { ModelStages } from '../generate/pipeline';
+import type { RenderTemplate } from '../render/render';
 import { consumePostdeploy, retryPendingPostdeploy, type PostdeployQueue, type QueueBatch } from '../queue/postdeploy';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
 import { isLocalHostname, notFound, WORKER_ROUTES } from './routes';
 
 interface DeployEnv extends HealthEnv, DeployAuthEnv, AssetStoreEnv { DB?: D1Database; PUBLISH_QUEUE?: PostdeployQueue }
-interface DeployDependencies { verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache }
+interface DeployDependencies {
+  verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache;
+  /** The generation model stages. Unset means POST /api/generate answers 503: no model is chosen yet. */
+  models?: ModelStages | null;
+  /** Looks up a render template by id. Unset means generate answers 503: the template registry is not bound. */
+  templateFor?: ((id: string) => RenderTemplate | null) | null;
+  /** The embedder capture uses. Unset means generated sites are not captured into the library. */
+  embedder?: Embedder | null;
+}
+
+const PUBLIC_API = 'https://api.catalystlab.tech';
 
 function configuredStore(env: DeployEnv, dependencies: DeployDependencies): boolean {
   if (dependencies.store) return true;
@@ -30,7 +44,7 @@ function authConfigFault(env: DeployEnv): string | null {
 }
 
 export function createDeployApi(dependencies: DeployDependencies = {}) {
-  return {
+  const api = {
     async fetch(request: Request, env: DeployEnv = {}): Promise<Response> {
       const url = new URL(request.url);
       if (url.hostname !== 'api.catalystlab.tech' && !isLocalHostname(url.hostname)) return notFound();
@@ -39,6 +53,30 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
         bindings: { database: env.DB ? 'configured' : 'not_configured', queue: dependencies.queue || env.PUBLISH_QUEUE ? 'configured' : 'not_configured', assetStore: configuredStore(env, dependencies) ? 'configured' : 'not_configured' }, env,
       });
       if (health) return health;
+      if (url.pathname === '/api/generate') {
+        // Same auth and fault rules as the other publish routes. The flow's own publish call comes back through this
+        // worker in-process, so it is authorised as the same user.
+        if (!dependencies.verifyToken) {
+          const fault = authConfigFault(env);
+          if (fault) return json(503, { ok: false, error: `Service misconfigured: ${fault} is not bound.` }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
+        }
+        const token = bearerToken(request);
+        if (!token) return json(401, { ok: false, error: 'Sign in to generate a site.' }, { 'WWW-Authenticate': 'Bearer' });
+        const ownerId = await (dependencies.verifyToken ? dependencies.verifyToken(token) : verifyDeployToken(token, env, dependencies.fetch));
+        if (!ownerId) return json(401, { ok: false, error: 'Your session could not be verified.' }, { 'WWW-Authenticate': 'Bearer' });
+        return generateRequest(request, {
+          ownerId,
+          token,
+          models: dependencies.models ?? null,
+          templateFor: dependencies.templateFor ?? null,
+          db: env.DB,
+          store: assetStore(env, dependencies),
+          embedder: dependencies.embedder ?? null,
+          fetch: (input, init) => api.fetch(new Request(input, init), env),
+          api: PUBLIC_API,
+          now: dependencies.now,
+        });
+      }
       const versions = /^\/api\/apps\/([^/]+)\/versions(?:\/([^/]+)(?:\/(manifest|activate))?)?\/?$/.exec(url.pathname);
       const files = /^\/api\/apps\/([^/]+)\/files\/?$/.exec(url.pathname);
       if (url.pathname === '/api/apps' || url.pathname === '/api/apps/') {
@@ -70,6 +108,7 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
       if (env.DB) await retryPendingPostdeploy(env.DB, dependencies.queue ?? env.PUBLISH_QUEUE, dependencies.now?.() ?? Date.now());
     },
   };
+  return api;
 }
 
 export default createDeployApi();

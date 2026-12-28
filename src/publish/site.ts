@@ -78,12 +78,14 @@ export interface PublishInput {
    * strings for the scrubber.
    */
   library: { store: IngestStore; embedder: Embedder; brief: string; projectName: string } | null;
+  /** Injected for tests, which stub the deploy to prove what runs before activation. Defaults to the CLI's deployTree. */
+  deploy?: typeof deployTree;
 }
 
 export type PublishOutcome =
-  | { status: 'published'; appId: string; versionId: string; ratio: RewriteRatio; gates: GateResult[]; result: DeployResult | BuiltManifest; captured: IngestResult | { error: string } | null }
-  | { status: 'blocked'; ratio: RewriteRatio; gates: GateResult[] }
-  | { status: 'refused'; stage: 'site' | 'render' | 'gates' | 'publish'; reason: string; ratio: RewriteRatio };
+  | { status: 'published'; generationId: string; appId: string; versionId: string; ratio: RewriteRatio; gates: GateResult[]; result: DeployResult | BuiltManifest; captured: IngestResult | { error: string } | null }
+  | { status: 'blocked'; generationId: string; ratio: RewriteRatio; gates: GateResult[] }
+  | { status: 'refused'; generationId: string; stage: 'site' | 'render' | 'gates' | 'publish'; reason: string; ratio: RewriteRatio };
 
 function tokensIn(generation: Generation): number {
   return generation.usage.intent.tokensIn + generation.usage.content.tokensIn + generation.usage.polish.tokensIn;
@@ -135,14 +137,14 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
     if (!(error instanceof RenderError) && !(error instanceof SiteInputError)) throw error;
     const reason = error.message;
     await record(`refused:${stage}`, null);
-    return { status: 'refused', stage, reason, ratio };
+    return { status: 'refused', generationId, stage, reason, ratio };
   }
 
   const budgets = templateBudgets(input.generation.templateId);
   const policy = input.policy ?? (budgets ? { budgets: { jsKb: budgets.jsKb, cssKb: budgets.cssKb }, contrast: true } : null);
   if (!policy) {
     await record('refused:gates', null);
-    return { status: 'refused', stage: 'gates', reason: `no budgets for ${input.generation.templateId}`, ratio };
+    return { status: 'refused', generationId, stage: 'gates', reason: `no budgets for ${input.generation.templateId}`, ratio };
   }
 
   let gates: GateResult[];
@@ -151,13 +153,13 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
   } catch (error) {
     if (!(error instanceof PublishBlocked)) throw error;
     await record('blocked', error.failing);
-    return { status: 'blocked', ratio, gates: error.failing };
+    return { status: 'blocked', generationId, ratio, gates: error.failing };
   }
 
   const files = [...rendered.tree].map(([path, bytes]) => ({ path, bytes: new Uint8Array(bytes) }));
   let result: DeployResult | BuiltManifest;
   try {
-    result = await deployTree(files, {
+    result = await (input.deploy ?? deployTree)(files, {
       api: input.api,
       token: input.token,
       appId: input.appId,
@@ -169,12 +171,12 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     await record('failed', gates);
-    return { status: 'refused', stage: 'publish', reason, ratio };
+    return { status: 'refused', generationId, stage: 'publish', reason, ratio };
   }
   if (!('appId' in result)) throw new Error('deployTree returned a dry-run manifest without publishing');
   await record('published', gates);
   const captured = result.status === 'active' && input.library ? await captureActive(input, generationId, rendered.html) : null;
-  return { status: 'published', appId: result.appId, versionId: result.versionId, ratio, gates, result, captured };
+  return { status: 'published', generationId, appId: result.appId, versionId: result.versionId, ratio, gates, result, captured };
 }
 
 /**
