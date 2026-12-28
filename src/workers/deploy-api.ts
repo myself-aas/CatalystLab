@@ -5,13 +5,14 @@ import { filesRequest, versionRequest } from '../api/files';
 import { generateRequest } from '../api/generate';
 import type { Embedder } from '../library/embed';
 import type { ModelStages } from '../generate/pipeline';
+import { aiBindings, type AiEnv } from '../generate/bindings';
 import { productionRegistry, type TemplateRegistry } from '../templates/registry';
 import { consumePostdeploy, retryPendingPostdeploy, type PostdeployQueue, type QueueBatch } from '../queue/postdeploy';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
 import { isLocalHostname, notFound, WORKER_ROUTES } from './routes';
 
-interface DeployEnv extends HealthEnv, DeployAuthEnv, AssetStoreEnv { DB?: D1Database; PUBLISH_QUEUE?: PostdeployQueue }
+interface DeployEnv extends HealthEnv, DeployAuthEnv, AssetStoreEnv, AiEnv { DB?: D1Database; PUBLISH_QUEUE?: PostdeployQueue }
 interface DeployDependencies {
   verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache;
   /** The generation model stages. Unset means POST /api/generate answers 503: no model is chosen yet. */
@@ -67,11 +68,11 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
         return generateRequest(request, {
           ownerId,
           token,
-          models: dependencies.models ?? null,
+          models: dependencies.models !== undefined ? dependencies.models : aiBindings(env).models,
           registry: dependencies.registry === undefined ? productionRegistry : dependencies.registry,
           db: env.DB,
           store: assetStore(env, dependencies),
-          embedder: dependencies.embedder ?? null,
+          embedder: dependencies.embedder !== undefined ? dependencies.embedder : aiBindings(env).embedder,
           fetch: (input, init) => api.fetch(new Request(input, init), env),
           api: PUBLIC_API,
           now: dependencies.now,

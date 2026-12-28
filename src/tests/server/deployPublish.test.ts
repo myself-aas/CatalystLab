@@ -647,7 +647,7 @@ describe('POST /api/generate through the worker: the whole flow', () => {
   it('answers 503 naming the model binding when no model is configured, and publishes nothing', async () => {
     const response = await generator(null).fetch(generateRequestFor('ana-unmodelled'), { DB: db });
     expect(response.status).toBe(503);
-    expect(await response.text()).toContain('the generation model binding is not bound');
+    expect(await response.text()).toContain('the generation model binding (AI) is not bound');
     expect(await raw.prepare('SELECT COUNT(*) AS n FROM apps WHERE subdomain = ?').bind('ana-unmodelled').first()).toEqual({ n: 0 });
   });
 

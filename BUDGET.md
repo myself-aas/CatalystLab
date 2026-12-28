@@ -95,3 +95,13 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 - **Usage floor and lighthouse factor:** usage is floored at 1 in `log(1 + usage_count)` (accepted). `lighthouse_factor` is an assumption (accepted) and is **revisable** once real Lighthouse data exists.
 - **Templates (Phase 11 first output):** `templates/static.landing.v1`, `static.portfolio.v1`, `static.blog.v1`. Each has a manifest, wireframe, tokens with three variants, and section sources; 13 sections in total, all indexed. Each variant meets WCAG AA (4.5) for body and button text. The Phase 13 gates are not built, so the Phase 11 acceptance is not fully met either.
 - **Not built:** `scripts/index-artifacts.ts` writes `dist/artifact-index.json` only; there is no D1 write path into `artifacts`.
+
+## Workers AI — generation and embeddings (Phase 12)
+
+Checked 2026-12-24 against the Workers AI pricing page (third-party copies quoted, not fetched directly from Cloudflare): the free allocation is **10,000 Neurons per day, resetting 00:00 UTC**; when it is used up, operations fail (no overage on Free). Model pricing per million tokens: `@cf/meta/llama-3.1-8b-instruct-fp8-fast` $0.045 in / $0.384 out (4,119 / 34,868 Neurons per M); `@cf/baai/bge-small-en-v1.5` $0.020 per M input (1,841 Neurons per M).
+
+- **Generation:** three model calls per generation (intent, content, polish). At an assumed 1,000 input and 400 output tokens per call, one call is about 18 Neurons, so a generation is about 55 and the allocation covers roughly **180 generations a day**. At 2,000 in and 800 out per call it is about 110 Neurons per generation, roughly **90 a day**. The earlier planning figure of 5–20 generations a day is not supported by these rates. Measure real `usage` before relying on either range.
+- **Embeddings:** one call per captured section. Negligible against the generation cost.
+- **When the allocation is used up:** `/api/generate` answers 503 with `Retry-After: 300` and records nothing. Capture after activation is unaffected by the generation path, but its embedder calls draw on the same allocation.
+
+This is now the tightest constraint in the system. It is a daily count, not a monthly one, and it is shared by every tenant.

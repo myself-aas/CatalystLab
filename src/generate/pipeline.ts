@@ -24,7 +24,7 @@ export interface PolishOutput extends ModelUsage { replacements: Record<string, 
 /** The three model stages. Implementations may call a model; tests use recorded outputs. */
 export interface ModelStages {
   intent(input: { prompt: string; templateId: string; sections: string[] }): Promise<IntentOutput>;
-  content(input: { templateId: string; sections: string[] }): Promise<ContentOutput>;
+  content(input: { prompt: string; templateId: string; sections: string[] }): Promise<ContentOutput>;
   polish(input: { changes: { slot: string; text: string }[] }): Promise<PolishOutput>;
 }
 
@@ -106,7 +106,7 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   const wiring = wireCapabilities(manifest, selection.templateCategory as Category);
   if (!wiring.ok) return { status: 'refused', stage: 'capabilities', reason: wiring.reason };
 
-  const contentOut = await models.content({ templateId: manifest.id, sections: composed.sections });
+  const contentOut = await models.content({ prompt, templateId: manifest.id, sections: composed.sections });
   const slots = validateSlots(manifest.id, contentOut.slots);
   if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason };
   const lists = validateLists(manifest.id, contentOut.lists ?? {});

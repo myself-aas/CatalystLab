@@ -5,11 +5,11 @@
  */
 import { PRESETS, type Density, type Motion, type Preset, type Radius, type Scale, type Surface, type TokenPatch, presetForSentiment } from '../design/patch';
 
-const RADIUS: Radius[] = ['none', 'sm', 'md', 'lg', 'full'];
-const MOTION: Motion[] = ['none', 'subtle', 'expressive'];
-const DENSITY: Density[] = ['tight', 'default', 'airy'];
-const SCALE: Scale[] = ['compact', 'default', 'generous'];
-const SURFACE: Surface[] = ['light', 'dark', 'tinted'];
+export const RADIUS: Radius[] = ['none', 'sm', 'md', 'lg', 'full'];
+export const MOTION: Motion[] = ['none', 'subtle', 'expressive'];
+export const DENSITY: Density[] = ['tight', 'default', 'airy'];
+export const SCALE: Scale[] = ['compact', 'default', 'generous'];
+export const SURFACE: Surface[] = ['light', 'dark', 'tinted'];
 const TOP_KEYS = ['preset', 'color', 'type', 'radius', 'motion', 'density'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const FONT = /^[A-Za-z0-9 ,'"-]{1,80}$/;

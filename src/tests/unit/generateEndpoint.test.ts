@@ -50,7 +50,7 @@ describe('POST /api/generate: fails loudly when something is not bound', () => {
     const fetch = vi.fn();
     const response = await generateRequest(post({ prompt: 'portfolio', subdomain: 'ana' }), base({ models: null, fetch: fetch as never }));
     expect(response.status).toBe(503);
-    expect(await response.text()).toContain('the generation model binding is not bound');
+    expect(await response.text()).toContain('the generation model binding (AI) is not bound');
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -171,3 +171,25 @@ describe('clarification and refusal reasons: a closed set, recorded with the sta
 // the typecheck (tsc, run by npm run ci) fails.
 // @ts-expect-error a prompt is not a refusal reason
 export const notAReason: RefusalReason = 'my prompt was: a bakery';
+
+describe('a model that does not answer', () => {
+  it('answers 503 with Retry-After, names the model, and writes no generations row', async () => {
+    const { db, writes } = recordingDb();
+    const { ModelUnavailable } = await import('../../generate/workersAi');
+    const models = { intent: vi.fn(async () => { throw new ModelUnavailable('daily allocation used'); }), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    const response = await generateRequest(post({ prompt: 'portfolio for a photographer', subdomain: 'ana' }), base({ db, models }));
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Retry-After')).toBe('300');
+    expect(await response.text()).toContain('the generation model did not answer');
+    expect(writes).toHaveLength(0);
+  });
+});
+
+describe('only an unavailable model is a 503; any other failure is a real error', () => {
+  it('a generic exception from a model stage is not turned into a 503', async () => {
+    const { db, writes } = recordingDb();
+    const models = { intent: vi.fn(async () => { throw new TypeError('bug'); }), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    await expect(generateRequest(post({ prompt: 'portfolio for a photographer', subdomain: 'ana' }), base({ db, models }))).rejects.toThrow('bug');
+    expect(writes).toHaveLength(0);
+  });
+});

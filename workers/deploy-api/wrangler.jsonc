@@ -10,6 +10,8 @@
   "routes": [{ "pattern": "api.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "observability": { "enabled": true },
   "vars": { "ASSET_STORE": "supabase" },
+  // Workers AI: the generation model and the embedder. Without it /api/generate answers 503 naming the AI binding.
+  "ai": { "binding": "AI" },
   // Production D1/Queue bindings remain unconfigured until the authorized operator session.
   "env": {
     "local": {

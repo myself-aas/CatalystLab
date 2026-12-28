@@ -56,7 +56,7 @@ export async function ingest(record: GenerationRecord, options: IngestOptions): 
       result.refused.push({ sourceId: source.id, reason: error.message });
       continue;
     }
-    const embedding = options.embedder.embed(embeddingText(sealed));
+    const embedding = await options.embedder.embed(embeddingText(sealed));
     const library = await options.store.candidates(sealed.kind, options.embedder);
     const decision = decide(embedding, library, options.embedder.similarityThreshold);
     const parentId = decision.action === 'variant' ? decision.parentId : null;

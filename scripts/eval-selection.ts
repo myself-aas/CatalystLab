@@ -25,13 +25,13 @@ function argValue(flag: string): string | undefined {
   return at === -1 ? undefined : process.argv[at + 1];
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const raw = readFileSync(FIXTURE, 'utf8');
   const cases = (JSON.parse(raw) as { needs: NeedCase[] }).needs;
 
   if (process.argv.includes('--render')) {
     const templates = loadTemplates(path.resolve('templates'), fsAdapter);
-    const index = buildIndex(templates.flatMap((template) => template.sources), hashingEmbedder(256));
+    const index = await buildIndex(templates.flatMap((template) => template.sources), hashingEmbedder(256));
     const plan = contextPlan(index);
     console.log(`Index mode: ${plan.mode} (${plan.indexTokens} estimated tokens)`);
     for (const entry of index) console.log(JSON.stringify(skeletonFor(templates.flatMap((t) => t.sources).find((s) => s.id === entry.skeleton.id)!)));
@@ -62,4 +62,7 @@ function main(): void {
   console.log(JSON.stringify(record, null, 2));
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

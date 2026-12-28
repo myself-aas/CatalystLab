@@ -20,39 +20,40 @@ const oneWordChanged = section('hero.split.b', { tags: ['hero', 'split', 'bold']
 const sameShape = section('hero.split.c', { classes: ['hero-split-two'], props: { cta: 'secondary' } });
 const gallery = section('gallery.grid.a', { tags: ['gallery', 'grid'], tree: 'grid > [figure*]', classes: ['gallery-grid'], tokensUsed: ['--space-4'], props: { columns: '3' } });
 
-describe('decide: the merge rule', () => {
-  const vec = (text: string) => embedder.embed(text);
+describe('decide: the merge rule', async () => {
+  const vec = async (text: string) => await embedder.embed(text);
 
-  it('merges a candidate at or above the given threshold as a variant of its best match', () => {
-    const library = [{ id: 'hero.split.a', embedding: vec('hero split headline cta') }];
-    expect(decide(vec('hero split headline cta bold'), library, 0.5)).toMatchObject({ action: 'variant', parentId: 'hero.split.a' });
+  it('merges a candidate at or above the given threshold as a variant of its best match', async () => {
+    const library = [{ id: 'hero.split.a', embedding: await vec('hero split headline cta') }];
+    expect(decide(await vec('hero split headline cta bold'), library, 0.5)).toMatchObject({ action: 'variant', parentId: 'hero.split.a' });
   });
 
-  it('inserts when nothing in the library reaches the threshold, and when the library is empty', () => {
-    expect(decide(vec('gallery grid'), [{ id: 'hero.split.a', embedding: vec('hero split headline cta') }], 0.99)).toEqual({ action: 'insert' });
-    expect(decide(vec('gallery grid'), [], 0.99)).toEqual({ action: 'insert' });
+  it('inserts when nothing in the library reaches the threshold, and when the library is empty', async () => {
+    expect(decide(await vec('gallery grid'), [{ id: 'hero.split.a', embedding: await vec('hero split headline cta') }], 0.99)).toEqual({ action: 'insert' });
+    expect(decide(await vec('gallery grid'), [], 0.99)).toEqual({ action: 'insert' });
   });
 
-  it('merges exactly at the threshold and not one step above it', () => {
+  it('merges exactly at the threshold and not one step above it', async () => {
     const library = [{ id: 'x', embedding: new Float32Array([1, 0]) }];
     expect(decide(new Float32Array([1, 0]), library, 1)).toMatchObject({ action: 'variant', parentId: 'x' });
     expect(decide(new Float32Array([0.6, 0.8]), library, 0.61)).toEqual({ action: 'insert' });
     expect(decide(new Float32Array([0.6, 0.8]), library, 0.6)).toMatchObject({ action: 'variant' });
   });
 
-  it('picks the best match, and breaks an exact tie on the lower id so the result is deterministic', () => {
+  it('picks the best match, and breaks an exact tie on the lower id so the result is deterministic', async () => {
     const v = new Float32Array([1, 0]);
     expect(decide(v, [{ id: 'b', embedding: v }, { id: 'a', embedding: v }], 0.9)).toMatchObject({ parentId: 'a' });
     expect(decide(v, [{ id: 'a', embedding: new Float32Array([0.6, 0.8]) }, { id: 'b', embedding: v }], 0.5)).toMatchObject({ parentId: 'b' });
   });
 
-  it('refuses a threshold outside (0, 1], since 0 merges everything and above 1 merges nothing', () => {
-    for (const bad of [0, -0.1, 1.01, Number.NaN]) expect(() => decide(vec('x'), [], bad)).toThrow(/similarity threshold/);
+  it('refuses a threshold outside (0, 1], since 0 merges everything and above 1 merges nothing', async () => {
+    const probe = await vec('x');
+    for (const bad of [0, -0.1, 1.01, Number.NaN]) expect(() => decide(probe, [], bad)).toThrow(/similarity threshold/);
   });
 });
 
 describe('the threshold is the embedder\'s', () => {
-  it('the hashing embedder declares the near-exact threshold, and nothing in the rule supplies a default', () => {
+  it('the hashing embedder declares the near-exact threshold, and nothing in the rule supplies a default', async () => {
     expect(embedder.similarityThreshold).toBe(HASHING_SIMILARITY_THRESHOLD);
     expect(HASHING_SIMILARITY_THRESHOLD).toBe(0.99);
   });
@@ -68,7 +69,7 @@ describe('the threshold is the embedder\'s', () => {
   });
 });
 
-describe('ingest: capture with the rule in the write path', () => {
+describe('ingest: capture with the rule in the write path', async () => {
   it('stores an identical-structure section as a variant of the first, not as a sibling', async () => {
     const store = memoryIngestStore();
     const result = await ingest(record([hero, copyOfHero]), { store, embedder });
@@ -105,7 +106,7 @@ describe('ingest: capture with the rule in the write path', () => {
     expect(result.variants).toEqual([]);
   });
 
-  it('the embedding text leaves out the per-generation id, so identical sections look identical', () => {
+  it('the embedding text leaves out the per-generation id, so identical sections look identical', async () => {
     expect(embeddingText({ ...hero, id: 'hero.split.a.gen1' } as ArtifactSource)).toBe(embeddingText({ ...hero, id: 'hero.split.a.gen2' } as ArtifactSource));
   });
 

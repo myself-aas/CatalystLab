@@ -12,7 +12,8 @@ export interface Embedder {
    * shape around 0.95, so only near-exact duplicates are safe to merge. A semantic model needs a lower value.
    */
   readonly similarityThreshold: number;
-  embed(text: string): Float32Array;
+  /** Async because a hosted model (Workers AI) is. The hashing embedder resolves immediately. */
+  embed(text: string): Promise<Float32Array>;
 }
 
 /** Near-exact only. See Embedder.similarityThreshold. Not a calibrated retrieval setting. */
@@ -39,7 +40,7 @@ export function hashingEmbedder(dimensions = 256): Embedder {
     name: `hashing-${dimensions}`,
     dimensions,
     similarityThreshold: HASHING_SIMILARITY_THRESHOLD,
-    embed(text: string): Float32Array {
+    async embed(text: string): Promise<Float32Array> {
       const vector = new Float32Array(dimensions);
       const words = (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((word) => !STOPWORDS.has(word));
       for (const word of words) {

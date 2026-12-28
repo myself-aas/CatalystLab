@@ -11,6 +11,7 @@ import { json, type D1Database } from './apps';
 import { type Embedder } from '../library/embed';
 import { d1IngestStore } from '../library/d1Ingest';
 import { generate, promptKey, type ModelStages } from '../generate/pipeline';
+import { ModelUnavailable } from '../generate/workersAi';
 import { type TemplateRegistry } from '../templates/registry';
 import { randomUUID } from 'node:crypto';
 import { type DemandRefusal, reasonForClarify, reasonForStage, recordRefusal } from './refusals';
@@ -79,14 +80,19 @@ function siteUrl(subdomain: string): string {
 
 export async function generateRequest(request: Request, dependencies: GenerateDependencies): Promise<Response> {
   if (request.method !== 'POST') return json(405, { ok: false, error: 'Use POST to generate a site.' }, { Allow: 'POST' });
-  if (!dependencies.models) return fault('the generation model binding');
+  if (!dependencies.models) return fault('the generation model binding (AI)');
   if (!dependencies.registry) return fault('the template registry');
   if (dependencies.registry.ids.length === 0) return json(503, { ok: false, error: 'Service misconfigured: the template registry is empty; no templates are bundled.' }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
   if (!dependencies.db) return fault('DB');
   const parsed = await readBody(request);
   if (parsed instanceof Response) return parsed;
 
-  const generated = await generate(parsed.prompt, dependencies.models);
+  // The model did not answer (quota or outage). Not a refusal: nothing is recorded, and the caller may retry.
+  const generated = await generate(parsed.prompt, dependencies.models).catch((error: unknown) => {
+    if (error instanceof ModelUnavailable) return null;
+    throw error;
+  });
+  if (generated === null) return json(503, { ok: false, error: 'Service unavailable: the generation model did not answer. Try again shortly.' }, { 'Retry-After': '300', 'Cache-Control': 'no-store' });
   if (generated.status === 'clarify' || generated.status === 'refused') {
     // A refusal is a demand signal: it says which request the platform cannot serve yet. Record it, then answer.
     const clarify = generated.status === 'clarify';
