@@ -1,0 +1,6 @@
+<section class="features" data-section="section.features.cards">
+  <style>.features{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);display:grid;gap:var(--space-gap);grid-template-columns:repeat(3,1fr)}.feature{border:1px solid var(--color-muted);border-radius:var(--radius-md);padding:1.5rem;color:var(--color-text)}.feature h3{font-family:var(--font-display);color:var(--color-brand);margin-top:0}@media(max-width:720px){.features{grid-template-columns:1fr}}</style>
+  {{#each features}}
+  <article class="feature"><h3>{{title}}</h3><p>{{body}}</p></article>
+  {{/each}}
+</section>

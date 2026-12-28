@@ -7,7 +7,7 @@ Status: LOCALLY-COMPLETE / LIVE-VERIFIED (historical routing); replacement secur
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
 Criterion 8 (historical): green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
 Replacement: clab-ops-ci-v2 is required; an authorized operator must create it via the API with two policies, exactly **six** grants (the five below plus `Account → D1 → Edit`), exact account/zone resources and explicit expires_on 2027-03-27T00:00:00Z. Both old tokens stay active until v2 is installed, the credential workflow passes and Phase 1 routing is rerun 7/7. No v2 ID or expiry has been observed yet.
-R2: unverified; highest-value retry in the same authorized operator dashboard session. If checkout requires a card, stop and keep Supabase.
+R2: removed permanently (no billing profile). Supabase is the only production asset backend, and its egress is the permanent first ceiling.
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -107,15 +107,9 @@ marketing: Worker routes are forbidden; apex/www must remain Custom Domains.
 
 The `--live` audit also asserts exactly four zone routes, exact script ownership, no Custom Domains on any edge Worker, marketing apex/www Custom Domain ownership, active Universal SSL coverage, and 12 DNS records. It is read-only and does not deploy anything.
 
-## Highest-value operator handoff — retry R2 activation
+## R2 — removed
 
-R2 is still **unverified and unselected**. The authorized operator should retry it in the **same Cloudflare dashboard session** as the credential swap; this is the highest-value remaining item. The prior sandbox attempt could not authenticate, so it did not establish whether this account already has R2 or whether checkout requests a card. The sandbox and the five-scope CI token must not be used to activate or broaden R2 access.
-
-1. In the Cloudflare dashboard, open **Storage & databases → R2 → Overview** for account `74d241df16b8aaa80914e3dbb6e16758`. Check whether R2 is already enabled; if not, attempt the published subscription/checkout flow. Do not add a card or accept a paid commitment.
-2. If checkout requires a card, stop and record that exact outcome. Keep `ASSET_STORE=supabase`; no further action is required and the Supabase cache/egress gates still apply.
-3. If activation succeeds without a card, record the account, UTC date and non-secret confirmation. Use separate authorized operator access to verify R2 access (for example, `npx wrangler r2 bucket list`); do not broaden the CI routing token. Only after that evidence should the asset-store selection be deliberately changed; do not switch automatically or claim a bucket was created.
-
-Cloudflare’s [R2 pricing](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/r2/pricing.mdx) lists 10 GB-month Standard plus free, unmetered egress; at 2 MB/app that is ~5,000 apps versus ~500 on Supabase and removes the Supabase egress constraint. R2 operation quotas remain. The [setup guide](https://github.com/cloudflare/cloudflare-docs/blob/production/src/content/docs/r2/get-started/index.mdx) documents checkout but does not prove this account’s card requirement. No R2 activation or bucket creation was performed in this sandbox.
+R2 is removed permanently: there is no billing profile, no operator retry, and no `R2_ASSETS` binding in any config. Supabase is the only production asset backend. Its egress is the permanent first ceiling; see `BUDGET.md`.
 
 ## P1-04 — scoped token and account gate
 

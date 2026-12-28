@@ -190,21 +190,39 @@ describe('Phase 3 structural cache and egress', () => {
     expect(get).toHaveBeenCalledTimes(2); expect(egress.snapshot('a').originMisses).toBe(2);
   });
 
-  it('does not serve HTML from cache and never applies immutable to text/html', async () => {
-    const { inner, cache, store } = setup();
+  it('caches HTML under the short TTL, drops it on every put, and never applies immutable to text/html', async () => {
+    const { cache, store } = setup();
     const url = 'https://alice.catalystlab.tech/index.html';
     await store.put(url, bytes('<!doctype html><title>first</title>'), { contentType: 'text/html' });
-    const cached = await cache.match(url);
-    expect(cached?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
-    const get = vi.spyOn(inner, 'get');
+    // A put invalidates; it does not write a new HTML entry, so the next GET always reflects origin.
+    expect(await cache.match(url)).toBeUndefined();
     expect(await text(await store.get(url))).toContain('first');
+    expect((await cache.match(url))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
     await store.put(url, bytes('<!doctype html><title>second</title>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    expect(await cache.match(url)).toBeUndefined();
     expect(await text(await store.get(url))).toContain('second');
-    expect(get).toHaveBeenCalledTimes(2);
+    expect((await cache.match(url))?.headers.get('cache-control')).not.toContain('immutable');
     const disguised = 'https://alice.catalystlab.tech/main.abcdef12.js';
     await store.put(disguised, bytes('<html>still html</html>'), { contentType: 'text/html; charset=utf-8', cacheControl: IMMUTABLE_CACHE_CONTROL });
-    expect((await cache.match(disguised))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
     expect(await text(await store.get(disguised))).toContain('still html');
+    expect((await cache.match(disguised))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+  });
+
+  it('keeps the HTML TTL separate from the immutable policy: short, revalidating, and never max-age', () => {
+    expect(HTML_CACHE_CONTROL).toBe('public, s-maxage=10, stale-while-revalidate=60');
+    expect(HTML_CACHE_CONTROL).not.toContain('immutable');
+    expect(HTML_CACHE_CONTROL).not.toContain('max-age=31536000');
+  });
+
+  it('never caches an unhashed non-HTML object, even though HTML is now cacheable', async () => {
+    const { inner, cache, store } = setup();
+    const unhashed = assetKey('a', 'v1', 'app.js');
+    await store.put(unhashed, bytes('console.log(1)'), { contentType: 'application/javascript' });
+    const get = vi.spyOn(inner, 'get');
+    await store.get(unhashed); await store.get(unhashed);
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(await cache.match(unhashed)).toBeUndefined();
+    expect(assetHeaders(unhashed, (await store.get(unhashed))!).get('cache-control')).toBe('no-cache');
   });
 
   it('honors If-Range by returning a full cached object when the validator no longer matches', async () => {
@@ -214,14 +232,15 @@ describe('Phase 3 structural cache and egress', () => {
     expect(result?.status).toBe(200); expect(await text(result)).toBe('abcdef');
   });
 
-  it('does not cache HTML, tracks its bytes separately, and applies exact response headers', async () => {
-    const { inner, cache, egress, store } = setup();
-    await inner.put(html, bytes('<!doctype html><title>ok</title>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
-    const put = vi.spyOn(cache, 'put'); const get = vi.spyOn(inner, 'get');
-    const first = await store.get(html); const second = await store.get(html);
-    expect(await text(first)).toContain('ok'); expect(await text(second)).toContain('ok');
-    expect(get).toHaveBeenCalledTimes(2); expect(put).not.toHaveBeenCalled();
-    expect(egress.snapshot('a')).toEqual({ originMisses: 0, egressBytes: 0, htmlOriginMisses: 2, htmlEgressBytes: new TextEncoder().encode('<!doctype html><title>ok</title>').byteLength * 2 });
+  it('caches HTML after one origin miss, serves the repeat from cache, and tracks HTML bytes separately', async () => {
+    const { inner, egress, store } = setup();
+    const document = '<!doctype html><title>ok</title>';
+    await inner.put(html, bytes(document), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
+    const get = vi.spyOn(inner, 'get');
+    const first = await store.get(html); expect(await text(first)).toContain('ok');
+    const second = await store.get(html); expect(await text(second)).toContain('ok');
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(egress.snapshot('a')).toEqual({ originMisses: 0, egressBytes: 0, htmlOriginMisses: 1, htmlEgressBytes: new TextEncoder().encode(document).byteLength });
     expect(assetHeaders(html, first!).get('cache-control')).toBe(HTML_CACHE_CONTROL);
     await inner.put(key, bytes('abcdef'), opts);
     const asset = await store.get(key);
@@ -298,18 +317,16 @@ describe('Phase 3 structural cache and egress', () => {
     expect(egress.snapshot('a').originMisses).toBe(1);
   });
 
-  it('does not select an uncached backend and explicitly no-ops R2 egress', async () => {
+  it('does not select an uncached backend, and rejects the removed R2 selection', async () => {
     const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
     const memory = createAssetStore({ ASSET_STORE: 'memory' }, { cache, egress });
     expect(memory).toBeInstanceOf(CachedAssetStore); expect(memory.inner).toBeInstanceOf(MemoryAssetStore);
     expect(() => createAssetStore({ ASSET_STORE: 'unknown' }, { cache })).toThrow(/Unsupported/);
     expect(() => createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache })).toThrow(/D1 egress/);
+    // R2 was removed permanently (no billing profile). Even with a bucket-shaped binding present, it is not a selection.
     const r2 = { put: vi.fn(), get: vi.fn(), head: vi.fn(), list: vi.fn(), delete: vi.fn() };
-    const selected = createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 }, { cache, egress });
-    expect(selected).toBeInstanceOf(CachedAssetStore); expect(selected.inner).not.toBe(r2);
-    const spy = vi.spyOn(egress, 'begin');
-    r2.get.mockResolvedValue(null);
-    expect(await selected.get(key)).toBeNull(); expect(spy).not.toHaveBeenCalled();
+    expect(() => createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 } as never, { cache, egress })).toThrow(/Unsupported ASSET_STORE: r2/);
+    expect(r2.get).not.toHaveBeenCalled();
     expect(await NOOP_ASSET_EGRESS.begin('a', 'asset')).toMatchObject({ remainingBytes: Infinity });
   });
 });

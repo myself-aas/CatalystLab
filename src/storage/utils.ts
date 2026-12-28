@@ -1,7 +1,11 @@
 import type { AssetGetOptions, AssetKind, AssetMetadata, AssetRange, AssetReadMetadata, AssetReadOptions, AssetStore } from './types';
 
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
-export const HTML_CACHE_CONTROL = 'no-cache';
+/** Unhashed non-HTML objects are never cached: a stable URL can go stale. */
+export const NO_CACHE_CONTROL = 'no-cache';
+/** HTML is cached briefly, and only for its own entry document. This TTL is separate from the immutable hashed-asset policy. */
+export const HTML_TTL_SECONDS = 10;
+export const HTML_CACHE_CONTROL = `public, s-maxage=${HTML_TTL_SECONDS}, stale-while-revalidate=60`;
 export const MAX_PUBLISHED_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_PUBLISHED_FILES = 1000;
 /** Supabase Storage classic list cap per call; verified against a populated prefix. */
@@ -157,11 +161,11 @@ export function isHashedAssetKey(key: string): boolean { return assetKind(key) =
 
 export function assetCacheControl(key: string, contentType?: string): string {
   if (assetKind(key, contentType) === 'html') return HTML_CACHE_CONTROL;
-  return isHashedAssetKey(key) ? IMMUTABLE_CACHE_CONTROL : HTML_CACHE_CONTROL;
+  return isHashedAssetKey(key) ? IMMUTABLE_CACHE_CONTROL : NO_CACHE_CONTROL;
 }
 
 export function normalizePutOptions(key: string, options: { contentType: string; cacheControl?: string; lastModified?: string }) {
-  return { ...options, cacheControl: assetKind(key, options.contentType) === 'html' || isHashedAssetKey(key) ? assetCacheControl(key, options.contentType) : options.cacheControl || HTML_CACHE_CONTROL };
+  return { ...options, cacheControl: assetKind(key, options.contentType) === 'html' || isHashedAssetKey(key) ? assetCacheControl(key, options.contentType) : options.cacheControl || NO_CACHE_CONTROL };
 }
 
 export function contentTypeForKey(key: string): string {
@@ -266,7 +270,7 @@ export function conditionHeaders(conditions: AssetReadOptions): Record<string, s
 
 export function metadataFor(key: string, data: AssetReadMetadata): AssetMetadata & { cacheControl: string } {
   const contentType = data.contentType ?? contentTypeForKey(key);
-  return { ...data, contentType, etag: normalizeEtag(data.etag) ?? etagForKey(key), cacheControl: assetKind(key, contentType) === 'html' || isHashedAssetKey(key) ? assetCacheControl(key, contentType) : data.cacheControl || HTML_CACHE_CONTROL };
+  return { ...data, contentType, etag: normalizeEtag(data.etag) ?? etagForKey(key), cacheControl: assetKind(key, contentType) === 'html' || isHashedAssetKey(key) ? assetCacheControl(key, contentType) : data.cacheControl || NO_CACHE_CONTROL };
 }
 
 export function assetHeaders(key: string, metadata: AssetReadMetadata, method: 'GET' | 'HEAD' = 'GET'): Headers {

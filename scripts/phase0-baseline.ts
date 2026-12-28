@@ -35,9 +35,10 @@ export function validateBudget(markdown: string): { assetStore: 'r2' | 'supabase
     const row = rows.get(resource);
     if (!row) { issues.push(`${resource} is missing from the ceiling table.`); continue; }
     if (!row[1]) issues.push(`${resource} is missing its ceiling.`);
-    if (row[2] !== 'verified' && row[2] !== 'assumed') issues.push(`${resource} must be marked verified or assumed.`);
+    const unavailable = /^unavailable(\s|$|—)/.test(row[2]);
+    if (row[2] !== 'verified' && row[2] !== 'assumed' && !unavailable) issues.push(`${resource} must be marked verified, assumed or unavailable.`);
     if (row[2] === 'verified' && (!row[5] || !/^\d{4}-\d{2}-\d{2}$/.test(row[5]))) issues.push(`${resource} is verified and needs an ISO verification date.`);
-    if (row[2] === 'assumed' && (!row[3] || /^(none|n\/a|—|-)$/i.test(row[3]))) issues.push(`${resource} is assumed and needs a named fallback.`);
+    if ((row[2] === 'assumed' || unavailable) && (!row[3] || /^(none|n\/a|—|-)$/i.test(row[3]))) issues.push(`${resource} is ${row[2]} and needs a named fallback.`);
   }
   return { assetStore, issues };
 }

@@ -1,6 +1,6 @@
 import type { AssetBody, AssetCache, AssetEgress, AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetRange, AssetReadOptions, AssetStore, AssetTelemetry } from './types';
 import { MemoryAssetCache } from './memory';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countStoredObjects, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sha256, sliceBody, validateKey, validatePrefix } from './utils';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countStoredObjects, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sliceBody, validateKey, validatePrefix } from './utils';
 
 export { DRAIN_CACHE_MAX } from './utils';
 
@@ -99,8 +99,12 @@ export class CachedAssetStore implements AssetStore {
   }
 
   private async store(key: string, value: AssetMetadata, body?: ReadableStream<Uint8Array>, validator = false): Promise<ReadableStream<Uint8Array> | undefined> {
-    if (!isHashedAssetKey(key) || assetKind(key, value.contentType) !== 'asset' || (body && value.size > this.maxCacheBytes)) return body;
-    const kind = body ? 'full' : validator ? 'validator' : 'head';
+    // Two admissible shapes: a hashed, non-HTML asset (immutable), or an HTML document as a full entry (short TTL).
+    // Unhashed non-HTML is never admitted, because a stable URL can go stale. HTML heads and validators are not stored.
+    const html = assetKind(key, value.contentType) === 'html';
+    if (html) { if (!body || value.size > this.maxCacheBytes) return body; }
+    else if (!isHashedAssetKey(key) || assetKind(key, value.contentType) !== 'asset' || (body && value.size > this.maxCacheBytes)) return body;
+    const kind = html ? 'html' : body ? 'full' : validator ? 'validator' : 'head';
     const headers = cacheHeaders(key, value, kind);
     let caller = body;
     if (body) {
@@ -119,14 +123,10 @@ export class CachedAssetStore implements AssetStore {
     key = validateKey(key);
     const options = normalizePutOptions(key, opts);
     if (assetKind(key, options.contentType) === 'html') {
+      // Write to origin, then drop any cached copy. The next GET repopulates from origin, so a new document is never shadowed.
       const value = await bytesOf(body);
       await this.inner.put(key, value.buffer, options);
       await this.invalidate(key);
-      if (value.byteLength <= this.maxCacheBytes) {
-        const metadata = metadataFor(key, { etag: `"${await sha256(value)}"`, size: value.byteLength, contentType: options.contentType, cacheControl: options.cacheControl, lastModified: options.lastModified });
-        try { await this.cache.put(cacheKey(key), new Response(value, { status: 200, headers: cacheHeaders(key, metadata, 'html') })); this.track(key); }
-        catch { /* HTML is never served from this entry; origin remains authoritative. */ }
-      }
       return;
     }
     await this.inner.put(key, body, options);
@@ -142,10 +142,10 @@ export class CachedAssetStore implements AssetStore {
     key = validateKey(key);
     const { range, conditions } = readOptions(input, extra);
     const cached = await this.match(key);
-    if (cached && cached.kind !== 'partial' && cached.kind !== 'html') {
+    if (cached && cached.kind !== 'partial') {
       const status = conditionalStatus(cached.metadata, conditions);
       if (status === 304) { this.event(key, 'get', 'hit', range); return { ...cached.metadata, status, body: null }; }
-      if (cached.kind === 'full' && (cached.body || cached.metadata.size === 0)) {
+      if ((cached.kind === 'full' || cached.kind === 'html') && (cached.body || cached.metadata.size === 0)) {
         const body = cached.body ?? bodyOf(new Uint8Array());
         if (range && rangeApplies(cached.metadata, conditions)) {
           const selected = resolveRange(cached.metadata.size, range);
@@ -157,7 +157,7 @@ export class CachedAssetStore implements AssetStore {
 
     // Small cold ranges warm a full entry; large ones fetch only the range and never populate a body entry.
     // A cold range may need one size probe, but it shares the GET's egress lease and origin-miss count.
-    let rangeMetadata = cached && cached.kind !== 'partial' && cached.kind !== 'html' ? cached.metadata : undefined;
+    let rangeMetadata = cached && cached.kind !== 'partial' ? cached.metadata : undefined;
     let knownSize = rangeMetadata && (cached?.kind === 'head' || rangeMetadata.size > 0) ? rangeMetadata.size : undefined;
     const drainLimit = Math.min(DRAIN_CACHE_MAX, this.maxCacheBytes);
     const rangeSelected = () => range && knownSize !== undefined && (!rangeMetadata || rangeApplies(rangeMetadata, conditions)) ? resolveRange(knownSize, range) : undefined;

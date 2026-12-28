@@ -9,6 +9,9 @@ export interface Embedder {
   embed(text: string): Float32Array;
 }
 
+/** Function words carry no retrieval signal and would otherwise add noise to every query. */
+const STOPWORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with']);
+
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
@@ -28,7 +31,7 @@ export function hashingEmbedder(dimensions = 256): Embedder {
     dimensions,
     embed(text: string): Float32Array {
       const vector = new Float32Array(dimensions);
-      const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+      const words = (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((word) => !STOPWORDS.has(word));
       for (const word of words) {
         const bucket = fnv1a(word, 0) % dimensions;
         const sign = fnv1a(word, 1) & 1 ? 1 : -1;

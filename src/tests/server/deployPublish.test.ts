@@ -9,15 +9,15 @@ import type { D1Database } from '../../api/apps';
 import { createDeployApi } from '../../workers/deploy-api';
 import { suspendApp } from '../../api/suspension';
 import { createTenantRouter } from '../../workers/tenant-router';
-import { MemoryAssetCache, MemoryAssetStore } from '../../storage/memory';
+import { MemoryAssetCache, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
+import { CachedAssetStore, assetKey, cacheKey } from '../../storage';
 import { createAssetStore } from '../../storage/factory';
-import type { R2Binding } from '../../storage/r2';
 import type { PublishFile } from '../../storage/publishManifest';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE } from '../../storage/publishManifest';
 import { processPostdeploy, purgeHostname, rootCacheKey, routeCacheKey, type PostdeployMessage } from '../../queue/postdeploy';
 import { deploy } from '../../../packages/cli/src/deploy';
 
-let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; let r2: R2Binding;
+let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; 
 let now = 1_800_000_000_000; const cache = new MemoryAssetCache(); const messages: PostdeployMessage[] = [];
 const verifier = async (token: string) => token.startsWith('user-') ? `supabase:${token.slice(5)}` : null;
 const queue = { send: vi.fn(async (message: PostdeployMessage) => { messages.push(message); }) };
@@ -51,8 +51,8 @@ async function migration(file: string) {
 }
 
 beforeAll(async () => {
-  mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], r2Buckets: ['R2_ASSETS'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
-  raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database; r2 = await mf.getR2Bucket('R2_ASSETS') as unknown as R2Binding;
+  mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
+  raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
   await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql');
 }, 30_000);
 beforeEach(async () => {
@@ -256,6 +256,23 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
     expect(warm).toHaveBeenCalledTimes(2); expect(await raw.prepare('SELECT completed_at FROM postdeploy_jobs WHERE version_id = ?').bind(id).first()).toEqual({ completed_at: now });
   });
 
+  it('drops the cached entry document of the outgoing version at activation, and the new version serves', async () => {
+    const appId = await app('html-purge');
+    const v1 = entry('<html>version one</html>'); const v1Id = await register(appId, [v1]); expect((await upload(appId, v1Id, v1)).status).toBe(200);
+    expect((await activate(appId, v1Id)).status).toBe(200);
+    const v1Doc = cacheKey(assetKey(appId, v1Id, 'index.html'));
+    // Production wiring: the router reads through the caching decorator over the same cache the deploy API purges.
+    const cachedTenant = createTenantRouter({ store: new CachedAssetStore(memory, { cache, egress: NOOP_ASSET_EGRESS }), cache });
+    expect(await (await cachedTenant.fetch(new Request('https://html-purge.catalystlab.tech/'), { DB: db })).text()).toContain('version one');
+    expect(await cache.match(v1Doc)).toBeDefined();
+    now++;
+    const v2 = entry('<html>version two</html>'); const v2Id = await register(appId, [v2]); expect((await upload(appId, v2Id, v2)).status).toBe(200);
+    expect((await activate(appId, v2Id)).status).toBe(200);
+    // The activation purge must have removed the outgoing HTML key; otherwise the old document lives on for up to 10 s after success.
+    expect(await cache.match(v1Doc)).toBeUndefined();
+    expect(await (await cachedTenant.fetch(new Request('https://html-purge.catalystlab.tech/'), { DB: db })).text()).toContain('version two');
+  });
+
   it('retains a failed queue dispatch in the outbox and retries it idempotently', async () => {
     const appId = await app('queue-failure'); const html = entry(); const id = await register(appId, [html]); queue.send.mockRejectedValueOnce(new Error('queue unavailable'));
     expect((await upload(appId, id, html)).status).toBe(200); expect(messages).toHaveLength(0);
@@ -266,11 +283,11 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
     expect(messages).toHaveLength(1);
   });
 
-  it('runs the CLI through real local D1/R2 with 200 files and fewer than 250 requests', async () => {
+  it('runs the CLI through real local D1 with an in-memory asset store, 200 files and fewer than 250 requests', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'clab-publish-')); try {
       await mkdir(path.join(directory, 'assets')); const files = [entry(), ...Array.from({ length: 199 }, (_, index) => asset(index))];
       for (const item of files) await writeFile(path.join(directory, ...item.meta.path.split('/')), item.bytes);
-      const store = createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 }, { cache }); const count = vi.spyOn(store, 'countObjects');
+      const origin = new MemoryAssetStore(); const store = createAssetStore({ ASSET_STORE: 'memory' }, { cache, memory: origin, egress: NOOP_ASSET_EGRESS }); const count = vi.spyOn(store, 'countObjects');
       const api = createDeployApi({ verifyToken: verifier, now: () => now, store, queue, cache }); const router = createTenantRouter({ store, cache });
       let lastUploadAt = 0; let liveAfterFinalUpload = Infinity; let beforeActivation: number | undefined; let activationStatus: number | undefined; let lastUploadStatus: string | undefined;
       const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -304,7 +321,7 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
       expect(await state(result.versionId)).toMatchObject({ status: 'active', uploaded_count: 200 });
       const root = await router.fetch(new Request('https://cli-local.catalystlab.tech/'), { DB: db }); expect(root.status).toBe(200); expect(await root.text()).toContain('hello');
       expect(liveAfterFinalUpload).toBeLessThan(5000); // Local Miniflare timing only; not edge propagation or CPU proof.
-      expect(await r2.head(`apps/${result.appId}/${result.versionId}/index.html`)).not.toBeNull();
+      expect(await origin.head(`apps/${result.appId}/${result.versionId}/index.html`)).not.toBeNull();
       expect(messages).toHaveLength(1);
     } finally { await rm(directory, { recursive: true, force: true }); }
   }, 60_000);

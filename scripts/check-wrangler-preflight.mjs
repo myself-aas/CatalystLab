@@ -67,11 +67,18 @@ export function checkMigrationConfig(config) {
   return problems;
 }
 
+/** R2 is removed permanently: a production config that still binds an R2 bucket is a stale copy of a dead option. */
+export function r2Problem(config, name) {
+  const buckets = Array.isArray(config.r2_buckets) ? config.r2_buckets : [];
+  return buckets.length > 0 ? `${name}: r2_buckets is set; R2 is removed (no billing profile). Delete the binding.` : null;
+}
+
 /** tenant-router production config. Empty array means pass. */
 export function checkTenantRouterConfig(config) {
   const problems = [];
   const name = 'tenant-router';
   const dbProblem = d1Problem(config, name); if (dbProblem) problems.push(dbProblem);
+  const r2 = r2Problem(config, name); if (r2) problems.push(r2);
   const vars = config.vars ?? {};
   if (vars.ASSET_STORE !== 'supabase') problems.push(`${name}: vars.ASSET_STORE must be "supabase" in production, found "${vars.ASSET_STORE ?? '(unset)'}".`);
   const urlProblem = supabaseUrlProblem(vars, name); if (urlProblem) problems.push(urlProblem);
@@ -85,6 +92,7 @@ export function checkDeployApiConfig(config) {
   const problems = [];
   const name = 'deploy-api';
   const dbProblem = d1Problem(config, name); if (dbProblem) problems.push(dbProblem);
+  const r2 = r2Problem(config, name); if (r2) problems.push(r2);
   const vars = config.vars ?? {};
   const urlProblem = supabaseUrlProblem(vars, name); if (urlProblem) problems.push(urlProblem);
   const queues = config.queues ?? {};

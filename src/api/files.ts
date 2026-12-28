@@ -2,6 +2,7 @@ import type { AssetCache, AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
 import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, countStoredObjects, sha256 } from '../storage/utils';
+import { cacheKey } from '../storage/cache';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
 import { dispatchPostdeploy, purgeHostname, type PostdeployQueue } from '../queue/postdeploy';
@@ -202,6 +203,8 @@ async function activation(request: Request, appId: string, id: string, dependenc
     return fail(502, 'Asset storage could not verify version completeness.');
   }
   try {
+    // Capture the outgoing live version first: its cached entry document must be purged along with the new one.
+    const previous = await dependencies.db.prepare('SELECT current_version FROM apps WHERE id = ?').bind(appId).first<{ current_version: string | null }>();
     const version = await activate(dependencies.db, appId, id, dependencies.now?.() ?? Date.now());
     if (version.status === 'superseded') return fail(409, 'A newer version is already active.');
     if (version.status !== 'active') {
@@ -210,18 +213,27 @@ async function activation(request: Request, appId: string, id: string, dependenc
       if (latest?.status === 'suspended') return fail(409, 'App is suspended.');
       return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
     }
-    await purgeRouteAfterActivation(dependencies, appId);
+    await purgeRouteAfterActivation(dependencies, appId, [previous?.current_version ?? null, id]);
     return json(200, { ok: true, version: publicVersion(version), postdeploy: await postdeploy(version, dependencies) });
   } catch (error) { return databaseFailure(error); }
 }
 
-/** The route cache is dropped in this data center at activation; other data centers expire within the 10 s route-cache bound. Best effort. */
-async function purgeRouteAfterActivation(dependencies: PublishDependencies, appId: string): Promise<void> {
+/**
+ * Drops the route cache and the cached entry documents (HTML) of the outgoing and incoming versions in this data center.
+ * Other data centers expire within the 10 s HTML/route bound. Best effort: a failed purge leaves at most that bound of staleness.
+ */
+async function purgeRouteAfterActivation(dependencies: PublishDependencies, appId: string, versionIds: (string | null)[]): Promise<void> {
   if (!dependencies.cache?.delete || !dependencies.db) return;
   try {
     const row = await dependencies.db.prepare('SELECT subdomain FROM apps WHERE id = ?').bind(appId).first<{ subdomain: string }>();
     if (row?.subdomain) await purgeHostname(dependencies.cache, `${row.subdomain}.${ZONE}`);
   } catch { /* the route cache expires within 10 seconds */ }
+  for (const versionId of new Set(versionIds.filter((value): value is string => typeof value === 'string'))) {
+    try {
+      const version = await dependencies.db.prepare('SELECT entry FROM versions WHERE id = ? AND app_id = ?').bind(versionId, appId).first<{ entry: string }>();
+      if (version?.entry) await dependencies.cache.delete(cacheKey(assetKey(appId, versionId, version.entry)));
+    } catch { /* the entry document expires within its 10 s TTL */ }
+  }
 }
 
 function filePath(request: Request): string | null {

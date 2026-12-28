@@ -1,0 +1,10 @@
+<section class="contact" id="contact" data-section="section.contact.form">
+  <style>.contact{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text)}.contact form{display:grid;gap:1rem;max-width:32rem}.contact input,.contact textarea{font:inherit;padding:.75rem;border:1px solid var(--color-muted);border-radius:var(--radius-md)}.contact button{padding:.75rem 1.25rem;background:var(--color-brand);color:var(--color-bg);border:0;border-radius:var(--radius-md)}</style>
+  <h2>{{headline}}</h2>
+  <form action="{{endpoint}}" method="post">
+    <label>Name <input name="name" autocomplete="name" required></label>
+    <label>Email <input type="email" name="email" autocomplete="email" required></label>
+    <label>Message <textarea name="message" rows="5" required></textarea></label>
+    <button type="submit">{{submit}}</button>
+  </form>
+</section>

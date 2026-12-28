@@ -2,7 +2,7 @@
   "name": "catalystlab",
   "version": "3.0.0",
   "private": true,
-  "description": "CatalystLab Build Space — a private coding workspace with isolated React preview, visual editing and autosave.",
+  "description": "CatalystLab Build Space \u2014 a private coding workspace with isolated React preview, visual editing and autosave.",
   "homepage": "https://www.catalystlab.tech",
   "bugs": {
     "url": "https://github.com/myself-aas/CatalystLab/issues"
@@ -50,7 +50,8 @@
     "check:deps": "node scripts/check-runtime-deps.mjs",
     "check:21st": "node scripts/check-21st.mjs",
     "sec:secrets": "node scripts/scan-secrets.mjs",
-    "verify:deploy": "node scripts/verify-deployment.mjs"
+    "verify:deploy": "node scripts/verify-deployment.mjs",
+    "index:artifacts": "tsx scripts/index-artifacts.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

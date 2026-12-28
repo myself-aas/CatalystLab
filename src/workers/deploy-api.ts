@@ -13,7 +13,6 @@ interface DeployDependencies { verifyToken?: DeployTokenVerifier; fetch?: typeof
 function configuredStore(env: DeployEnv, dependencies: DeployDependencies): boolean {
   if (dependencies.store) return true;
   if (env.ASSET_STORE === 'memory') return true;
-  if (env.ASSET_STORE === 'r2') return Boolean(env.R2_ASSETS ?? env.R2_BUCKET ?? env.R2 ?? env.ASSET_BUCKET ?? env.BUCKET ?? env.ASSETS);
   return Boolean(env.SUPABASE_URL && env.SUPABASE_ASSET_WRITE_KEY);
 }
 

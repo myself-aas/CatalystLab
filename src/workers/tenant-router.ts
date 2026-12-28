@@ -40,7 +40,6 @@ function rateLimited(): Response {
 function configuredStore(env: TenantEnv, dependencies: TenantDependencies): boolean {
   if (dependencies.store) return true;
   if (env.ASSET_STORE === 'memory') return true;
-  if (env.ASSET_STORE === 'r2') return Boolean(env.R2_ASSETS ?? env.R2_BUCKET ?? env.R2 ?? env.ASSET_BUCKET ?? env.BUCKET ?? env.ASSETS);
   return Boolean(env.SUPABASE_URL);
 }
 function assetStore(env: TenantEnv, dependencies: TenantDependencies): AssetStore | undefined {
@@ -58,9 +57,7 @@ interface ConfigFault { binding: string; reason: string }
 function configFault(env: TenantEnv, dependencies: TenantDependencies): ConfigFault | null {
   if (!env.DB) return { binding: 'DB', reason: 'the D1 control-plane binding is not configured' };
   if (!configuredStore(env, dependencies)) {
-    return env.ASSET_STORE === 'r2'
-      ? { binding: 'R2_ASSETS', reason: 'the asset store binding is not configured' }
-      : { binding: 'SUPABASE_URL', reason: 'the asset store URL is not configured' };
+    return { binding: 'SUPABASE_URL', reason: 'the asset store URL is not configured' };
   }
   if (!dependencies.store) {
     try { createAssetStore(env, { fetch: dependencies.fetch, cache: dependencies.cache }); }

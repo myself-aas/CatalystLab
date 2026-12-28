@@ -1,0 +1,46 @@
+{
+  "id": "static.blog.v1",
+  "category": "static",
+  "subcategory": "blog",
+  "variants": [
+    "minimal",
+    "editorial",
+    "brutalist"
+  ],
+  "capabilities": {
+    "spa": false,
+    "needsApi": false,
+    "needsDb": false,
+    "needsAuth": false
+  },
+  "sections": [
+    "section.masthead.blog",
+    "section.post.list",
+    "section.post.article",
+    "section.footer.blog"
+  ],
+  "optionalSections": [],
+  "components": [
+    "nav",
+    "card",
+    "footer"
+  ],
+  "motion": {
+    "runtime": "css",
+    "preset": "fade-up",
+    "reducedMotion": "respect"
+  },
+  "budgets": {
+    "jsKb": 40,
+    "cssKb": 25,
+    "lighthouse": 95,
+    "lcpMs": 1800
+  },
+  "a11y": {
+    "wcag": "AA",
+    "focusVisible": true,
+    "contrastMin": 4.5
+  },
+  "opsProfile": "static-basic",
+  "cspProfile": "web"
+}

@@ -43,6 +43,10 @@ describe('tenant-router production pre-flight', () => {
     expect(checkTenantRouterConfig(router())).toEqual([]);
   });
 
+  it('refuses any R2 bucket binding in production, even alongside a valid Supabase config', () => {
+    expect(checkTenantRouterConfig(router({ r2_buckets: [{ binding: 'R2_ASSETS', bucket_name: 'clab-assets' }] }))).toHaveLength(1);
+  });
+
   it('fails when ASSET_STORE is not supabase or MARKETING is missing', () => {
     expect(checkTenantRouterConfig(router({ vars: { ASSET_STORE: 'r2', SUPABASE_URL: URL_OK } }))).toHaveLength(1);
     expect(checkTenantRouterConfig(router({ services: [] }))).toHaveLength(1);

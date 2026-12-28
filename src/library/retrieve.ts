@@ -58,7 +58,8 @@ export function buildIndex(sources: readonly ArtifactSource[], embedder: Embedde
       skeleton,
       skeletonText,
       skeletonTokens: estimateTokens(skeletonText),
-      embedding: embedder.embed([skeletonText, ...skeleton.tags, ...skeleton.classes].join(' ')),
+      // Embed the semantic fields only. The JSON keys (kind, tags, tree, ...) are shared by every skeleton and would dilute the signal.
+      embedding: embedder.embed([skeleton.id, ...skeleton.tags, ...skeleton.classes, skeleton.tree].join(' ')),
       body: source.body,
       bodyTokens: estimateTokens(source.body),
       usageCount: source.usageCount ?? 0,

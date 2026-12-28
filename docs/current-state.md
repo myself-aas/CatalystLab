@@ -24,7 +24,7 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 - Phase 1 adds separate tenant-router, deploy-api, webhook-in and oauth-callback handlers with local health endpoints; historical guarded Actions published and verified the four routes. The existing Worker’s API proxy is not a tenant publishing control plane; no routing operation was performed in this local correction.
 - D1 control-plane schema and local tooling are added in Phase 2; a live D1 ID is still unavailable. A tenant asset store, repository bindings runtime, connector credentials, queues, artifact indexing and generation gates are not implemented in the root product. The plan introduces them sequentially.
 - The target control-plane registry is D1, not Supabase or Neon. The current Neon workspace project/revision store remains authoritative for existing workspace data; do not dual-write it into D1 or Supabase. Any future migration requires an explicit boundary and data reconciliation.
-- The plan’s asset-store decision is `ASSET_STORE=supabase` until R2 account activation and access are proven without a card. The operator should retry R2 in the same dashboard session as the credential swap; if checkout requires a card, keep Supabase. No R2 bucket or Supabase Storage bucket was created during this baseline.
+- The asset-store decision is `ASSET_STORE=supabase`. R2 is removed permanently (no billing profile), so Supabase egress is the permanent first ceiling. No Supabase Storage bucket was created during this baseline.
 - The plan’s new tenant-data model belongs in Supabase Postgres; existing workspace persistence is not silently migrated. Identity remains in Supabase Auth.
 
 ## What is kept

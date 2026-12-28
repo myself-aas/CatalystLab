@@ -1,6 +1,6 @@
 # Phase 4 — local publish pipeline
 
-Status: **implemented locally**. The selected production asset backend remains **Supabase**; local Wrangler uses an isolated R2 binding only as an offline test seam. No remote D1, Queue, R2 activation, credential change, or CPU proof was performed here.
+Status: **implemented locally**. The production asset backend is **Supabase** only. R2 is removed permanently (no billing profile); the local Wrangler environment uses `ASSET_STORE=memory`. No remote D1, Queue, credential change, or CPU proof was performed here.
 
 ## API
 
@@ -36,7 +36,7 @@ The earlier “2% per deploy” wording is not silently reconciled: **200 upload
 
 ```sh
 npm run db:migrate:control
-npm run dev:deploy-api                 # 0.0.0.0:8788, local D1/R2/Queue
+npm run dev:deploy-api                 # 0.0.0.0:8788, local D1/Queue
 npm run dev:tenant-router              # optional, 0.0.0.0:8789, same local state
 npm run deploy:cli -- --help
 npm run deploy:cli -- ./dist --dry-run --manifest /tmp/clab-manifest.json
@@ -46,7 +46,7 @@ npx vitest run src/tests/server/deployApps.test.ts src/tests/server/deployPublis
 
 The CLI accepts a directory, `.zip`, `.tar`, `.tar.gz` or `.tgz`; it rejects symlinks/hardlinks, traversal, duplicate paths, unhashed non-HTML files and files above 5 MiB. It computes SHA-256 from bytes, validates the entry with the full parser, and optionally writes gzip/brotli sidecars with `--precompress-dir /absolute/output` (outside the source). Sidecars are local artifacts, not extra upload requests; the serving layer currently sends raw bytes. Use `--app-id` for an existing app and `--version-id <UUID>` to resume a failed deploy. The token is read from `CATALYSTLAB_TOKEN`, never written to Git or printed.
 
-The local Wrangler environment binds `DB`, `R2_ASSETS` and `PUBLISH_QUEUE`; R2 is local-only and is **not** a production switch. The local API still verifies real Supabase tokens unless a test injects a verifier; set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) through Wrangler’s local environment/secrets. The automated E2E uses real Miniflare D1/R2 and an injected verifier; it verifies 207 CLI API requests, `uploaded` and tenant `404` after all 200 files, and tenant `200` only after explicit activation. The **local-only** 5-second observation is measured from the final local upload through explicit activation; it proves neither edge propagation nor production CPU. Live timing and CPU must be measured separately.
+The local Wrangler environment binds `DB` and `PUBLISH_QUEUE` and uses `ASSET_STORE=memory`. R2 is removed and is not a production switch. The local API still verifies real Supabase tokens unless a test injects a verifier; set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) through Wrangler’s local environment/secrets. The automated E2E uses real Miniflare D1/R2 and an injected verifier; it verifies 207 CLI API requests, `uploaded` and tenant `404` after all 200 files, and tenant `200` only after explicit activation. The **local-only** 5-second observation is measured from the final local upload through explicit activation; it proves neither edge propagation nor production CPU. Live timing and CPU must be measured separately.
 
 ## Operator session — first live deployment of Phases 2–5
 
@@ -92,7 +92,7 @@ curl -s https://auth.catalystlab.tech/__health | jq .            # oauth-callbac
    **`keep_vars: true` is a transition setting** on both Workers. Without it, a config deploy replaces every dashboard-set plain-text var, so a value that lives only in the dashboard is removed on the next deploy. It stays set while bindings migrate into config. Each pre-flight run prints a warning while it is set. Removing it is a deliberate change, made once every var is in config.
 
 5. **10 ms CPU proof:** run `wrangler tail` against the tenant route while serving real requests. This is the Phase 4 proof gate.
-6. **R2 retry (Phase 0):** retry R2 activation in the same dashboard session. If checkout requires a card, stop and keep Supabase selected. Local R2 tests are not a substitute for live proof.
+6. **R2:** removed permanently. There is no retry step; Supabase is the only production asset backend.
 7. **Cron rollup and `Analytics:Read` token (Phase 19):** the detector behind the daily-budget residual. Parked until this step.
 
 Production binding shapes (insert the real ID, never a placeholder):

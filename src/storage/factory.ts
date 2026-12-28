@@ -1,18 +1,12 @@
 import { CachedAssetStore, type CachedAssetStoreOptions } from './cache';
 import { D1AssetEgress, type D1Binding } from './egress';
-import { MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
-import { R2AssetStore, type R2Binding } from './r2';
+import { MemoryAssetEgress, MemoryAssetStore } from './memory';
 import { ExternalFetchBudget, SupabaseAssetStore, type AssetDeleteQueue, type SupabaseAssetOptions } from './supabase';
 import type { AssetCache, AssetEgress, AssetFetch, AssetStore, AssetTelemetry } from './types';
 
+/** R2 is permanently removed: no billing profile exists, so Supabase is the only production backend. */
 export interface AssetStoreEnv {
   ASSET_STORE?: string;
-  R2_ASSETS?: R2Binding;
-  R2_BUCKET?: R2Binding;
-  R2?: R2Binding;
-  ASSET_BUCKET?: R2Binding;
-  BUCKET?: R2Binding;
-  ASSETS?: R2Binding;
   DB?: D1Binding;
   SUPABASE_URL?: string;
   SUPABASE_ASSET_PUBLIC_READ?: string | boolean;
@@ -31,7 +25,6 @@ export interface AssetStoreDependencies {
   cache?: AssetCache;
   egress?: AssetEgress;
   fetch?: AssetFetch;
-  r2?: R2Binding;
   db?: D1Binding;
   memory?: AssetStore;
   supabase?: SupabaseAssetOptions;
@@ -55,21 +48,11 @@ function defaultCache(): AssetCache {
   return storage.default;
 }
 
-function r2Binding(env: AssetStoreEnv, dependencies: AssetStoreDependencies): R2Binding | undefined {
-  const binding = dependencies.r2 ?? env.R2_ASSETS ?? env.R2_BUCKET ?? env.R2 ?? env.ASSET_BUCKET ?? env.BUCKET ?? env.ASSETS;
-  return binding && typeof binding.get === 'function' && typeof binding.put === 'function' && typeof binding.head === 'function' && typeof binding.list === 'function' && typeof binding.delete === 'function' ? binding : undefined;
-}
-
 /** The only production selection point. Every selection is wrapped; raw backends cannot leak. */
 export function createAssetStore(env: AssetStoreEnv, dependencies: AssetStoreDependencies = {}): CachedAssetStore {
   const selection = (env.ASSET_STORE ?? 'supabase').trim().toLowerCase();
   const cache = dependencies.cache ?? defaultCache();
   const common = { cache, telemetry: dependencies.telemetry, maxCacheBytes: dependencies.maxCacheBytes };
-  if (selection === 'r2') {
-    const bucket = r2Binding(env, dependencies);
-    if (!bucket) throw new Error('ASSET_STORE=r2 requires an R2 asset bucket binding');
-    return new CachedAssetStore(new R2AssetStore(bucket), { ...common, egress: NOOP_ASSET_EGRESS });
-  }
   if (selection === 'memory') {
     return new CachedAssetStore(dependencies.memory ?? new MemoryAssetStore(), { ...common, egress: dependencies.egress ?? new MemoryAssetEgress() });
   }
