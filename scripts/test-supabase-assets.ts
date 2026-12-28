@@ -31,7 +31,7 @@ function options(args: string[]): Options {
     else if (value === '--read-only') result.readOnly = true;
     else if (value === '--files') {
       const count = Number(args[++index]);
-      if (!Number.isSafeInteger(count) || count < 101 || count > 1000) throw new Error('--files must be between 101 and 1000');
+      if (!Number.isSafeInteger(count) || count < 101 || count > 1200) throw new Error('--files must be between 101 and 1200');
       result.files = count;
     } else throw new Error(`Unknown argument: ${value}`);
   }
@@ -110,10 +110,15 @@ async function main(): Promise<void> {
 
   try {
     if (!opts.readOnly) {
-      await writer().put(main, bytes(payload), { contentType: 'application/javascript' }); uploaded.push(main); cleanupNeeded = true;
-      for (let index = 1; index < opts.files; index++) {
-        const key = `${prefix}${file(index)}`;
-        await writer().put(key, bytes(`export const fixture = ${index};\n`), { contentType: 'application/javascript' }); uploaded.push(key);
+      cleanupNeeded = true;
+      await writer().put(main, bytes(payload), { contentType: 'application/javascript' }); uploaded.push(main);
+      for (let start = 1; start < opts.files; start += 10) {
+        const results = await Promise.allSettled(Array.from({ length: Math.min(10, opts.files - start) }, async (_, offset) => {
+          const index = start + offset; const key = `${prefix}${file(index)}`;
+          await writer().put(key, bytes(`export const fixture = ${index};\n`), { contentType: 'application/javascript' }); uploaded.push(key);
+        }));
+        const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failure) throw failure.reason;
       }
     }
 
@@ -170,7 +175,7 @@ async function main(): Promise<void> {
 
     if (opts.readOnly) checks.push({ name: 'pagination-and-delete', status: 'skip', details: { reason: 'read-only mode' } });
     else {
-      const capProbes = [await probeList(100), await probeList(101), await probeList(1000), await probeList(1001)];
+      const capProbes = [await probeList(100), await probeList(101), await probeList(1000), await probeList(1001), await probeList(10000)];
       assert(capProbes.some((probe) => probe.status === 200 && (probe.pageSize ?? 0) > 0), 'Storage listing did not return fixture objects');
       const queued: AssetDeleteQueueMessage[] = [];
       const queue = { async send(message: AssetDeleteQueueMessage) { queued.push(message); } };
@@ -187,7 +192,9 @@ async function main(): Promise<void> {
       const empty = await probeList(100);
       assert(empty.status === 200 && empty.pageSize === 0, 'Fixture prefix was not empty after deletion');
       cleanupNeeded = false;
-      checks.push({ name: 'pagination-and-delete', status: 'pass', details: { files: opts.files, messages: messages.length, messageSizes: messages.map((message) => message.keys.length), adapterPageSizes: pageSizes, capProbes: capProbes.map(({ requestedLimit, status, pageSize, message }) => ({ requestedLimit, status, pageSize, message })), cleanupVerified: true } });
+      const observedCap = Math.max(...capProbes.map((probe) => probe.pageSize ?? 0));
+      const capReached = capProbes.some((probe) => probe.status === 200 && (probe.requestedLimit ?? 0) > observedCap && probe.pageSize === observedCap) && observedCap < opts.files;
+      checks.push({ name: 'pagination-and-delete', status: 'pass', details: { files: opts.files, messages: messages.length, messageSizes: messages.map((message) => message.keys.length), adapterPageSizes: pageSizes, capProbes: capProbes.map(({ requestedLimit, status, pageSize, message }) => ({ requestedLimit, status, pageSize, message })), observedCap, capReached, cleanupVerified: true } });
     }
   } finally {
     if (cleanupNeeded) {
