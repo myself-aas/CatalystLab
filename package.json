@@ -52,7 +52,8 @@
     "sec:secrets": "node scripts/scan-secrets.mjs",
     "verify:deploy": "node scripts/verify-deployment.mjs",
     "index:artifacts": "tsx scripts/index-artifacts.ts",
-    "eval:selection": "tsx scripts/eval-selection.ts"
+    "eval:selection": "tsx scripts/eval-selection.ts",
+    "gates:static": "tsx scripts/gates-static.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

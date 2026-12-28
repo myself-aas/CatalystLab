@@ -19,7 +19,14 @@ if [[ -z "$PR_NUMBER" ]]; then
 fi
 
 PR_JSON="$(gh pr view "$PR_NUMBER" --repo "$REPOSITORY" \
-  --json state,isDraft,baseRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup)"
+  --json state,isDraft,baseRefName,headRefOid,mergeable,reviewDecision,statusCheckRollup,labels)"
+
+# Opt-in only. Passing checks alone must never merge a PR: a human applies the 'automerge' label
+# (write access required) to a PR they have reviewed. Without it the PR waits for a human merge.
+if [[ "$(jq -r '[.labels[]?.name] | index("automerge") != null' <<<"$PR_JSON")" != "true" ]]; then
+  log "PR #${PR_NUMBER} has no 'automerge' label; leaving the merge to a human."
+  exit 0
+fi
 
 if [[ "$(jq -r '.state' <<<"$PR_JSON")" != "OPEN" || \
       "$(jq -r '.isDraft' <<<"$PR_JSON")" == "true" || \

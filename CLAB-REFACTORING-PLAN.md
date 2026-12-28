@@ -626,6 +626,10 @@ Phase 13's gates are built before Phases 11 and 12, because Phase 11's acceptanc
 
 **Budget:** 0.
 
+**Open items (tracked, not closed):**
+- **`rewrite_ratio` persistence.** Computed and returned per generation (`src/edit/apply.ts`); not stored. This is the product metric, and "if it trends up, the index is stale" needs history. `depends: Phase 12` (generations table). If Phase 12 closes without it, the metric is decorative and Phase 12 is not done.
+- **`variant` op semantics.** Validated, rejected at apply time (`src/edit/apply.ts`). Required semantics: a variant verifies its base exists, inherits from it (no copy), and registers in the artifact index. `depends: Phase 10` (token layer and variant naming). Until defined, any generation with a variant op is rejected, not silently dropped.
+
 ---
 
 ## PHASE 10 — Design tokens and CSS discipline
@@ -668,6 +672,13 @@ interface TokenPatch {
 **Acceptance:** `grep -rE '#[0-9a-f]{3,6}|[0-9]+px' templates/ --exclude=tokens.css` returns zero hits. A `TokenPatch` restyles an entire app. Every generated palette passes 4.5:1.
 
 **Rollback:** Tokens are additive; revert the compiler.
+
+**Open items (tracked, not closed):**
+- **Iconography (step 6)** not built.
+- **Token files** are `templates/*/tokens.json`, not `tokens.css` as the file list names. Decide whether to convert or amend the plan. The plan's grep also matches Handlebars `{{#each}}`, so it can't return zero as written; the corrected check is in `src/tests/unit/templates.test.ts`.
+- **`variant` op** semantics are tracked under Phase 9 (`depends: Phase 10`).
+- **Density** scales only the primitive spacing scale. Template section spacing (`--space-section`, `--space-gutter`, `--space-gap`) is not yet scaled by density.
+- **`--motion-duration`** is emitted but no template reads it yet.
 
 **Budget:** 0.
 
@@ -828,6 +839,16 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 **Rollback:** `status = 'demoted'`; retrieval excludes it immediately.
 
 **Budget:** Gate runs are CI, not Workers.
+
+**Status (2026-12-28):** the five static gates are built (`src/gates/static.ts`, runner and `assertPublishable` in `src/gates/index.ts`, CLI `npm run gates:static -- <dir> <templateId>`). Contrast (computed from the page's declared colours), JS and CSS bundle budgets (gzip), asset count (40, `MAX_ENTRY_ASSETS`), and prefers-reduced-motion. The budgets come from the template's own manifest (`src/gates/templates.ts`); there are no fixed defaults. Lighthouse below 90 makes a template invalid, so it is never used. Step 1's threshold table is not complete.
+
+**Publish wiring (done):** activation (`src/api/files.ts`) runs `assertPublishableFacts` before the atomic flip, for every version. Each file is measured once, at upload, from the verified bytes: gzip size of scripts and styles, asset references, colour declarations, and motion flags. The facts are stored with `uploaded_at` (migration `0009_gate_facts.sql`), and activation decides from them alone, so it reads nothing from asset storage. Budget and asset-count gates run on every version, because they need no design tokens and bound the weight of each page. Contrast runs only for template-built versions (`templateId`, migration `0008_version_template.sql`), because arbitrary uploads declare no tokens. Template versions use their manifest budgets. Untemplated versions use `UNTEMPLATED_BUDGETS` (200 KiB JS, 60 KiB CSS gzip). This is a sanity bound on one app's page weight, not a control on shared egress: the per-app egress counter is the control. Uploads recorded before measurement are refused with 409 and must be uploaded again. A failing gate returns 422 with the failing gate names and never flips the version live. Mutation checks: skipping budget gates for untemplated versions, enabling contrast for untemplated versions, ignoring the untemplated ceiling, storing zero facts at upload, and treating unmeasured rows as zero each fail a test. A test asserts that activation reads zero objects from storage.
+
+Still open:
+- **Browser gates** (Lighthouse, LCP, CLS, axe, visual regression): not built. They go in a separate, initially non-blocking CI job, so a flaky gate is not disabled.
+- **Untemplated uploads are not gated.** The acceptance "a generation failing contrast never publishes" holds for template-built versions only.
+- **Steps 2–8** (capture, scrubber, similarity, usage decay, demotion, provenance): not started. `src/library/scrub.ts`, `promote.ts`, `similarity.ts` do not exist.
+- **Budget values** are per template (the shipped manifests declare `jsKb: 40, cssKb: 25, lighthouse: 95, lcpMs: 1800`). Lighthouse floor ≥ 90 is enforced for every template. Browser gates still need to read `lcpMs` and `lighthouse` from the same manifests.
 
 ---
 

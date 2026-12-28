@@ -10,12 +10,14 @@ import { createDeployApi } from '../../workers/deploy-api';
 import { suspendApp } from '../../api/suspension';
 import { createTenantRouter } from '../../workers/tenant-router';
 import { MemoryAssetCache, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
+import type { AssetStore } from '../../storage/types';
 import { CachedAssetStore, assetKey, cacheKey } from '../../storage';
 import { createAssetStore } from '../../storage/factory';
 import type { PublishFile } from '../../storage/publishManifest';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE } from '../../storage/publishManifest';
 import { processPostdeploy, purgeHostname, rootCacheKey, routeCacheKey, type PostdeployMessage } from '../../queue/postdeploy';
 import { deploy } from '../../../packages/cli/src/deploy';
+import palettes from '../../../design-system/palettes.json';
 
 let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; 
 let now = 1_800_000_000_000; const cache = new MemoryAssetCache(); const messages: PostdeployMessage[] = [];
@@ -53,7 +55,7 @@ async function migration(file: string) {
 beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
-  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql');
+  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql');
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
@@ -363,5 +365,153 @@ describe('Phase 5 suspension', () => {
   it('is a no-op for an app that is not live', async () => {
     await app('neverlive');
     expect(await suspendApp(db, cache, 'neverlive', now)).toEqual({ suspended: false, purged: true });
+  });
+});
+
+describe('Phase 13 publish gate at activation', () => {
+  // Shared fixtures with the static gate unit tests: GOOD passes contrast, BAD fails it.
+  const G = palettes.gateFixtures;
+  const root = (bg: string, text: string, muted: string, brand: string) => `:root{--color-bg:${bg};--color-text:${text};--color-muted:${muted};--color-brand:${brand}}`;
+  const GOOD = root(G.paper, G.body, G.muted, G.navy);
+  const BAD = root(G.paper, G.faint, G.faint, G.navy);
+  const page = (head: string) => `<!doctype html><html><head>${head}</head><body>hello</body></html>`;
+  // Non-HTML assets must carry a content hash in their name, as the manifest rules require.
+  const hashed = (stem: string, ext: string, body: string) => file(`assets/${stem}.${hash(body).slice(0, 12)}.${ext}`, body);
+  // Distinct SHA-256 blocks, base64-encoded: no repeats to gzip away. Each 1000 blocks is about 43 KB of gzipped text.
+  const incompressible = (blocks: number) => Buffer.concat(Array.from({ length: blocks }, (_, block) => createHash('sha256').update(String(block)).digest())).toString('base64');
+
+  async function registerWithTemplate(appId: string, files: ReturnType<typeof file>[], templateId: string | undefined) {
+    const id = randomUUID();
+    const body: Record<string, unknown> = { versionId: id, entry: 'index.html', ...totals(files), files: files.map((item) => item.meta) };
+    if (templateId !== undefined) body.templateId = templateId;
+    const response = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions`, body), { DB: db });
+    return { id, response };
+  }
+
+  async function blockedGates(response: Response): Promise<string[]> {
+    expect(response.status).toBe(422);
+    return ((await response.json()) as { gates: { gate: string }[] }).gates.map((gate) => gate.gate);
+  }
+
+  it('activates a template-built version whose text and budgets pass', async () => {
+    const appId = await app('gate-pass');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    const style = hashed('style', 'css', GOOD);
+    const { id, response } = await registerWithTemplate(appId, [html, style], 'static.blog.v1');
+    expect(response.status, await response.clone().text()).toBe(201);
+    await uploadMany(appId, id, [html, style]);
+    const activated = await activate(appId, id);
+    expect(activated.status).toBe(200);
+    expect(((await activated.json()) as { version: { status: string; templateId: string } }).version).toMatchObject({ status: 'active', templateId: 'static.blog.v1' });
+  });
+
+  it('refuses a template-built version that fails contrast, and never flips it live', async () => {
+    const appId = await app('gate-fail');
+    const html = file('index.html', page(`<link rel="stylesheet" href="x">`));
+    const style = hashed('style', 'css', BAD);
+    const { id } = await registerWithTemplate(appId, [html, style], 'static.blog.v1');
+    await uploadMany(appId, id, [html, style]);
+    const gates = await blockedGates(await activate(appId, id));
+    expect(gates).toContain('contrast');
+    expect(((await state(id)) as { status?: string } | null)?.status).not.toBe('active');
+  });
+
+  it('enforces the declared JS budget of the template at publish, not a fixed default', async () => {
+    const appId = await app('gate-budget');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    const script = hashed('app', 'js', incompressible(2000));
+    const { id, response } = await registerWithTemplate(appId, [html, script], 'static.blog.v1');
+    expect(response.status, await response.clone().text()).toBe(201);
+    await uploadMany(appId, id, [html, script]);
+    expect(await blockedGates(await activate(appId, id))).toEqual(['js-budget']);
+  });
+
+  it('runs no contrast gate on versions that were not built from a template', async () => {
+    const appId = await app('gate-none');
+    const html = file('index.html', page(`<link rel="stylesheet" href="x">`));
+    const style = hashed('style', 'css', BAD);
+    const { id, response } = await registerWithTemplate(appId, [html, style], undefined);
+    expect(response.status).toBe(201);
+    await uploadMany(appId, id, [html, style]);
+    expect((await activate(appId, id)).status).toBe(200);
+  });
+
+  it('budget-gates an untemplated upload: a bundle over the 200 KiB platform ceiling is refused by name', async () => {
+    const appId = await app('gate-untemplated-js');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    // About 340 KB of incompressible base64 text, which gzips above the 200 KiB ceiling.
+    const script = hashed('app', 'js', incompressible(8000));
+    const { id, response } = await registerWithTemplate(appId, [html, script], undefined);
+    expect(response.status, await response.clone().text()).toBe(201);
+    await uploadMany(appId, id, [html, script]);
+    expect(await blockedGates(await activate(appId, id))).toEqual(['js-budget']);
+  });
+
+  it('measures weight, not size: a large but compressible untemplated data file is not refused', async () => {
+    const appId = await app('gate-untemplated-data');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    // 3 MB of repeated text. It is a non-script asset, and its gzip size is tiny, so no budget applies to it.
+    const data = hashed('data', 'json', '{"row":1},'.repeat(300_000));
+    const { id, response } = await registerWithTemplate(appId, [html, data], undefined);
+    expect(response.status, await response.clone().text()).toBe(201);
+    await uploadMany(appId, id, [html, data]);
+    expect((await activate(appId, id)).status).toBe(200);
+  });
+
+  it('records measured facts with uploaded_at, so activation has something to decide from', async () => {
+    const appId = await app('gate-facts');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    const { id } = await registerWithTemplate(appId, [html], undefined);
+    await uploadMany(appId, id, [html]);
+    const row = await raw.prepare('SELECT gate_facts FROM version_manifest WHERE version_id = ? AND path = ?').bind(id, 'index.html').first<{ gate_facts: string | null }>();
+    expect(JSON.parse(row!.gate_facts!)).toMatchObject({ js: 0, colours: { '--color-bg': [G.paper] } });
+  });
+
+  it('refuses a version whose files were uploaded before measurement existed, rather than guessing', async () => {
+    const appId = await app('gate-legacy');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    const { id } = await registerWithTemplate(appId, [html], undefined);
+    await uploadMany(appId, id, [html]);
+    await raw.prepare('UPDATE version_manifest SET gate_facts = NULL WHERE version_id = ?').bind(id).run();
+    expect((await activate(appId, id)).status).toBe(409);
+  });
+
+  it('activation reads nothing from asset storage, for templated and untemplated versions alike', async () => {
+    const reads = { count: 0 };
+    const counting: AssetStore = {
+      put: (key, body, opts) => memory.put(key, body, opts),
+      get: (key, range, options) => { reads.count += 1; return memory.get(key, range, options); },
+      head: (key, options) => memory.head(key, options),
+      countObjects: (prefix, expected) => memory.countObjects!(prefix, expected),
+      deletePrefix: (prefix) => memory.deletePrefix(prefix),
+    };
+    const countingWorker = createDeployApi({ verifyToken: verifier, now: () => now, store: counting, queue, cache });
+    const appId = await app('gate-no-reads');
+    const html = file('index.html', page(`<style>${GOOD}</style>`));
+    const style = hashed('style', 'css', GOOD);
+    const id = randomUUID();
+    const created = await countingWorker.fetch(jsonRequest(`/api/apps/${appId}/versions`, { versionId: id, entry: 'index.html', templateId: 'static.blog.v1', ...totals([html, style]), files: [html.meta, style.meta] }), { DB: db });
+    expect(created.status, await created.clone().text()).toBe(201);
+    for (const item of [html, style]) expect((await countingWorker.fetch(uploadRequest(appId, id, item.meta, item.bytes), { DB: db })).status).toBe(200);
+    reads.count = 0;
+    const activated = await countingWorker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}/activate`), { DB: db });
+    expect(activated.status).toBe(200);
+    expect(reads.count).toBe(0);
+  });
+
+  it('rejects an unknown template at registration', async () => {
+    const appId = await app('gate-unknown');
+    const { response } = await registerWithTemplate(appId, [file('index.html', page(''))], 'static.nope.v1');
+    expect(response.status).toBe(400);
+  });
+
+  it('refuses to re-register an existing version under a different template', async () => {
+    const appId = await app('gate-switch');
+    const html = file('index.html', page(''));
+    const id = randomUUID();
+    const first = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions`, { versionId: id, entry: 'index.html', ...totals([html]), templateId: 'static.blog.v1', files: [html.meta] }), { DB: db });
+    expect(first.status).toBe(201);
+    const second = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions`, { versionId: id, entry: 'index.html', ...totals([html]), templateId: 'static.landing.v1', files: [html.meta] }), { DB: db });
+    expect(second.status).toBe(409);
   });
 });
