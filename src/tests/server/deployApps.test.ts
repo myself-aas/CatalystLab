@@ -19,8 +19,32 @@ beforeAll(async () => {
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
   const migration = (await readFile('migrations/0001_init.sql', 'utf8')).replace(/^--.*$/gm, '');
   for (const statement of migration.split(';').map((item) => item.trim()).filter(Boolean)) await raw.prepare(statement).run();
+  // Rows that exist before 0007 must receive the category default when the spa column is added.
+  for (const [subdomain, category] of [['legacy-spa', 'spa'], ['legacy-static', 'static']]) {
+    await raw.prepare("INSERT INTO apps (id, subdomain, owner_id, status, category, created_at, updated_at) VALUES (?, ?, 'user-legacy', 'pending', ?, 1, 1)").bind(`legacy-${subdomain}`, subdomain, category).run();
+  }
+  const flags = (await readFile('migrations/0007_app_flags.sql', 'utf8')).replace(/^--.*$/gm, '');
+  for (const statement of flags.split(';').map((item) => item.trim()).filter(Boolean)) await raw.prepare(statement).run();
 }, 30_000);
 afterAll(async () => { await mf?.dispose(); });
+
+describe('Phase 5 app rendering flag', () => {
+  it('defaults existing rows from category and sets new rows from the registration body', async () => {
+    expect(await raw.prepare("SELECT spa FROM apps WHERE subdomain = 'legacy-spa'").first()).toEqual({ spa: 1 });
+    expect(await raw.prepare("SELECT spa FROM apps WHERE subdomain = 'legacy-static'").first()).toEqual({ spa: 0 });
+    const spa = await worker.fetch(request('spa-app', 'user-alice', { body: JSON.stringify({ subdomain: 'spa-app', spa: true }) }), { DB: db });
+    expect(spa.status).toBe(201);
+    expect(await raw.prepare("SELECT spa FROM apps WHERE subdomain = 'spa-app'").first()).toEqual({ spa: 1 });
+    const plain = await worker.fetch(request('plain-app'), { DB: db });
+    expect(plain.status).toBe(201);
+    expect(await raw.prepare("SELECT spa FROM apps WHERE subdomain = 'plain-app'").first()).toEqual({ spa: 0 });
+  });
+
+  it('rejects a non-boolean spa flag and any other extra key', async () => {
+    expect((await worker.fetch(request('bad-spa', 'user-alice', { body: JSON.stringify({ subdomain: 'bad-spa', spa: 'yes' }) }), { DB: db })).status).toBe(400);
+    expect((await worker.fetch(request('bad-key', 'user-alice', { body: JSON.stringify({ subdomain: 'bad-key', category: 'spa' }) }), { DB: db })).status).toBe(400);
+  });
+});
 
 describe('Phase 4 POST /api/apps on local D1', () => {
   it('normalizes DNS-safe labels and rejects reserved or multi-label names', () => {

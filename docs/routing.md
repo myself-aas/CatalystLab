@@ -321,45 +321,54 @@ UTC: 2026-12-27T02:28:07Z
 $ curl -I https://anything.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: anything.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: anything.catalystlab.tech
 EXIT=6
 
 $ curl -I https://api.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: api.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: api.catalystlab.tech
 EXIT=6
 
 $ curl -I https://hooks.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: hooks.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: hooks.catalystlab.tech
 EXIT=6
 
 $ curl -I https://auth.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: auth.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: auth.catalystlab.tech
 EXIT=6
 
 $ curl -I https://www.catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
 curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to www.catalystlab.tech:443
 EXIT=35
 
 $ curl -I https://catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
 curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to catalystlab.tech:443
 EXIT=35
 
 $ curl -I https://a.b.catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: a.b.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: a.b.catalystlab.tech
 EXIT=6
 
 $ curl -fsS https://hooks.catalystlab.tech/__health
@@ -386,8 +395,12 @@ Delete only the wildcard record and `*.catalystlab.tech/*` route; retain the ind
 
 ## Phase 5 runtime serving
 
-- **Route lookup is cache-first.** A live route is cached under `routeCacheKey(<label>.catalystlab.tech)` for at most 60 seconds. D1 is read only on a miss. Explicit activation and the postdeploy job both delete that key, so a new version is visible at once. The 60-second bound only matters if the purge itself fails.
-- **D1 degradation.** A D1 error serves the cached route when one exists. Otherwise the router returns a static `503 Temporarily unavailable` with `Retry-After: 60`. The raw error is never returned.
-- **SPA fallback.** A path with a file extension always 404s. Only extensionless navigations (`Accept` absent or containing `text/html`) can receive the entry shell. Fallback is off by default: there is no per-app flag in D1 yet, and adding one needs a migration.
+- **Route lookup is cache-first.** A live route is cached under `routeCacheKey(<label>.catalystlab.tech)` for at most 60 seconds. D1 is read only on a miss. Activation and suspension both delete that key in the data center that handles the request. The Cache API is per data center, so other data centers' copies expire within the 60-second bound. Activation may therefore appear late in other locations, and suspension may keep serving elsewhere for up to 60 seconds.
+- **D1 degradation.** A D1 error serves the cached route when one exists. Otherwise the router returns a static `503 Temporarily unavailable` with `Retry-After: 60` and `X-Robots-Tag: noindex`. The raw error is never returned.
+- **SPA fallback is a per-app flag.** `apps.spa` (migration `0007_app_flags.sql`) sets the rendering mode and is independent of category. It defaults from category for existing rows and is set at registration with an optional boolean `spa` in `POST /api/apps`. With `spa=1`, a path with no extension that is a navigation (`Accept` absent or containing `text/html`) receives the entry shell. Any path with an extension returns 404, never HTML.
+- **Suspension.** `suspendApp` sets `apps.status='suspended'`, then purges the route key. The next lookup returns `451 Unavailable For Legal Reasons` with `noindex`. Owner activation returns 409 for a suspended app, and every activation statement repeats a `status <> 'suspended'` guard, so a deploy cannot flip it live. No public suspend endpoint exists yet: operator authentication belongs to the Phase 7 takedown flow.
+- **Rate limiting.** Each tenant request is admitted before any D1 read. With the Workers `RATE_LIMITER` binding present, `limit({ key: label })` decides. Without it, a per-tenant Cache API counter applies (600 requests per minute, approximate and per data center). A rejected request returns `429` with `Retry-After: 60`. The binding is configured only in the `local` environment. Production needs an operator-chosen `namespace_id`. This is a short-window control, not a daily budget.
+- **Free-plan binding status: unverified.** Cloudflare's docs define the binding's periods (10 or 60 seconds) and per-location counting, but they do not state a Free-plan restriction. Community posts report no separate charge, and no live deploy has confirmed it. Verify with one test deploy during the operator session before relying on it.
+- **CSP profiles.** `src/security/csp.ts` maps `web` to `frame-ancestors 'none'` and `discord` to the Discord origins. Every tenant response gets the `web` profile until a template property exists. Phase 7 extends the map.
 - **Reserved labels.** `www` is forwarded to the marketing Worker. `api`, `hooks`, `auth` and `staging` 404 in the router even when a D1 row exists. Punycode (`xn--`) labels are rejected by the parser, so homoglyph names cannot register or route.
-- **Not in this phase.** Per-subdomain rate limiting, per-profile CSP, and the `X-Robots-Tag` header on non-production remain open. Live CPU and edge-cache behavior still need the batched operator session.
+- **Not in this phase.** A per-tenant daily request budget, which needs a durable counter (D1 or a Durable Object). Live CPU and edge-cache behavior still belong to the batched operator session.

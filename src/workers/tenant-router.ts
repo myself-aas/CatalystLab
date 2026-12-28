@@ -3,13 +3,36 @@ import { healthRoute, type HealthEnv } from '../health';
 import { servePublishedTenant } from '../router/published';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
-import { isLocalHostname, notFound, tenantLabel, WORKER_ROUTES } from './routes';
+import { cspHeaders, withHeaders } from '../security/csp';
+import { isLocalHostname, notFound, tenantLabel, WORKER_ROUTES, ZONE } from './routes';
 
+/** Workers Rate Limiting binding: approximate, per Cloudflare location, period 10 or 60 seconds. */
+interface RateLimiterBinding { limit(options: { key: string }): Promise<{ success: boolean }> }
 interface TenantEnv extends HealthEnv, AssetStoreEnv {
   MARKETING?: { fetch(request: Request): Promise<Response> };
   DB?: D1Database;
+  RATE_LIMITER?: RateLimiterBinding;
 }
-interface TenantDependencies { store?: AssetStore; cache?: AssetCache; fetch?: typeof fetch; spaFallback?: boolean }
+interface TenantDependencies { store?: AssetStore; cache?: AssetCache; fetch?: typeof fetch; now?: () => number }
+
+/** Per tenant, per minute. Applies only when the binding is absent (the Cache API counter is approximate and per location). */
+export const FALLBACK_TENANT_LIMIT_PER_MINUTE = 600;
+
+/** Returns false when the tenant has exceeded its window. Runs before any D1 read so a noisy tenant cannot spend D1 reads. */
+async function admitTenant(env: TenantEnv, label: string, cache: AssetCache | undefined, now: number): Promise<boolean> {
+  if (env.RATE_LIMITER) return (await env.RATE_LIMITER.limit({ key: label })).success;
+  if (!cache) return true;
+  const key = `https://${label}.${ZONE}/__clab-rate/${Math.floor(now / 60_000)}`;
+  const seen = await Promise.resolve(cache.match(key)).catch(() => undefined);
+  const count = seen ? Number(await seen.text()) || 0 : 0;
+  if (count >= FALLBACK_TENANT_LIMIT_PER_MINUTE) return false;
+  await Promise.resolve(cache.put(key, new Response(String(count + 1), { headers: { 'Cache-Control': 'max-age=60' } }))).catch(() => undefined);
+  return true;
+}
+
+function rateLimited(): Response {
+  return new Response('Too many requests', { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } });
+}
 
 function configuredStore(env: TenantEnv, dependencies: TenantDependencies): boolean {
   if (dependencies.store) return true;
@@ -39,7 +62,9 @@ export function createTenantRouter(dependencies: TenantDependencies = {}) {
       });
       if (health) return health;
       if (!label) return notFound();
-      return servePublishedTenant(request, label, env.DB, assetStore(env, dependencies), { cache: dependencies.cache, spaFallback: dependencies.spaFallback === true });
+      if (!(await admitTenant(env, label, dependencies.cache, dependencies.now?.() ?? Date.now()))) return rateLimited();
+      const served = await servePublishedTenant(request, label, env.DB, assetStore(env, dependencies), { cache: dependencies.cache });
+      return withHeaders(served, cspHeaders());
     },
   };
 }

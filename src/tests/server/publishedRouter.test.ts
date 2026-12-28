@@ -2,21 +2,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { D1Database } from '../../api/apps';
 import { shouldFallback } from '../../router/published';
+import { CSP_PROFILES, cspHeaders } from '../../security/csp';
 import { MemoryAssetCache, MemoryAssetStore } from '../../storage/memory';
 import { assetKey } from '../../storage/utils';
-import { createTenantRouter } from '../../workers/tenant-router';
+import { FALLBACK_TENANT_LIMIT_PER_MINUTE, createTenantRouter } from '../../workers/tenant-router';
 
-const ROUTE = { id: 'app-1', subdomain: 'alice', current_version: 'ver-1', asset_prefix: 'apps/app-1/ver-1/', entry: 'index.html' };
+type Route = { id: string; subdomain: string; current_version: string; asset_prefix: string; entry: string; status: string; spa: number };
+const LIVE: Route = { id: 'app-1', subdomain: 'alice', current_version: 'ver-1', asset_prefix: 'apps/app-1/ver-1/', entry: 'index.html', status: 'live', spa: 0 };
 
-/** Minimal D1 double: returns the live route for any label, and can fail the next queries on demand. */
-function fakeDb() {
+/** Minimal D1 double: returns one route row, and can fail the next queries on demand. */
+function fakeDb(route: Route = LIVE) {
   let failures = 0;
   const prepare = vi.fn((_query: string) => {
     const statement = {
       bind: () => statement,
       first: async () => {
         if (failures > 0) { failures -= 1; throw new Error('D1_ERROR: too many rows read'); }
-        return ROUTE;
+        return route;
       },
       all: async () => ({ results: [] }),
       run: async () => ({}),
@@ -46,34 +48,33 @@ describe('shouldFallback', () => {
   });
 });
 
-describe('published tenant router', () => {
-  it('404s a missing hashed .js with SPA fallback enabled, never returning HTML', async () => {
+describe('SPA fallback is a per-app flag', () => {
+  it('404s a missing hashed .js for an spa app and never returns HTML', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const { db } = fakeDb();
-    const router = createTenantRouter({ store, spaFallback: true });
-    const response = await router.fetch(new Request('https://alice.catalystlab.tech/main.a3f9c2.js', { headers: { Accept: 'text/html' } }), { DB: db });
+    const { db } = fakeDb({ ...LIVE, spa: 1 });
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/main.a3f9c2.js', { headers: { Accept: 'text/html' } }), { DB: db });
     expect(response.status).toBe(404);
     expect(response.headers.get('content-type') ?? '').not.toContain('text/html');
   });
 
-  it('serves the shell for an extensionless navigation only when the flag is on', async () => {
+  it('serves the shell for an extensionless navigation only when the app has spa=1', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const { db } = fakeDb();
-    const on = await createTenantRouter({ store, spaFallback: true }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: db });
+    const on = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
     expect(on.status).toBe(200);
     expect(await on.text()).toContain('shell');
-    const off = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: db });
+    const off = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb(LIVE).db });
     expect(off.status).toBe(404);
   });
 
   it('serves an existing script with its JavaScript content type', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const { db } = fakeDb();
-    const response = await createTenantRouter({ store, spaFallback: true }).fetch(new Request('https://alice.catalystlab.tech/assets/app.js'), { DB: db });
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/assets/app.js'), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('javascript');
   });
+});
 
+describe('published tenant router', () => {
   it('keeps serving a warmed tenant from cache when D1 hits its quota, never surfacing the D1 error', async () => {
     const store = new MemoryAssetStore(); await seed(store);
     const cache = new MemoryAssetCache();
@@ -86,13 +87,14 @@ describe('published tenant router', () => {
     expect(await degraded.text()).toContain('shell');
   });
 
-  it('returns a static 503 for an uncached tenant during D1 failure, without the raw error text', async () => {
+  it('returns a static 503 with noindex for an uncached tenant during D1 failure, without the raw error text', async () => {
     const store = new MemoryAssetStore(); await seed(store);
     const { db, failNext } = fakeDb();
     failNext(1);
     const response = await createTenantRouter({ store, cache: new MemoryAssetCache() }).fetch(new Request('https://bob.catalystlab.tech/'), { DB: db });
     expect(response.status).toBe(503);
     expect(response.headers.get('retry-after')).toBe('60');
+    expect(response.headers.get('x-robots-tag')).toContain('noindex');
     expect(await response.text()).not.toMatch(/D1_|quota|too many rows/i);
   });
 
@@ -114,5 +116,52 @@ describe('published tenant router', () => {
     const response = await createTenantRouter({ store }).fetch(new Request('https://www.catalystlab.tech/'), { DB: db, MARKETING: marketing });
     expect(await response.text()).toBe('marketing');
     expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('answers a non-live (pending) tenant with noindex 404', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb({ ...LIVE, status: 'pending' }).db });
+    expect(response.status).toBe(404);
+    expect(response.headers.get('x-robots-tag')).toContain('noindex');
+  });
+
+  it('applies the web CSP profile to every tenant response', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb().db });
+    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+  });
+});
+
+describe('per-subdomain rate limiting', () => {
+  it('uses the Workers binding before any D1 read and returns 429 with Retry-After', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const { db, prepare } = fakeDb();
+    const limiter = { limit: vi.fn(async () => ({ success: false })) };
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, RATE_LIMITER: limiter });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('60');
+    expect(limiter.limit).toHaveBeenCalledWith({ key: 'alice' });
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a per-tenant Cache API counter, isolating tenants from one another', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const cache = new MemoryAssetCache();
+    const { db } = fakeDb();
+    const router = createTenantRouter({ store, cache, now: () => 1_800_000_000_000 });
+    let last: Response | undefined;
+    for (let index = 0; index < FALLBACK_TENANT_LIMIT_PER_MINUTE; index += 1) last = await router.fetch(new Request('https://alice.catalystlab.tech/'), { DB: db });
+    expect(last!.status).toBe(200);
+    expect((await router.fetch(new Request('https://alice.catalystlab.tech/'), { DB: db })).status).toBe(429);
+    expect((await router.fetch(new Request('https://bob.catalystlab.tech/'), { DB: fakeDb({ ...LIVE, subdomain: 'bob' }).db })).status).toBe(200);
+  });
+});
+
+describe('CSP profile map', () => {
+  it('keys frame-ancestors by profile and keeps web closed', () => {
+    expect(CSP_PROFILES.web).toBe("frame-ancestors 'none'");
+    expect(CSP_PROFILES.discord).toBe('frame-ancestors https://discord.com https://*.discordsays.com');
+    expect(cspHeaders('discord')).toEqual({ 'Content-Security-Policy': CSP_PROFILES.discord });
+    expect(cspHeaders()).toEqual({ 'Content-Security-Policy': CSP_PROFILES.web });
   });
 });

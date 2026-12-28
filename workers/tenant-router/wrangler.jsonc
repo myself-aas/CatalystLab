@@ -16,7 +16,9 @@
       "vars": { "ASSET_STORE": "r2" },
       "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
       "d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
-      "r2_buckets": [{ "binding": "R2_ASSETS", "bucket_name": "clab-assets-local" }]
+      "r2_buckets": [{ "binding": "R2_ASSETS", "bucket_name": "clab-assets-local" }],
+      // Local-only namespace: production needs an operator-chosen namespace_id and a Free-plan deploy check first.
+      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 600, "period": 60 } }]
     }
   }
 }

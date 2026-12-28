@@ -5,12 +5,10 @@ import { publishPath } from '../storage/publishManifest';
 import { routeCacheKey } from '../queue/postdeploy';
 import { notFound, ZONE } from '../workers/routes';
 
-interface PublishedRoute { id: string; subdomain: string; current_version: string; asset_prefix: string; entry: string }
+interface PublishedRoute { id: string; subdomain: string; current_version: string; asset_prefix: string; entry: string; status: string; spa: number }
 
 export interface PublishedServeOptions {
   cache?: AssetCache;
-  /** Phase 5 SPA fallback; off until a per-app flag exists in D1 (a migration is required first). */
-  spaFallback?: boolean;
 }
 
 /** Route lookups are cached for at most 60 seconds; activation purges the same key via the postdeploy job. */
@@ -25,10 +23,10 @@ export function shouldFallback(path: string, accept: string | null): boolean {
 function isRoute(value: unknown): value is PublishedRoute {
   if (!value || typeof value !== 'object') return false;
   const route = value as Record<string, unknown>;
-  return ['id', 'subdomain', 'current_version', 'asset_prefix', 'entry'].every((key) => typeof route[key] === 'string');
+  return ['id', 'subdomain', 'current_version', 'asset_prefix', 'entry', 'status'].every((key) => typeof route[key] === 'string') && typeof route.spa === 'number';
 }
 
-const UNAVAILABLE = () => new Response('Temporarily unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } });
+const UNAVAILABLE = () => new Response('Temporarily unavailable', { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60', 'X-Robots-Tag': 'noindex, nofollow' } });
 
 function conditions(request: Request): AssetGetOptions {
   const headers = request.headers;
@@ -71,11 +69,12 @@ async function resolveRoute(label: string, db: D1Database, cache: AssetCache | u
   const key = routeCacheKey(`${label}.${ZONE}`);
   const cached = cache ? await Promise.resolve(cache.match(key)).catch(() => undefined) : undefined;
   const cachedValue: unknown = cached ? await cached.json().catch(() => null) : null;
-  const usable = isRoute(cachedValue) && cachedValue.subdomain === label ? cachedValue : null;
+  const usable = isRoute(cachedValue) && cachedValue.subdomain === label && cachedValue.status === 'live' ? cachedValue : null;
   if (usable) return { route: usable };
   try {
-    const route = await db.prepare("SELECT a.id, a.subdomain, a.current_version, v.asset_prefix, v.entry FROM apps a JOIN versions v ON v.id = a.current_version AND v.app_id = a.id WHERE a.subdomain = ? AND a.status = 'live' AND v.status = 'active'").bind(label).first<PublishedRoute>();
-    if (route && cache) {
+    // Suspended rows are selected so the tenant gets 451, not a misleading 404; only live routes are cached.
+    const route = await db.prepare("SELECT a.id, a.subdomain, a.current_version, v.asset_prefix, v.entry, a.status, a.spa FROM apps a JOIN versions v ON v.id = a.current_version AND v.app_id = a.id WHERE a.subdomain = ? AND a.status IN ('live', 'suspended') AND v.status = 'active'").bind(label).first<PublishedRoute>();
+    if (route && cache && route.status === 'live') {
       await cache.put(key, new Response(JSON.stringify(route), { headers: { 'Content-Type': 'application/json', 'Cache-Control': `s-maxage=${ROUTE_CACHE_SECONDS}` } }));
     }
     return { route: route ?? null };
@@ -84,7 +83,7 @@ async function resolveRoute(label: string, db: D1Database, cache: AssetCache | u
   }
 }
 
-/** Serves exact published files, the root entry, and (when enabled) the SPA shell; route metadata is cache-first with a 60 s bound. */
+/** Serves exact published files, the root entry, and the SPA shell for apps with spa=1; route metadata is cache-first with a 60 s bound. */
 export async function servePublishedTenant(request: Request, label: string, db: D1Database | undefined, store: AssetStore | undefined, options: PublishedServeOptions = {}): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } });
@@ -94,9 +93,12 @@ export async function servePublishedTenant(request: Request, label: string, db: 
   const resolved = await resolveRoute(label, db, options.cache);
   if ('unavailable' in resolved) return UNAVAILABLE();
   const route = resolved.route;
-  if (!route || route.asset_prefix !== `apps/${route.id}/${route.current_version}/`) return notFound();
+  if (!route) return notFound();
+  if (route.status === 'suspended') return new Response('Unavailable For Legal Reasons', { status: 451, headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } });
+  if (route.status !== 'live') return notFound();
+  if (route.asset_prefix !== `apps/${route.id}/${route.current_version}/`) return notFound();
   const candidates = path === '' ? [route.entry] : path.endsWith('/') ? [`${path}index.html`] : [path, `${path}/index.html`, `${path}.html`];
-  if (path !== '' && options.spaFallback && shouldFallback(path, request.headers.get('accept'))) candidates.push(route.entry);
+  if (path !== '' && route.spa === 1 && shouldFallback(path, request.headers.get('accept'))) candidates.push(route.entry);
   for (const candidate of candidates) {
     if (!publishPath(candidate)) continue;
     const key = assetKey(route.id, route.current_version, candidate);

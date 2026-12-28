@@ -158,11 +158,13 @@ function activationStatements(db: D1Database, appId: string, id: string, now: nu
     AND EXISTS (SELECT 1 FROM version_manifest WHERE version_id = versions.id AND path = versions.entry AND uploaded_at IS NOT NULL)`;
   // versions has SQLite's implicit rowid; it breaks equal-millisecond ties in registration order, not random UUID order.
   const newer = 'EXISTS (SELECT 1 FROM apps a JOIN versions current ON current.id = a.current_version WHERE a.id = ? AND (current.created_at > (SELECT created_at FROM versions WHERE id = ?) OR (current.created_at = (SELECT created_at FROM versions WHERE id = ?) AND current.rowid > (SELECT rowid FROM versions WHERE id = ?))))';
+  // A suspended app is never flipped live by an owner deploy: every statement repeats this guard inside the batch.
+  const notSuspended = "NOT EXISTS (SELECT 1 FROM apps WHERE id = ? AND status = 'suspended')";
   return [
-    db.prepare(`UPDATE versions SET status = 'active', activated_at = ? WHERE id = ? AND app_id = ? AND ${ready} AND NOT ${newer}`).bind(now, id, appId, appId, id, id, id),
-    db.prepare(`UPDATE versions SET status = 'superseded' WHERE id = ? AND app_id = ? AND ${ready} AND ${newer}`).bind(id, appId, appId, id, id, id),
-    db.prepare("UPDATE versions SET status = 'superseded' WHERE id = (SELECT current_version FROM apps WHERE id = ?) AND id <> ? AND status = 'active' AND EXISTS (SELECT 1 FROM versions WHERE id = ? AND status = 'active')").bind(appId, id, id),
-    db.prepare("UPDATE apps SET current_version = ?, status = 'live', updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM versions WHERE id = ? AND app_id = ? AND status = 'active') AND (current_version IS NULL OR current_version <> ?)").bind(id, now, appId, id, appId, id),
+    db.prepare(`UPDATE versions SET status = 'active', activated_at = ? WHERE id = ? AND app_id = ? AND ${ready} AND NOT ${newer} AND ${notSuspended}`).bind(now, id, appId, appId, id, id, id, appId),
+    db.prepare(`UPDATE versions SET status = 'superseded' WHERE id = ? AND app_id = ? AND ${ready} AND ${newer} AND ${notSuspended}`).bind(id, appId, appId, id, id, id, appId),
+    db.prepare(`UPDATE versions SET status = 'superseded' WHERE id = (SELECT current_version FROM apps WHERE id = ?) AND id <> ? AND status = 'active' AND EXISTS (SELECT 1 FROM versions WHERE id = ? AND status = 'active') AND ${notSuspended}`).bind(appId, id, id, appId),
+    db.prepare(`UPDATE apps SET current_version = ?, status = 'live', updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM versions WHERE id = ? AND app_id = ? AND status = 'active') AND (current_version IS NULL OR current_version <> ?) AND status <> 'suspended'`).bind(id, now, appId, id, appId, id),
     db.prepare('INSERT INTO postdeploy_jobs (version_id, app_id, hostname, created_at) SELECT ?, id, subdomain || ?, ? FROM apps WHERE id = ? AND current_version = ? ON CONFLICT(version_id) DO NOTHING').bind(id, `.${ZONE}`, now, appId, id),
   ];
 }
@@ -183,6 +185,7 @@ async function activation(request: Request, appId: string, id: string, dependenc
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId); if (!ownerApp) return fail(404, 'App not found.');
   const current = await getVersion(dependencies.db, appId, id); if (!current) return fail(404, 'Version not found.');
   if (request.method === 'GET') return json(200, { ok: true, version: publicVersion(current) });
+  if (ownerApp.status === 'suspended') return fail(409, 'App is suspended.');
   if (current.status === 'superseded') return fail(409, 'A newer version is already active.');
   if (current.status === 'active') return json(200, { ok: true, version: publicVersion(current), postdeploy: await postdeploy(current, dependencies) });
   if (!complete(current)) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');

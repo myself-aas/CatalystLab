@@ -7,6 +7,7 @@ import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { D1Database } from '../../api/apps';
 import { createDeployApi } from '../../workers/deploy-api';
+import { suspendApp } from '../../api/suspension';
 import { createTenantRouter } from '../../workers/tenant-router';
 import { MemoryAssetCache, MemoryAssetStore } from '../../storage/memory';
 import { createAssetStore } from '../../storage/factory';
@@ -52,7 +53,7 @@ async function migration(file: string) {
 beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], r2Buckets: ['R2_ASSETS'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database; r2 = await mf.getR2Bucket('R2_ASSETS') as unknown as R2Binding;
-  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql');
+  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql');
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
@@ -307,4 +308,25 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
       expect(messages).toHaveLength(1);
     } finally { await rm(directory, { recursive: true, force: true }); }
   }, 60_000);
+});
+
+describe('Phase 5 suspension', () => {
+  it('returns 451 after a cache purge, and an owner deploy cannot flip a suspended app live', async () => {
+    const appId = await app('suspendme'); const html = entry('<html>live</html>'); const id = await register(appId, [html]);
+    await upload(appId, id, html); expect((await activate(appId, id)).status).toBe(200);
+    expect((await tenant.fetch(new Request('https://suspendme.catalystlab.tech/'), { DB: db })).status).toBe(200);
+    expect(await suspendApp(db, cache, 'suspendme', now)).toEqual({ suspended: true, purged: true });
+    const blocked = await tenant.fetch(new Request('https://suspendme.catalystlab.tech/'), { DB: db });
+    expect(blocked.status).toBe(451);
+    expect(blocked.headers.get('x-robots-tag')).toContain('noindex');
+    const newer = entry('<html>v2</html>'); const v2 = await register(appId, [newer]); await uploadMany(appId, v2, [newer]);
+    expect((await activate(appId, v2)).status).toBe(409);
+    expect(await raw.prepare('SELECT status, current_version FROM apps WHERE id = ?').bind(appId).first()).toEqual({ status: 'suspended', current_version: id });
+    expect((await tenant.fetch(new Request('https://suspendme.catalystlab.tech/'), { DB: db })).status).toBe(451);
+  });
+
+  it('is a no-op for an app that is not live', async () => {
+    await app('neverlive');
+    expect(await suspendApp(db, cache, 'neverlive', now)).toEqual({ suspended: false, purged: true });
+  });
 });
