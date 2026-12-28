@@ -165,6 +165,75 @@ describe('per-subdomain rate limiting', () => {
   });
 });
 
+describe('tenant-route HTTP semantics: Range, conditional GET, HEAD, OPTIONS', () => {
+  // assets/app.js is 'console.log(1)' = 14 bytes; the shell is served from the same store.
+  const JS = 'https://alice.catalystlab.tech/assets/app.js';
+  const get = async (url: string, init: RequestInit = {}) => {
+    const store = new MemoryAssetStore(); await seed(store);
+    return createTenantRouter({ store }).fetch(new Request(url, init), { DB: fakeDb(LIVE).db });
+  };
+
+  it('returns 206 with Content-Range for a satisfiable range and keeps the CSP and immutable cache headers', async () => {
+    const response = await get(JS, { headers: { Range: 'bytes=0-6' } });
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 0-6/14');
+    expect(await response.text()).toBe('console');
+    expect(response.headers.get('content-security-policy')).toBeTruthy();
+    expect(response.headers.get('cache-control')).toContain('immutable');
+  });
+
+  it('returns 416 with the total size for a range past the end, and for a malformed range', async () => {
+    const past = await get(JS, { headers: { Range: 'bytes=100-' } });
+    expect(past.status).toBe(416);
+    expect(past.headers.get('content-range')).toBe('bytes */14');
+    expect(past.headers.get('content-security-policy')).toBeTruthy();
+    const malformed = await get(JS, { headers: { Range: 'bytes=abc' } });
+    expect(malformed.status).toBe(416);
+  });
+
+  it('returns 304 with an empty body and the ETag when If-None-Match matches, and keeps the CSP header', async () => {
+    const first = await get(JS);
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+    const conditional = await get(JS, { headers: { 'If-None-Match': etag! } });
+    expect(conditional.status).toBe(304);
+    expect(conditional.headers.get('etag')).toBe(etag);
+    expect(await conditional.text()).toBe('');
+    expect(conditional.headers.get('content-security-policy')).toBeTruthy();
+  });
+
+  it('returns the full 200 body when If-None-Match does not match', async () => {
+    const response = await get(JS, { headers: { 'If-None-Match': '"not-the-tag"' } });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('console.log(1)');
+  });
+
+  it('ignores Range when If-Range names a different validator, so the full body is returned', async () => {
+    const response = await get(JS, { headers: { Range: 'bytes=0-6', 'If-Range': '"stale"' } });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('console.log(1)');
+  });
+
+  it('answers HEAD with the same status and length but no body, including for a range', async () => {
+    const full = await get(JS, { method: 'HEAD' });
+    expect(full.status).toBe(200);
+    expect(full.headers.get('content-length')).toBe('14');
+    expect(await full.text()).toBe('');
+    const partial = await get(JS, { method: 'HEAD', headers: { Range: 'bytes=0-6' } });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('content-range')).toBe('bytes 0-6/14');
+    expect(await partial.text()).toBe('');
+  });
+
+  it('answers OPTIONS with 204 and an Allow list, and rejects other methods with 405', async () => {
+    const options = await get(JS, { method: 'OPTIONS' });
+    expect(options.status).toBe(204);
+    expect(options.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
+    const post = await get(JS, { method: 'POST' });
+    expect(post.status).toBe(405);
+  });
+});
+
 describe('configuration faults are 503, never 404', () => {
   it('names a missing DB binding and does not look like an absent tenant', async () => {
     const store = new MemoryAssetStore(); await seed(store);

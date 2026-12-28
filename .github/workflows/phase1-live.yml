@@ -102,6 +102,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npm run phase1:live -- preflight
 
+      # Ordering is enforced here, not by operator discipline. Migrations 0001-0007 (including 0005_asset_usage,
+      # which the D1-metered asset store needs) must be applied before any Worker that binds DB is deployed.
+      # Idempotent: wrangler tracks applied migrations. Fails closed: a non-zero exit stops the job before deploy.
+      # Requires the CI token to hold D1 Edit; see docs/phase4-publish.md before the first run.
+      - name: Apply remote control-plane migrations (before any Worker deploy)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run db:migrate:control -- --remote
+
       - name: Deploy four edge Workers and reconcile DNS/routes
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

@@ -1,22 +1,30 @@
 #!/usr/bin/env node
 /**
- * Offline, config-only pre-flight for the production Worker configs that Phase 1 deploys. It reads the top-level
- * (production) wrangler.jsonc files and fails until the operator has supplied each real value. It never reads
- * credentials and makes no network calls. Dashboard or API-only bindings do NOT satisfy it, by design: the deploy
- * must be reproducible from the repository config.
+ * Offline, config-only pre-flight for the production Cloudflare configs that the Phase 1 workflow applies.
+ * It reads three wrangler.jsonc files and fails until every real value is in config:
+ *   - wrangler.d1.jsonc                       the migration config (applies 0001-0007 before any deploy)
+ *   - workers/tenant-router/wrangler.jsonc    DB, SUPABASE_URL, ASSET_STORE, MARKETING
+ *   - workers/deploy-api/wrangler.jsonc       DB, SUPABASE_URL, PUBLISH_QUEUE producer+consumer, cron
+ * All three must name the same D1 UUID. No credentials, no network calls.
  *
+ * Dashboard or API-only bindings do NOT satisfy it, by design: deploys must be reproducible from config.
  * Secrets (SUPABASE_ASSET_WRITE_KEY) are not in config and are checked after deploy by check-worker-bindings.mjs.
+ * `keep_vars: true` is a transition setting: it is reported as a warning (non-blocking) until removed.
  *
- * Usage: node scripts/check-wrangler-preflight.mjs            (checks tenant-router and deploy-api)
- *        node scripts/check-wrangler-preflight.mjs <file>     (checks one config; the worker is inferred from its name)
- * Exit: 0 = every required value is present, 1 = at least one problem.
+ * Usage: node scripts/check-wrangler-preflight.mjs
+ * Exit: 0 = complete (warnings allowed), 1 = at least one problem.
  */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PLACEHOLDER = /^(<.*>|REPLACE.*|TODO.*|0{8}-0{4}-0{4}-0{4}-0{12})$/i;
-const CONFIGS = ['workers/tenant-router/wrangler.jsonc', 'workers/deploy-api/wrangler.jsonc'];
+const DATABASE_NAME = 'clab-control-plane';
+export const CONFIG_FILES = {
+  migrations: 'wrangler.d1.jsonc',
+  'tenant-router': 'workers/tenant-router/wrangler.jsonc',
+  'deploy-api': 'workers/deploy-api/wrangler.jsonc',
+};
 
 /** Strip // and block comments outside strings, drop trailing commas, so JSONC parses. */
 export function parseJsonc(text) {
@@ -37,9 +45,10 @@ function realUrl(value) {
   if (placeholder(value)) return false;
   try { return new URL(value).protocol === 'https:'; } catch { return false; }
 }
-function d1Problem(databases, name) {
-  const db = (Array.isArray(databases) ? databases : []).find((entry) => entry?.binding === 'DB');
-  if (!db) return `${name}: no d1_databases entry with binding "DB"; the Worker cannot read the control plane.`;
+function databaseEntry(config) { return (Array.isArray(config.d1_databases) ? config.d1_databases : []).find((entry) => entry?.binding === 'DB'); }
+function d1Problem(config, name) {
+  const db = databaseEntry(config);
+  if (!db) return `${name}: no d1_databases entry with binding "DB".`;
   const id = String(db.database_id ?? '');
   if (!id) return `${name}: DB has no database_id; create the remote D1 database and set its UUID.`;
   if (PLACEHOLDER.test(id) || !UUID.test(id)) return `${name}: DB database_id "${id}" is a placeholder or not a UUID; replace it with the real remote D1 UUID.`;
@@ -49,11 +58,20 @@ function supabaseUrlProblem(vars, name) {
   return realUrl(vars.SUPABASE_URL) ? null : `${name}: vars.SUPABASE_URL must be the real https project URL (currently "${vars.SUPABASE_URL ?? '(unset)'}"); it is public, not a secret.`;
 }
 
+/** The migration config. Empty array means pass. */
+export function checkMigrationConfig(config) {
+  const problems = [];
+  const db = databaseEntry(config);
+  if (db && db.database_name !== DATABASE_NAME) problems.push(`migrations: DB database_name must be "${DATABASE_NAME}", found "${db.database_name ?? '(unset)'}".`);
+  const problem = d1Problem(config, 'migrations'); if (problem) problems.push(problem);
+  return problems;
+}
+
 /** tenant-router production config. Empty array means pass. */
 export function checkTenantRouterConfig(config) {
   const problems = [];
   const name = 'tenant-router';
-  const dbProblem = d1Problem(config.d1_databases, name); if (dbProblem) problems.push(dbProblem);
+  const dbProblem = d1Problem(config, name); if (dbProblem) problems.push(dbProblem);
   const vars = config.vars ?? {};
   if (vars.ASSET_STORE !== 'supabase') problems.push(`${name}: vars.ASSET_STORE must be "supabase" in production, found "${vars.ASSET_STORE ?? '(unset)'}".`);
   const urlProblem = supabaseUrlProblem(vars, name); if (urlProblem) problems.push(urlProblem);
@@ -66,7 +84,7 @@ export function checkTenantRouterConfig(config) {
 export function checkDeployApiConfig(config) {
   const problems = [];
   const name = 'deploy-api';
-  const dbProblem = d1Problem(config.d1_databases, name); if (dbProblem) problems.push(dbProblem);
+  const dbProblem = d1Problem(config, name); if (dbProblem) problems.push(dbProblem);
   const vars = config.vars ?? {};
   const urlProblem = supabaseUrlProblem(vars, name); if (urlProblem) problems.push(urlProblem);
   const queues = config.queues ?? {};
@@ -81,20 +99,33 @@ export function checkDeployApiConfig(config) {
   return problems;
 }
 
-const CHECKS = { 'tenant-router': checkTenantRouterConfig, 'deploy-api': checkDeployApiConfig };
+/** All three configs must name the same D1 database UUID, or the migration would target a different DB than the Workers bind. */
+export function checkDatabaseAgreement(configs) {
+  const ids = Object.entries(configs).map(([name, config]) => [name, String(databaseEntry(config)?.database_id ?? '')]);
+  const distinct = new Set(ids.map(([, id]) => id));
+  if (distinct.size <= 1) return [];
+  return [`D1 database_id differs across configs (${ids.map(([name, id]) => `${name}=${id}`).join(', ')}); they must all name the same database.`];
+}
+
+/** Transition warnings. Non-blocking, so they stay visible on every run until keep_vars is removed deliberately. */
+export function keepVarsWarnings(configs) {
+  return Object.entries(configs).filter(([, config]) => config.keep_vars === true).map(([name]) =>
+    `${name}: keep_vars is true (dashboard-set vars survive config deploys). Remove it once every var is in config; that removal is a deliberate change.`);
+}
 
 function main() {
-  const files = process.argv[2] ? [process.argv[2]] : CONFIGS;
-  let failed = false;
-  for (const file of files) {
-    const worker = Object.keys(CHECKS).find((name) => file.includes(`/${name}/`));
-    if (!worker) { console.error(`::error::no check defined for ${file}`); failed = true; continue; }
-    const problems = CHECKS[worker](parseJsonc(readFileSync(file, 'utf8')));
-    if (problems.length === 0) { console.log(`ok: ${file} is complete for production.`); continue; }
-    failed = true;
-    for (const problem of problems) console.error(`::error file=${file}::${problem}`);
-  }
-  if (failed) process.exitCode = 1;
+  const configs = {};
+  for (const [name, file] of Object.entries(CONFIG_FILES)) configs[name] = parseJsonc(readFileSync(file, 'utf8'));
+  const problems = [
+    ...checkMigrationConfig(configs.migrations),
+    ...checkTenantRouterConfig(configs['tenant-router']),
+    ...checkDeployApiConfig(configs['deploy-api']),
+    ...checkDatabaseAgreement(configs),
+  ];
+  for (const warning of keepVarsWarnings(configs)) console.log(`::warning::${warning}`);
+  if (problems.length === 0) { console.log('ok: migration, tenant-router and deploy-api configs are complete and agree on the D1 database.'); return; }
+  for (const problem of problems) console.error(`::error::${problem}`);
+  process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main();

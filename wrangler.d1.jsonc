@@ -3,11 +3,13 @@
   "name": "clab-control-plane",
   "compatibility_date": "2026-12-08",
   // Dedicated tooling config: no Worker or production routing is changed.
-  // P0-04: insert the actual database_id here only after Cloudflare returns it.
+  // The pipeline applies migrations from this file before any Worker that binds DB is deployed.
+  // Replace the placeholder with the UUID Cloudflare returns; the pre-flight rejects it until then.
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "clab-control-plane",
+      "database_id": "REPLACE_WITH_D1_UUID",
       "migrations_dir": "migrations"
     }
   ]

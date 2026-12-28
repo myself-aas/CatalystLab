@@ -4,6 +4,8 @@
   "main": "../../src/workers/deploy-api.ts",
   "compatibility_date": "2026-12-08",
   "workers_dev": false,
+  // Transition: keep dashboard-set vars across config deploys. Removing this is a deliberate step, once every var is in config.
+  "keep_vars": true,
   "preview_urls": false,
   "routes": [{ "pattern": "api.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "observability": { "enabled": true },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script with no type declarations
-import { checkDeployApiConfig, checkTenantRouterConfig, parseJsonc } from '../../../scripts/check-wrangler-preflight.mjs';
+import { checkDatabaseAgreement, checkDeployApiConfig, checkMigrationConfig, checkTenantRouterConfig, keepVarsWarnings, parseJsonc } from '../../../scripts/check-wrangler-preflight.mjs';
 
 const UUID = '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b';
 const URL_OK = 'https://abcdefghij.supabase.co';
@@ -74,3 +74,36 @@ describe('JSONC parsing', () => {
     expect(parseJsonc('{ // note\n "url": "https://x//y", /* block */ "a": [1,], }')).toEqual({ url: 'https://x//y', a: [1] });
   });
 });
+
+describe('migration config and cross-config agreement', () => {
+  const migrations = (overrides: Record<string, unknown> = {}) => ({ d1_databases: [{ binding: 'DB', database_name: 'clab-control-plane', database_id: UUID, migrations_dir: 'migrations' }], ...overrides });
+
+  it('fails on the placeholder that ships in wrangler.d1.jsonc', () => {
+    const problems = checkMigrationConfig({ d1_databases: [{ binding: 'DB', database_name: 'clab-control-plane', database_id: 'REPLACE_WITH_D1_UUID' }] });
+    expect(problems.join(' ')).toContain('placeholder');
+  });
+
+  it('passes with a real UUID under the migrated database name', () => {
+    expect(checkMigrationConfig(migrations())).toEqual([]);
+  });
+
+  it('rejects a config that would migrate a differently named database', () => {
+    expect(checkMigrationConfig(migrations({ d1_databases: [{ binding: 'DB', database_name: 'other', database_id: UUID }] })).join(' ')).toContain('database_name');
+  });
+
+  it('fails when the migration config and a Worker name different database UUIDs', () => {
+    const other = '11111111-2222-4333-8444-555555555555';
+    const problems = checkDatabaseAgreement({ migrations: migrations(), 'tenant-router': { d1_databases: [{ binding: 'DB', database_id: other }] } });
+    expect(problems.join(' ')).toContain('differs');
+  });
+
+  it('passes when every config names the same UUID', () => {
+    expect(checkDatabaseAgreement({ migrations: migrations(), 'tenant-router': { d1_databases: [{ binding: 'DB', database_id: UUID }] } })).toEqual([]);
+  });
+
+  it('warns, without failing, for each config still carrying keep_vars: true', () => {
+    expect(keepVarsWarnings({ a: { keep_vars: true }, b: { keep_vars: false }, c: {} })).toEqual([expect.stringContaining('a: keep_vars')]);
+    expect(keepVarsWarnings({ a: {} })).toEqual([]);
+  });
+});
+

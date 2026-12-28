@@ -1,6 +1,6 @@
 import type { D1Database } from '../api/apps';
-import type { AssetCache, AssetGetOptions, AssetStore } from '../storage/types';
-import { AssetEgressCapError, AssetPreconditionFailed, AssetRangeNotSatisfiable, assetKey, assetResponse } from '../storage/utils';
+import type { AssetCache, AssetGetOptions, AssetMetadata, AssetReadOptions, AssetStore } from '../storage/types';
+import { AssetEgressCapError, AssetPreconditionFailed, AssetRangeNotSatisfiable, assetKey, assetResponse, rangeApplies, resolveRange } from '../storage/utils';
 import { publishPath } from '../storage/publishManifest';
 import { routeCacheKey } from '../queue/postdeploy';
 import { notFound, ZONE } from '../workers/routes';
@@ -47,6 +47,15 @@ function relative(url: URL): string | null {
     if (path.endsWith('/')) { const normalized = publishPath(path.slice(0, -1)); return normalized ? `${normalized}/` : null; }
     return publishPath(path);
   } catch { return null; }
+}
+
+/**
+ * HEAD must answer what GET would. Backends disagree: memory and R2 `head()` ignore the range, so the router
+ * computes the 206 window itself from the object size (416 when out of bounds), and an If-Range mismatch yields 200.
+ */
+function headWithRange(metadata: AssetMetadata, selected: AssetGetOptions['range'] | undefined, conditions: AssetReadOptions): AssetMetadata {
+  if (!selected || metadata.status === 304 || !rangeApplies(metadata, conditions)) return metadata;
+  return { ...metadata, status: 206, range: resolveRange(metadata.size, selected) };
 }
 
 async function range(request: Request, key: string, store: AssetStore): Promise<AssetGetOptions['range'] | undefined> {
@@ -107,7 +116,7 @@ export async function servePublishedTenant(request: Request, label: string, db: 
       const selected = await range(request, key, store); if (selected) opts.range = selected;
       if (request.method === 'HEAD') {
         const metadata = await store.head(key, opts); if (!metadata) continue;
-        return assetResponse(key, metadata, 'HEAD');
+        return assetResponse(key, headWithRange(metadata, selected, opts), 'HEAD');
       }
       const result = await store.get(key, opts); if (!result) continue;
       return assetResponse(key, result, 'GET');
