@@ -20,7 +20,9 @@ import { deploy } from '../../../packages/cli/src/deploy';
 import palettes from '../../../design-system/palettes.json';
 import recordings from '../fixtures/model-recordings.json';
 import { generate, normalizePrompt, type ModelStages } from '../../generate/pipeline';
-import { publishGeneration } from '../../publish/site';
+import { publishGeneration, type PublishOutcome } from '../../publish/site';
+import { d1IngestStore } from '../../library/d1Ingest';
+import { hashingEmbedder } from '../../library/embed';
 import { readTemplate } from '../helpers/templates';
 
 let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; 
@@ -63,7 +65,7 @@ beforeAll(async () => {
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
-  await raw.batch(['postdeploy_jobs', 'version_manifest', 'manifest_chunks', 'deploy_attempts', 'versions', 'reservations', 'form_submissions', 'generations', 'apps'].map((table) => raw.prepare(`DELETE FROM ${table}`)));
+  await raw.batch(['postdeploy_jobs', 'version_manifest', 'manifest_chunks', 'deploy_attempts', 'versions', 'reservations', 'form_submissions', 'generations', 'artifacts', 'apps'].map((table) => raw.prepare(`DELETE FROM ${table}`)));
 });
 afterAll(async () => { await mf?.dispose(); });
 
@@ -543,6 +545,7 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
       },
       ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e', fetch: fetcher as unknown as typeof globalThis.fetch,
       db: raw as unknown as D1Database,
+      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
     });
     expect(outcome).toMatchObject({ status: 'published' });
     if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
@@ -556,6 +559,54 @@ describe('Generated site: generate, render, gate, publish, serve, form', () => {
     const html = await page.text();
     expect(html).toContain('action="/__forms/contact"');
     expect(html).toContain('https://images.example/hero.jpg');
+
+    // Capture ran after activation: one staging row per section, none a variant of another.
+    if (outcome.captured === null || 'error' in outcome.captured) throw new Error(`capture did not run: ${JSON.stringify(outcome.captured)}`);
+    const sectionCount = outcome.captured.inserted.length;
+    expect(sectionCount).toBeGreaterThanOrEqual(5);
+    expect(outcome.captured.variants).toEqual([]);
+    const firstRows = await raw.prepare("SELECT id, parent_id, status, json_extract(provenance, '$.embedder') AS embedder FROM artifacts ORDER BY id").all<{ id: string; parent_id: string | null; status: string; embedder: string }>();
+    expect(firstRows.results).toHaveLength(sectionCount);
+    expect(firstRows.results.every((row) => row.status === 'staging' && row.parent_id === null && row.embedder === 'hashing-256')).toBe(true);
+
+    // The same generation published again: every section is near-exact to the first, so each is a variant, not a sibling.
+    const again = await publishGeneration({
+      generation: generated.generation,
+      template: readTemplate('static.portfolio.v1').render,
+      assets: {
+        urls: { image: 'https://images.example/hero.jpg', portrait: 'https://images.example/ana.jpg' },
+        listUrls: { projects: [1, 2, 3].map((n) => ({ src: `https://images.example/work-${n}.jpg` })), links: [{ href: '#projects' }, { href: '#contact' }] },
+      },
+      ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e-2', fetch: fetcher as unknown as typeof globalThis.fetch,
+      db: raw as unknown as D1Database,
+      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(256), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+    });
+    expect(again.status).toBe('published');
+    const second = (again as Extract<PublishOutcome, { status: 'published' }>).captured;
+    if (second === null || 'error' in second) throw new Error(`second capture did not run: ${JSON.stringify(second)}`);
+    expect(second.inserted).toEqual([]);
+    expect(second.variants).toHaveLength(sectionCount);
+    const firstIds = new Set(firstRows.results.map((row) => row.id));
+    expect(second.variants.every((variant) => firstIds.has(variant.parentId))).toBe(true);
+    const total = await raw.prepare('SELECT COUNT(*) AS n FROM artifacts WHERE parent_id IS NOT NULL').first<{ n: number }>();
+    expect(total?.n).toBe(sectionCount);
+
+    // A different embedder (64 dimensions, another name) sees none of the 256-dimension rows: no variants, all siblings.
+    const other = await publishGeneration({
+      generation: generated.generation,
+      template: readTemplate('static.portfolio.v1').render,
+      assets: {
+        urls: { image: 'https://images.example/hero.jpg', portrait: 'https://images.example/ana.jpg' },
+        listUrls: { projects: [1, 2, 3].map((n) => ({ src: `https://images.example/work-${n}.jpg` })), links: [{ href: '#projects' }, { href: '#contact' }] },
+      },
+      ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e-3', fetch: fetcher as unknown as typeof globalThis.fetch,
+      db: raw as unknown as D1Database,
+      library: { store: d1IngestStore(raw as unknown as D1Database, () => now), embedder: hashingEmbedder(64), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+    });
+    const third = (other as Extract<PublishOutcome, { status: 'published' }>).captured;
+    if (third === null || 'error' in third) throw new Error(`third capture did not run: ${JSON.stringify(third)}`);
+    expect(third.variants).toEqual([]);
+    expect(third.inserted).toHaveLength(sectionCount);
 
     const token = `e2e-${randomUUID()}`;
     const post = await tenant.fetch(new Request('https://ana-e2e.catalystlab.tech/__forms/contact', {

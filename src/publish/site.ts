@@ -9,6 +9,10 @@
 import { randomUUID } from 'node:crypto';
 import { deployTree, type DeployResult } from '../../packages/cli/src/deploy';
 import type { BuiltManifest } from '../../packages/cli/src/manifest';
+import { type Embedder } from '../library/embed';
+import { type GenerationRecord } from '../library/capture';
+import { type IngestResult, type IngestStore, ingest } from '../library/ingest';
+import { sectionsFromHtml } from './sections';
 import type { D1Database } from '../api/apps';
 import { LIST_SCHEMAS } from '../generate/slots';
 import type { Generation } from '../generate/pipeline';
@@ -68,10 +72,16 @@ export interface PublishInput {
   /** When given, the generation row is written here, including refusals and blocks. */
   db?: D1Database;
   now?: () => number;
+  /**
+   * Where the sections of a successfully activated site are captured. `null` means capture is off, and must be said
+   * explicitly: a publish that skips the library is a decision, not a default. The brief and project name are tenant
+   * strings for the scrubber.
+   */
+  library: { store: IngestStore; embedder: Embedder; brief: string; projectName: string } | null;
 }
 
 export type PublishOutcome =
-  | { status: 'published'; appId: string; versionId: string; ratio: RewriteRatio; gates: GateResult[]; result: DeployResult | BuiltManifest }
+  | { status: 'published'; appId: string; versionId: string; ratio: RewriteRatio; gates: GateResult[]; result: DeployResult | BuiltManifest; captured: IngestResult | { error: string } | null }
   | { status: 'blocked'; ratio: RewriteRatio; gates: GateResult[] }
   | { status: 'refused'; stage: 'site' | 'render' | 'gates' | 'publish'; reason: string; ratio: RewriteRatio };
 
@@ -85,9 +95,9 @@ function tokensOut(generation: Generation): number {
 
 /** Writes one generation row. Failures here are reported to the caller rather than hidden. */
 export async function persistGeneration(db: D1Database, row: {
-  ownerId: string; generation: Generation; status: string; ratio: RewriteRatio; gates: GateResult[] | null; now: number;
+  id: string; ownerId: string; generation: Generation; status: string; ratio: RewriteRatio; gates: GateResult[] | null; now: number;
 }): Promise<string> {
-  const id = randomUUID();
+  const id = row.id;
   await db.prepare(
     'INSERT INTO generations (id, owner_id, prompt_hash, category, subcategory, patch, token_patch, tokens_in, tokens_out, rewrite_ratio, gates, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   ).bind(
@@ -110,10 +120,11 @@ export async function persistGeneration(db: D1Database, row: {
 
 export async function publishGeneration(input: PublishInput): Promise<PublishOutcome> {
   const now = input.now?.() ?? Date.now();
+  const generationId = randomUUID();
   const sectionSlots = slotsBySection(input.template);
   const ratio = rewriteRatio(sectionSlots, input.generation.polished);
   const record = async (status: string, gates: GateResult[] | null) => {
-    if (input.db) await persistGeneration(input.db, { ownerId: input.ownerId, generation: input.generation, status, ratio, gates, now });
+    if (input.db) await persistGeneration(input.db, { id: generationId, ownerId: input.ownerId, generation: input.generation, status, ratio, gates, now });
   };
 
   let rendered;
@@ -162,5 +173,27 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
   }
   if (!('appId' in result)) throw new Error('deployTree returned a dry-run manifest without publishing');
   await record('published', gates);
-  return { status: 'published', appId: result.appId, versionId: result.versionId, ratio, gates, result };
+  const captured = result.status === 'active' && input.library ? await captureActive(input, generationId, rendered.html) : null;
+  return { status: 'published', appId: result.appId, versionId: result.versionId, ratio, gates, result, captured };
+}
+
+/**
+ * Capture runs after activation, never before. A capture failure is reported on the outcome and does not undo the
+ * publish: the site is live, and the library can be re-captured from the same generation.
+ */
+async function captureActive(input: PublishInput, generationId: string, html: string): Promise<IngestResult | { error: string }> {
+  const library = input.library!;
+  const record: GenerationRecord = {
+    id: generationId,
+    brief: library.brief,
+    projectName: library.projectName,
+    subdomain: input.subdomain ?? '',
+    connectorIds: [],
+    sections: sectionsFromHtml(html, generationId),
+  };
+  try {
+    return await ingest(record, { store: library.store, embedder: library.embedder });
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
 }

@@ -4,6 +4,10 @@ import recordings from '../fixtures/model-recordings.json';
 import { type D1Database, type D1Statement } from '../../api/apps';
 import { normalizePrompt, generate, type Generation, type ModelStages } from '../../generate/pipeline';
 import { buildRenderInput, publishGeneration, type SiteAssets } from '../../publish/site';
+import { sectionsFromHtml } from '../../publish/sections';
+import { render } from '../../render/render';
+import { hashingEmbedder } from '../../library/embed';
+import { ingest, memoryIngestStore } from '../../library/ingest';
 import { readTemplate } from '../helpers/templates';
 
 const SITE_ASSETS: SiteAssets = {
@@ -52,6 +56,7 @@ const base = async (overrides: Partial<Parameters<typeof publishGeneration>[0]> 
   template: readTemplate('static.portfolio.v1').render,
   generation: await generation('portfolio for a photographer'),
   assets: SITE_ASSETS,
+  library: null,
   ...overrides,
 });
 
@@ -96,7 +101,7 @@ describe('publishGeneration: refusals and blocks happen before any write', () =>
     const blog: Generation = { ...base0, templateId: 'static.blog.v1', sections: ['section.masthead.blog', 'section.post.list', 'section.post.article', 'section.footer.blog'], slots: { headline: 'Bread', body: '<p>raw</p>' } as Generation['slots'], lists: {}, polished: [] };
     const outcome = await publishGeneration({
       ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'bread', template: readTemplate('static.blog.v1').render,
-      generation: blog, assets: { urls: {}, listUrls: {} }, fetch: fetch as unknown as typeof globalThis.fetch,
+      generation: blog, assets: { urls: {}, listUrls: {} }, library: null, fetch: fetch as unknown as typeof globalThis.fetch,
     });
     expect(outcome).toMatchObject({ status: 'refused', stage: 'render', reason: expect.stringContaining('raw HTML') });
     expect(fetch).not.toHaveBeenCalled();
@@ -121,5 +126,43 @@ describe('publishGeneration: refusals and blocks happen before any write', () =>
     const row = writes.find((write) => write.sql.startsWith('INSERT INTO generations'));
     expect(row?.values).toContain(0);
     expect(row?.values).toContain('supabase:owner');
+  });
+});
+
+describe('capture: sections of the rendered page', () => {
+  it('splits the rendered portfolio into one capture source per section, each with structure and no copy fields', async () => {
+    const gen = await generation('portfolio for a photographer');
+    const rendered = await render(buildRenderInput(gen, readTemplate('static.portfolio.v1').render, SITE_ASSETS));
+    const sources = sectionsFromHtml(rendered.html, 'gen-abc');
+    expect(sources.map((source) => source.tags.join('.'))).toEqual(
+      readTemplate('static.portfolio.v1').render.sections.map((id) => id.replace(/^section\./, '')),
+    );
+    for (const source of sources) {
+      expect(source.id).toMatch(/\.g[0-9a-f]{16}$/);
+      expect(source.kind).toBe('section');
+      expect(source.tree.length).toBeGreaterThan(0);
+      expect(source.body).toContain('data-section=');
+    }
+  });
+
+  it('every rendered section seals: none is refused, so capture keeps the whole page', async () => {
+    const gen = await generation('portfolio for a photographer');
+    const rendered = await render(buildRenderInput(gen, readTemplate('static.portfolio.v1').render, SITE_ASSETS));
+    const sources = sectionsFromHtml(rendered.html, 'gen-abc');
+    expect(sources.every((source) => !source.body.includes('<style'))).toBe(true);
+    const store = memoryIngestStore();
+    const result = await ingest({ id: 'gen-abc', brief: 'portfolio for a photographer', projectName: 'Ana Studio', subdomain: 'ana-site', connectorIds: [], sections: sources }, { store, embedder: hashingEmbedder(64) });
+    expect(result.refused).toEqual([]);
+    expect(result.inserted).toHaveLength(sources.length);
+  });
+
+  it('a publish that is blocked by a gate captures nothing, because capture runs only after activation', async () => {
+    const store = memoryIngestStore();
+    const outcome = await publishGeneration(await base({
+      policy: { budgets: { jsKb: 40, cssKb: 0.001 }, contrast: true },
+      library: { store, embedder: hashingEmbedder(64), brief: 'portfolio for a photographer', projectName: 'Ana Studio' },
+    }));
+    expect(outcome.status).toBe('blocked');
+    expect(store.rows).toEqual([]);
   });
 });
