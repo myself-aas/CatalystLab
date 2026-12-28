@@ -1,5 +1,5 @@
 import type { AssetBody, AssetCache, AssetEgress, AssetEgressLease, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { bodyOf, bytesOf, conditionalStatus, metadataFor, normalizePutOptions, rangeApplies, readOptions, resolveRange, sha256, validateKey, validatePrefix } from './utils';
+import { bodyOf, bytesOf, conditionalStatus, countedAssetObjects, metadataFor, normalizePutOptions, rangeApplies, readOptions, resolveRange, sha256, validateKey, validatePrefix } from './utils';
 
 interface MemoryEntry { bytes: Uint8Array<ArrayBuffer>; metadata: AssetMetadata }
 
@@ -32,6 +32,10 @@ export class MemoryAssetStore implements AssetStore {
     if (!entry) return null;
     const status = conditionalStatus(entry.metadata, conditions);
     return { ...entry.metadata, ...(status ? { status } : {}) };
+  }
+
+  async countObjects(prefix: string, expectedPaths?: readonly string[]): Promise<number> {
+    return countedAssetObjects(prefix, this.entries.keys(), expectedPaths);
   }
 
   async deletePrefix(prefix: string): Promise<void> {

@@ -65,6 +65,29 @@ describe('Phase 3 Supabase fetch backend', () => {
     expect(deletions.every(([, init]) => init.body === undefined)).toBe(true);
   });
 
+  it('counts nested origin objects for activation without counting folders or sibling prefixes', async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      const payload = JSON.parse(String(init.body)) as { prefix: string; offset: number; limit: number };
+      if (payload.prefix === 'apps/a/v1') return new Response(JSON.stringify(payload.offset ? [] : [{ name: 'index.html', id: 'entry' }, { name: 'assets', id: null }]));
+      if (payload.prefix === 'apps/a/v1/assets') return new Response(JSON.stringify(payload.offset ? [] : [{ name: 'main.abcdef12.js', id: 'asset' }]));
+      return new Response('[]');
+    });
+    const { store } = setup(fetcher);
+    expect(await store.countObjects('apps/a/v1/', ['index.html', 'assets/main.abcdef12.js'])).toBe(2);
+    expect(fetcher.mock.calls.every(([, init]) => new Headers(init.headers).get('authorization') === 'Bearer test-key')).toBe(true);
+    expect(fetcher.mock.calls.every(([, init]) => JSON.parse(String(init.body)).limit === 1000)).toBe(true);
+    await expect(store.countObjects('apps/a/v1/', ['index.html', 'assets/missing.abcdef12.js'])).rejects.toThrow('Stored objects do not match');
+    expect(await store.countObjects('apps/a/v10/')).toBe(0);
+  });
+
+  it('fails closed when a publish prefix cannot be fully enumerated', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('unavailable', { status: 503 }));
+    const { store } = setup(fetcher);
+    await expect(store.countObjects('apps/a/v1/', ['index.html'])).rejects.toThrow('Supabase asset listing failed (503)');
+    const limited = new SupabaseAssetStore({ url: 'https://project.supabase.co/', key: 'test-key', budget: new ExternalFetchBudget(10, 10), fetch: fetcher });
+    await expect(limited.countObjects('apps/a/v1/', ['index.html'])).rejects.toBeInstanceOf(AssetSubrequestLimitError);
+  });
+
   it('uses public object URLs and sends no Supabase credentials from the router factory', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers }));
     const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();

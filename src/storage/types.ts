@@ -3,6 +3,8 @@ export interface AssetStore {
   put(key: string, body: ReadableStream | ArrayBuffer, opts: AssetPutOptions): Promise<void>;
   get(key: string, range?: AssetGetOptions, options?: AssetReadOptions): Promise<AssetGetResult | null>;
   head(key: string, options?: AssetReadOptions): Promise<AssetMetadata | null>;
+  /** Count origin objects under a version prefix; when supplied, relative paths must match exactly. */
+  countObjects?(prefix: string, expectedPaths?: readonly string[]): Promise<number>;
   deletePrefix(prefix: string): Promise<void>;
 }
 

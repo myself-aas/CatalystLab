@@ -47,7 +47,7 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
       if (!ownerId) return json(401, { ok: false, error: 'Your session could not be verified.' }, { 'WWW-Authenticate': 'Bearer' });
       if (url.pathname === '/api/apps' || url.pathname === '/api/apps/') return appRequest(request, { db: env.DB, ownerId, now: dependencies.now, id: dependencies.id });
       const common = { db: env.DB, ownerId, now: dependencies.now, id: dependencies.id, queue: dependencies.queue ?? env.PUBLISH_QUEUE };
-      if (versions) return versionRequest(request, versions[1], versions[2], versions[3], common);
+      if (versions) return versionRequest(request, versions[1], versions[2], versions[3], { ...common, ...(versions[3] === 'activate' ? { store: assetStore(env, dependencies) } : {}) });
       return filesRequest(request, files![1], { ...common, store: assetStore(env, dependencies) });
     },
     async queue(batch: QueueBatch, env: DeployEnv = {}): Promise<void> {

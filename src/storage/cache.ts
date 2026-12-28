@@ -1,6 +1,6 @@
 import type { AssetBody, AssetCache, AssetEgress, AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetRange, AssetReadOptions, AssetStore, AssetTelemetry } from './types';
 import { MemoryAssetCache } from './memory';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sha256, sliceBody, validateKey, validatePrefix } from './utils';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countStoredObjects, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sha256, sliceBody, validateKey, validatePrefix } from './utils';
 
 export { DRAIN_CACHE_MAX } from './utils';
 
@@ -236,6 +236,10 @@ export class CachedAssetStore implements AssetStore {
     if (metadata.status !== 304 || metadata.size > 0) await this.store(key, metadata);
     else if (metadata.etag !== etagForKey(key)) await this.store(key, metadata, undefined, true);
     return metadata;
+  }
+
+  async countObjects(prefix: string, expectedPaths?: readonly string[]): Promise<number> {
+    return countStoredObjects(this.inner, prefix, expectedPaths);
   }
 
   async deletePrefix(prefix: string): Promise<void> {

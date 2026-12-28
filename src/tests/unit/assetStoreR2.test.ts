@@ -85,6 +85,16 @@ describe('Phase 3 R2 binding and local D1 metering', () => {
     expect(await text(await store.get(html))).toContain('second');
   }, 30_000);
 
+  it('counts only objects in the requested version, including nested paths', async () => {
+    const store = new R2AssetStore(bucket); const prefix = 'apps/count/v1/';
+    await store.put(`${prefix}index.html`, bytes('entry'), { contentType: 'text/html' });
+    await store.put(`${prefix}assets/main.abcdef12.js`, bytes('asset'), opts);
+    await store.put('apps/count/v10/index.html', bytes('sibling'), { contentType: 'text/html' });
+    expect(await store.countObjects(prefix, ['index.html', 'assets/main.abcdef12.js'])).toBe(2);
+    expect(await store.countObjects(prefix, ['index.html'])).toBe(2);
+    await expect(store.countObjects(prefix, ['index.html', 'missing.abcdef12.js'])).rejects.toThrow('Stored objects do not match');
+  }, 30_000);
+
   it('deletes only the requested version prefix', async () => {
     const store = new R2AssetStore(bucket);
     const sibling = 'apps/a/v10/main.abcdef12.js';

@@ -1,5 +1,5 @@
 import type { AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey } from './utils';
+import { AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countedAssetObjects, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey } from './utils';
 
 export interface R2AssetObject {
   key?: string;
@@ -84,6 +84,19 @@ export class R2AssetStore implements AssetStore {
     const metadata = objectMetadata(key, object);
     const status = conditionalStatus(metadata, conditions);
     return { ...metadata, ...(status ? { status } : {}) };
+  }
+
+  async countObjects(prefix: string, expectedPaths?: readonly string[]): Promise<number> {
+    const normalized = storagePrefix(prefix); const keys = new Set<string>(); const cursors = new Set<string>(); let cursor: string | undefined;
+    do {
+      const page = await this.bucket.list({ prefix: normalized, limit: 1000, ...(cursor ? { cursor } : {}) });
+      for (const object of page.objects) if (object.key.startsWith(normalized) && !object.key.endsWith('/')) keys.add(object.key);
+      if (expectedPaths && keys.size > expectedPaths.length) return keys.size;
+      if (!page.truncated) break;
+      if (!page.cursor || cursors.has(page.cursor)) throw new Error('R2 prefix listing did not advance');
+      cursors.add(page.cursor); cursor = page.cursor;
+    } while (cursor);
+    return countedAssetObjects(prefix, keys, expectedPaths);
   }
 
   async deletePrefix(prefix: string): Promise<void> {

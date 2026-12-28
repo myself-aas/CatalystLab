@@ -1,5 +1,5 @@
 import type { AssetFetch, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, DRAIN_CACHE_MAX, SUPABASE_LIST_CAP, assetKind, bodyOf, bytesOf, conditionHeaders, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, rangeHeader, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey, validatePrefix } from './utils';
+import { AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, DRAIN_CACHE_MAX, SUPABASE_LIST_CAP, assetKind, bodyOf, bytesOf, conditionHeaders, conditionalStatus, contentTypeForKey, countedAssetObjects, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, rangeHeader, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey, validatePrefix } from './utils';
 
 export { SUPABASE_LIST_CAP } from './utils';
 
@@ -257,9 +257,9 @@ export class SupabaseAssetStore implements AssetStore {
     return { ...metadata, ...(status ? { status } : {}), transferredBytes: 0 };
   }
 
-  private async listPage(folder: string, offset: number): Promise<StorageListEntry[]> {
+  private async listPage(folder: string, offset: number, limit = 100): Promise<StorageListEntry[]> {
     // Keep each request below the provider ceiling; offsets still paginate independently of the manifest limit.
-    const response = await this.request('delete', `${this.origin}/storage/v1/object/list/${encodeURIComponent(this.bucket)}`, { method: 'POST', headers: this.writeHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefix: folder, limit: Math.min(100, SUPABASE_LIST_CAP), offset, sortBy: { column: 'name', order: 'asc' } }) });
+    const response = await this.request('delete', `${this.origin}/storage/v1/object/list/${encodeURIComponent(this.bucket)}`, { method: 'POST', headers: this.writeHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefix: folder, limit: Math.min(limit, SUPABASE_LIST_CAP), offset, sortBy: { column: 'name', order: 'asc' } }) });
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(`Supabase asset listing failed (${response.status})`); }
     const page = await response.json() as StorageListEntry[];
     if (!Array.isArray(page)) throw new Error('Invalid Supabase asset listing response');
@@ -350,6 +350,30 @@ export class SupabaseAssetStore implements AssetStore {
     }
     const remaining = [...deleteMessages(prefix, plan.keys.slice(immediate.length)), ...plan.pending];
     if (remaining.length) throw new AssetDeleteContinuationError(prefix, completed, remaining);
+  }
+
+  async countObjects(prefix: string, expectedPaths?: readonly string[]): Promise<number> {
+    const normalized = validatePrefix(prefix); const root = this.root(normalized); const keys = new Set<string>();
+    const work = [{ folder: root, offset: 0 }]; const seen = new Map<string, Set<string>>(); const visited = new Set<string>();
+    while (work.length) {
+      const cursor = work.shift()!; const marker = `${cursor.folder}:${cursor.offset}`;
+      if (visited.has(marker)) continue; visited.add(marker);
+      const page = await this.listPage(cursor.folder, cursor.offset, 1000);
+      const names = new Set<string>(); const prior = seen.get(cursor.folder) ?? new Set<string>(); let fresh = 0;
+      for (const entry of page) {
+        if (!entry || typeof entry.name !== 'string' || !entry.name) throw new Error('Invalid Supabase asset listing entry');
+        if (names.has(entry.name)) continue; names.add(entry.name);
+        if (prior.has(entry.name)) continue; prior.add(entry.name); fresh++;
+        const key = this.checkScope(normalized, `${cursor.folder}/${entry.name}`);
+        if (isFolder(entry)) work.push({ folder: key, offset: 0 });
+        else keys.add(key);
+      }
+      seen.set(cursor.folder, prior);
+      if (page.length > 0 && fresh === 0 && cursor.offset > 0) throw new Error('Supabase asset listing did not advance');
+      if (expectedPaths && keys.size > expectedPaths.length) return keys.size;
+      if (page.length > 0 && fresh > 0) work.unshift({ folder: cursor.folder, offset: cursor.offset + page.length });
+    }
+    return countedAssetObjects(normalized, keys, expectedPaths);
   }
 
   async deletePrefix(prefix: string): Promise<void> {

@@ -1,7 +1,7 @@
 import type { AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
-import { MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, sha256 } from '../storage/utils';
+import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, countStoredObjects, sha256 } from '../storage/utils';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
 import { dispatchPostdeploy, type PostdeployQueue } from '../queue/postdeploy';
@@ -151,8 +151,13 @@ function chunkSize(index: number, fileCount: number): number | null {
 function complete(version: VersionRecord): boolean { return version.manifest_count === version.file_count && version.manifest_size === version.size_bytes && version.uploaded_count === version.file_count; }
 
 function activationStatements(db: D1Database, appId: string, id: string, now: number): D1Statement[] {
-  const ready = `status = 'uploaded' AND manifest_count = file_count AND manifest_size = size_bytes AND uploaded_count = file_count AND EXISTS (SELECT 1 FROM version_manifest WHERE version_id = versions.id AND path = versions.entry)`;
-  const newer = 'EXISTS (SELECT 1 FROM apps a JOIN versions current ON current.id = a.current_version WHERE a.id = ? AND (current.created_at > (SELECT created_at FROM versions WHERE id = ?) OR (current.created_at = (SELECT created_at FROM versions WHERE id = ?) AND current.id > ?)))';
+  const ready = `status = 'uploaded' AND manifest_count = file_count AND manifest_size = size_bytes AND uploaded_count = file_count
+    AND (SELECT COUNT(*) FROM version_manifest WHERE version_id = versions.id) = file_count
+    AND (SELECT COUNT(*) FROM version_manifest WHERE version_id = versions.id AND uploaded_at IS NOT NULL) = file_count
+    AND (SELECT COALESCE(SUM(size_bytes), 0) FROM version_manifest WHERE version_id = versions.id) = size_bytes
+    AND EXISTS (SELECT 1 FROM version_manifest WHERE version_id = versions.id AND path = versions.entry AND uploaded_at IS NOT NULL)`;
+  // versions has SQLite's implicit rowid; it breaks equal-millisecond ties in registration order, not random UUID order.
+  const newer = 'EXISTS (SELECT 1 FROM apps a JOIN versions current ON current.id = a.current_version WHERE a.id = ? AND (current.created_at > (SELECT created_at FROM versions WHERE id = ?) OR (current.created_at = (SELECT created_at FROM versions WHERE id = ?) AND current.rowid > (SELECT rowid FROM versions WHERE id = ?))))';
   return [
     db.prepare(`UPDATE versions SET status = 'active', activated_at = ? WHERE id = ? AND app_id = ? AND ${ready} AND NOT ${newer}`).bind(now, id, appId, appId, id, id, id),
     db.prepare(`UPDATE versions SET status = 'superseded' WHERE id = ? AND app_id = ? AND ${ready} AND ${newer}`).bind(id, appId, appId, id, id, id),
@@ -181,11 +186,24 @@ async function activation(request: Request, appId: string, id: string, dependenc
   if (current.status === 'superseded') return fail(409, 'A newer version is already active.');
   if (current.status === 'active') return json(200, { ok: true, version: publicVersion(current), postdeploy: await postdeploy(current, dependencies) });
   if (!complete(current)) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
-  const entry = await dependencies.db.prepare('SELECT path FROM version_manifest WHERE version_id = ? AND path = ?').bind(id, current.entry).first<{ path: string }>();
-  if (!entry) return fail(400, `entry HTML is missing: ${current.entry}`);
-  const version = await activate(dependencies.db, appId, id, dependencies.now?.() ?? Date.now());
-  if (version.status === 'superseded') return fail(409, 'A newer version is already active.');
-  return json(200, { ok: true, version: publicVersion(version), postdeploy: await postdeploy(version, dependencies) });
+  const files = (await dependencies.db.prepare('SELECT path, size_bytes, uploaded_at FROM version_manifest WHERE version_id = ? ORDER BY path').bind(id).all<{ path: string; size_bytes: number; uploaded_at: number | null }>()).results;
+  if (!files.some((file) => file.path === current.entry)) return fail(400, `entry HTML is missing: ${current.entry}`);
+  if (files.length !== current.file_count || files.some((file) => file.uploaded_at === null) || files.reduce((sum, file) => sum + file.size_bytes, 0) !== current.size_bytes) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
+  if (!dependencies.store) return fail(503, 'Asset store is not configured.');
+  try {
+    const present = await countStoredObjects(dependencies.store, current.asset_prefix, files.map((file) => file.path));
+    if (present !== current.file_count) return fail(409, `Incomplete: ${present}/${current.file_count} objects are present in asset storage.`);
+  } catch (error) {
+    if (error instanceof AssetObjectMismatchError) return fail(409, 'Stored objects do not match the registered manifest.');
+    if (error instanceof AssetSubrequestLimitError) return fail(503, 'Asset storage listing allowance exceeded.', { 'Retry-After': '60' });
+    return fail(502, 'Asset storage could not verify version completeness.');
+  }
+  try {
+    const version = await activate(dependencies.db, appId, id, dependencies.now?.() ?? Date.now());
+    if (version.status === 'superseded') return fail(409, 'A newer version is already active.');
+    if (version.status !== 'active') return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
+    return json(200, { ok: true, version: publicVersion(version), postdeploy: await postdeploy(version, dependencies) });
+  } catch (error) { return databaseFailure(error); }
 }
 
 function filePath(request: Request): string | null {
@@ -245,21 +263,21 @@ async function upload(request: Request, appId: string, dependencies: PublishDepe
   if (bytes === null || bytes.byteLength !== file.size_bytes) return fail(422, `Actual size mismatch: ${path}`);
   const digest = await sha256(bytes);
   if (digest !== file.sha256) return fail(422, `SHA-256 mismatch: ${path}`);
-  if (file.uploaded_at !== null) return json(200, { ok: true, version: publicVersion(current), file: { path, sha256: digest, size: bytes.byteLength, alreadyUploaded: true }, ...(current.status === 'active' ? { postdeploy: await postdeploy(current, dependencies) } : {}) });
+  if (file.uploaded_at !== null) return json(200, { ok: true, version: publicVersion(current), file: { path, sha256: digest, size: bytes.byteLength, alreadyUploaded: true } });
   if (current.status !== 'uploaded') return fail(409, 'An active or superseded version cannot accept new files.');
   try { await validateHtml(file, bytes, current.entry); } catch (error) { if (error instanceof AssetManifestError) return fail(400, manifestError(error)); throw error; }
   try { await dependencies.store.put(assetKey(appId, id, path), bytes, { contentType: file.content_type }); }
   catch { return fail(502, 'Asset storage write failed; retry the same file.'); }
   const now = dependencies.now?.() ?? Date.now(); const db = dependencies.db;
   try {
+    // Uploads record verified files only; explicit activation is the sole app-state writer.
     await db.batch([
       db.prepare("UPDATE versions SET uploaded_count = uploaded_count + 1 WHERE id = ? AND status = 'uploaded' AND EXISTS (SELECT 1 FROM version_manifest WHERE version_id = ? AND path = ? AND uploaded_at IS NULL)").bind(id, id, path),
       db.prepare('UPDATE version_manifest SET uploaded_at = ? WHERE version_id = ? AND path = ? AND uploaded_at IS NULL').bind(now, id, path),
     ]);
     const verified = await getVersion(db, appId, id);
     if (!verified) return fail(404, 'Version not found.');
-    const version = complete(verified) ? await activate(db, appId, id, now) : verified;
-    return json(200, { ok: true, version: publicVersion(version), file: { path, sha256: digest, size: bytes.byteLength, alreadyUploaded: false }, ...(version.status === 'active' ? { postdeploy: await postdeploy(version, dependencies) } : {}) });
+    return json(200, { ok: true, version: publicVersion(verified), file: { path, sha256: digest, size: bytes.byteLength, alreadyUploaded: false } });
   } catch (error) { return databaseFailure(error); }
 }
 

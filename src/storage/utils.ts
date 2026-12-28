@@ -1,4 +1,4 @@
-import type { AssetGetOptions, AssetKind, AssetMetadata, AssetRange, AssetReadMetadata, AssetReadOptions } from './types';
+import type { AssetGetOptions, AssetKind, AssetMetadata, AssetRange, AssetReadMetadata, AssetReadOptions, AssetStore } from './types';
 
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 export const HTML_CACHE_CONTROL = 'no-cache';
@@ -27,6 +27,30 @@ export class AssetEgressCapError extends Error {
 export class AssetSubrequestLimitError extends Error {
   readonly status = 429;
   constructor() { super('Supabase external asset subrequest allowance exceeded'); this.name = 'AssetSubrequestLimitError'; }
+}
+
+export class AssetObjectMismatchError extends Error {
+  constructor() { super('Stored objects do not match the registered manifest.'); this.name = 'AssetObjectMismatchError'; }
+}
+
+/** The expected paths are relative to the validated prefix; duplicates and folder markers are not objects. */
+export function countedAssetObjects(prefix: string, keys: Iterable<string>, expectedPaths?: readonly string[]): number {
+  const normalized = validatePrefix(prefix); const stored = storagePrefix(prefix); const objects = new Set<string>();
+  for (const key of keys) if ((key.startsWith(normalized) || key.startsWith(stored)) && key !== normalized && key !== stored && !key.endsWith('/')) objects.add(key);
+  if (expectedPaths && objects.size === expectedPaths.length && expectedPaths.some((path) => !objects.has(`${normalized}${path}`) && !objects.has(storageKey(`${normalized}${path}`)))) throw new AssetObjectMismatchError();
+  return objects.size;
+}
+
+/** Fallback for custom stores without listing; built-in backends enumerate the origin directly. */
+export async function countStoredObjects(store: AssetStore, prefix: string, expectedPaths?: readonly string[]): Promise<number> {
+  if (store.countObjects) return store.countObjects(prefix, expectedPaths);
+  if (!expectedPaths) throw new Error('Asset store does not support object listing');
+  const normalized = validatePrefix(prefix); let count = 0;
+  for (let index = 0; index < expectedPaths.length; index += 8) {
+    const objects = await Promise.all(expectedPaths.slice(index, index + 8).map((path) => store.head(`${normalized}${path}`)));
+    count += objects.filter(Boolean).length;
+  }
+  return count;
 }
 
 const URL_KEY_PREFIX = '__urls';

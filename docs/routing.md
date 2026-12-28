@@ -20,7 +20,7 @@ Cloudflare evaluates **more-specific Worker routes before a wildcard**. The expl
 | Host/pattern | Worker | Wrangler config | Handling |
 |---|---|---|---|
 | `catalystlab.tech`, `www.catalystlab.tech` | `catalystlab` (existing marketing/workspace Worker) | `wrangler.jsonc` → `env.production.routes` with `custom_domain: true` | Existing Custom Domains; marketing, public pages and existing `/api/*` proxy; no zone Worker route |
-| `api.catalystlab.tech/*` | `deploy-api` | `workers/deploy-api/wrangler.jsonc` | Explicit control-plane route; `GET/HEAD /__health`, app reservation, bounded manifest registration, verified uploads and atomic activation. Local D1/R2/Queue bindings only; production D1/Queue still await the operator. |
+| `api.catalystlab.tech/*` | `deploy-api` | `workers/deploy-api/wrangler.jsonc` | Explicit control-plane route; `GET/HEAD /__health`, app reservation, bounded manifest registration, verified uploads and explicit atomic activation (the only publish writer to `apps.status`). Local D1/R2/Queue bindings only; production D1/Queue still await the operator. |
 | `hooks.catalystlab.tech/*` | `webhook-in` | `workers/webhook-in/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `auth.catalystlab.tech/*` | `oauth-callback` | `workers/oauth-callback/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `*.catalystlab.tech/*` | `tenant-router` | `workers/tenant-router/wrangler.jsonc` | Single DNS label only; health plus the minimal Phase 4 published-file/root serving seam when D1 and asset store are bound. Unconfigured or unpublished paths return 404; broader Phase 5 routing/cache policy remains separate. |

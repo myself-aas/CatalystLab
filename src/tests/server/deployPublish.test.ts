@@ -41,6 +41,7 @@ async function register(appId: string, files: ReturnType<typeof file>[], id = ra
   return id;
 }
 async function upload(appId: string, id: string, item: ReturnType<typeof file>, token = 'user-owner') { return worker.fetch(uploadRequest(appId, id, item.meta, item.bytes, token), { DB: db }); }
+async function activate(appId: string, id: string, token = 'user-owner') { return worker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}/activate`, undefined, token), { DB: db }); }
 async function uploadMany(appId: string, id: string, items: ReturnType<typeof file>[]) { for (let index = 0; index < items.length; index += 8) await Promise.all(items.slice(index, index + 8).map(async (item) => expect((await upload(appId, id, item)).status).toBe(200))); }
 async function state(id: string) { return raw.prepare('SELECT status, manifest_count, manifest_size, uploaded_count FROM versions WHERE id = ?').bind(id).first(); }
 async function migration(file: string) {
@@ -89,10 +90,77 @@ describe('Phase 4 manifest and verified uploads', () => {
     expect(mismatch.status).toBe(422); expect(await mismatch.text()).toContain('SHA-256 mismatch');
     expect(await memory.get(`apps/${appId}/${id}/${js.meta.path}`)).toBeNull();
     expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 1 });
-    const activate = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}/activate`), { DB: db });
-    expect(activate.status).toBe(409); expect(await state(id)).toMatchObject({ status: 'uploaded' });
+    const incomplete = await activate(appId, id);
+    expect(incomplete.status).toBe(409); expect(await state(id)).toMatchObject({ status: 'uploaded' });
+    expect((await upload(appId, id, js)).status).toBe(200); expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 2 });
+    expect((await activate(appId, id)).status).toBe(200); expect(await state(id)).toMatchObject({ status: 'active', uploaded_count: 2 });
     expect((await upload(appId, id, js)).status).toBe(200); expect(await state(id)).toMatchObject({ status: 'active', uploaded_count: 2 });
-    expect((await upload(appId, id, js)).status).toBe(200); expect(await state(id)).toMatchObject({ status: 'active', uploaded_count: 2 });
+  });
+
+  it('does not serve the tenant until explicit activation, even if an upload claims to be last', async () => {
+    const appId = await app('explicit'); const html = entry(); const js = asset(1); const id = await register(appId, [html, js]);
+    const last = uploadRequest(appId, id, html.meta, html.bytes); last.headers.set('X-Last-File', 'true');
+    expect((await worker.fetch(last, { DB: db })).status).toBe(200);
+    expect((await activate(appId, id)).status).toBe(409);
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: null, status: 'pending' });
+    expect((await tenant.fetch(new Request('https://explicit.catalystlab.tech/'), { DB: db })).status).toBe(404);
+    const response = await upload(appId, id, js); expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ version: { status: 'uploaded', uploadedCount: 2 } });
+    const status = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}`, undefined, 'user-owner', 'GET'), { DB: db }); expect(await status.json()).toMatchObject({ version: { status: 'uploaded' } });
+    expect((await tenant.fetch(new Request('https://explicit.catalystlab.tech/'), { DB: db })).status).toBe(404);
+    expect(messages).toHaveLength(0);
+    expect((await activate(appId, id)).status).toBe(200);
+    expect((await tenant.fetch(new Request('https://explicit.catalystlab.tech/'), { DB: db })).status).toBe(200);
+    expect(messages).toHaveLength(1);
+  });
+
+  it('keeps the upload handler free of apps writes and activation calls', async () => {
+    const source = await readFile('src/api/files.ts', 'utf8');
+    const uploadHandler = source.slice(source.indexOf('async function upload('), source.indexOf('export async function versionRequest('));
+    expect(uploadHandler).toContain('UPDATE versions');
+    expect(uploadHandler).not.toMatch(/\b(?:UPDATE|INSERT\s+INTO|DELETE\s+FROM)\s+apps\b/i);
+    expect(uploadHandler).not.toMatch(/\b(?:activate|activationStatements|postdeploy)\s*\(/i);
+    expect(source.match(/UPDATE\s+apps\b/gi)).toHaveLength(1);
+  });
+
+  it('preserves an existing live version while a complete replacement is only uploaded', async () => {
+    const appId = await app('replace'); const first = entry('<html>first</html>'); const firstId = await register(appId, [first], 'ffffffff-ffff-4fff-8fff-ffffffffffff');
+    await upload(appId, firstId, first); expect((await activate(appId, firstId)).status).toBe(200);
+    const second = entry('<html>second</html>'); const secondId = await register(appId, [second], '00000000-0000-4000-8000-000000000000'); await upload(appId, secondId, second);
+    expect(await state(secondId)).toMatchObject({ status: 'uploaded' });
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: firstId, status: 'live' });
+    const root = await tenant.fetch(new Request('https://replace.catalystlab.tech/'), { DB: db }); expect(await root.text()).toContain('first'); expect(messages).toHaveLength(1);
+    expect((await activate(appId, secondId)).status).toBe(200);
+    const updated = await tenant.fetch(new Request('https://replace.catalystlab.tech/'), { DB: db }); expect(await updated.text()).toContain('second'); expect(messages).toHaveLength(2);
+  });
+
+  it('checks actual verified manifest rows before flipping even if a counter is inconsistent', async () => {
+    const appId = await app('counter'); const html = entry(); const js = asset(1); const id = await register(appId, [html, js]);
+    await uploadMany(appId, id, [html, js]);
+    await raw.prepare('UPDATE version_manifest SET uploaded_at = NULL WHERE version_id = ? AND path = ?').bind(id, js.meta.path).run();
+    const response = await activate(appId, id); expect(response.status).toBe(409); expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 2 });
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: null, status: 'pending' });
+    expect(messages).toHaveLength(0);
+  });
+
+  it('refuses to activate when origin objects are missing, extra or mismatched', async () => {
+    const appId = await app('origin-gate'); const html = entry(); const js = asset(1); const id = await register(appId, [html, js]);
+    await uploadMany(appId, id, [html, js]);
+    const jsKey = `apps/${appId}/${id}/${js.meta.path}`; const extra = `apps/${appId}/${id}/extra.js`;
+    await memory.deletePrefix(`apps/${appId}/${id}/`);
+    await memory.put(`apps/${appId}/${id}/${html.meta.path}`, html.bytes.buffer, { contentType: html.meta.contentType });
+    const missing = await activate(appId, id); expect(missing.status).toBe(409); expect(await missing.text()).toContain('Incomplete: 1/2');
+    await memory.put(extra, js.bytes.buffer, { contentType: js.meta.contentType });
+    const mismatch = await activate(appId, id); expect(mismatch.status).toBe(409); expect(await mismatch.text()).toContain('Stored objects do not match');
+    await memory.deletePrefix(`apps/${appId}/${id}/`);
+    await memory.put(`apps/${appId}/${id}/${html.meta.path}`, html.bytes.buffer, { contentType: html.meta.contentType });
+    await memory.put(jsKey, js.bytes.buffer, { contentType: js.meta.contentType });
+    await memory.put(extra, js.bytes.buffer, { contentType: js.meta.contentType });
+    const count = vi.spyOn(memory, 'countObjects').mockResolvedValueOnce(3); try {
+      const tooMany = await activate(appId, id); expect(tooMany.status).toBe(409); expect(await tooMany.text()).toContain('Incomplete: 3/2');
+    } finally { count.mockRestore(); }
+    const extraResponse = await activate(appId, id); expect(extraResponse.status).toBe(409);
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: null, status: 'pending' });
+    expect(messages).toHaveLength(0);
   });
 
   it('makes manifest chunks idempotent and rolls back cross-chunk path conflicts', async () => {
@@ -130,16 +198,22 @@ describe('Phase 4 manifest and verified uploads', () => {
 });
 
 describe('Phase 4 queue and end-to-end local publishing', () => {
-  it('leaves upload #47 failed in uploaded state, then activates atomically and serves the tenant', async () => {
+  it('leaves upload #47 failed in uploaded state, then activates atomically only on explicit request', async () => {
     const appId = await app(); const files = [entry(), ...Array.from({ length: 199 }, (_, index) => asset(index))]; const id = await register(appId, files);
     const original = memory.put.bind(memory); const put = vi.spyOn(memory, 'put').mockImplementation(async (key, body, opts) => { if (key.endsWith(files[46].meta.path)) throw new Error('simulated upload failure'); return original(key, body, opts); });
     await uploadMany(appId, id, files.slice(0, 46));
     expect((await upload(appId, id, files[46])).status).toBe(502);
     expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 46 });
+    expect((await activate(appId, id)).status).toBe(409);
     expect(await raw.prepare('SELECT current_version FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: null });
     expect(await raw.prepare('SELECT COUNT(*) AS count FROM postdeploy_jobs').first()).toEqual({ count: 0 });
     put.mockRestore();
     await uploadMany(appId, id, files.slice(46));
+    expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 200 });
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: null, status: 'pending' });
+    expect((await tenant.fetch(new Request('https://publish.catalystlab.tech/'), { DB: db })).status).toBe(404);
+    expect(await raw.prepare('SELECT COUNT(*) AS count FROM postdeploy_jobs').first()).toEqual({ count: 0 });
+    expect((await activate(appId, id)).status).toBe(200);
     expect(await state(id)).toMatchObject({ status: 'active', uploaded_count: 200 });
     expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: id, status: 'live' });
     expect(messages).toHaveLength(1);
@@ -147,16 +221,29 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
     const head = await tenant.fetch(new Request('https://publish.catalystlab.tech/index.html', { method: 'HEAD' }), { DB: db }); expect(head.status).toBe(200); expect(await head.text()).toBe('');
   }, 60_000);
 
-  it('does not let an older concurrent completion overwrite a newer active version', async () => {
+  it('does not let an older explicit activation overwrite a newer active version', async () => {
     const appId = await app('ordering'); const first = entry('<html>first</html>'); const firstId = await register(appId, [first]); now++;
     const second = entry('<html>second</html>'); const secondId = await register(appId, [second]);
     expect((await upload(appId, secondId, second)).status).toBe(200); expect((await upload(appId, firstId, first)).status).toBe(200);
+    expect(await state(firstId)).toMatchObject({ status: 'uploaded' }); expect(await state(secondId)).toMatchObject({ status: 'uploaded' });
+    expect((await activate(appId, secondId)).status).toBe(200);
+    expect((await activate(appId, firstId)).status).toBe(409);
     expect(await state(firstId)).toMatchObject({ status: 'superseded' }); expect(await state(secondId)).toMatchObject({ status: 'active' });
     expect(await raw.prepare('SELECT current_version FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: secondId });
   });
 
+  it('serializes concurrent explicit activations and dispatches only once', async () => {
+    const appId = await app('concurrent-activation'); const html = entry(); const id = await register(appId, [html]); await upload(appId, id, html);
+    const responses = await Promise.all([activate(appId, id), activate(appId, id)]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    expect(await state(id)).toMatchObject({ status: 'active', uploaded_count: 1 });
+    expect(await raw.prepare('SELECT current_version, status FROM apps WHERE id = ?').bind(appId).first()).toEqual({ current_version: id, status: 'live' });
+    expect(messages).toHaveLength(1);
+  });
+
   it('purges and warms safely twice, retries failed warm, and ignores a completed duplicate', async () => {
     const appId = await app('queue-test'); const html = entry(); const id = await register(appId, [html]); expect((await upload(appId, id, html)).status).toBe(200);
+    expect(messages).toHaveLength(0); expect((await activate(appId, id)).status).toBe(200);
     const job = messages[0]; const hostname = 'queue-test.catalystlab.tech';
     await cache.put(routeCacheKey(hostname), new Response('stale')); await cache.put(rootCacheKey(hostname), new Response('stale'));
     await purgeHostname(cache, hostname); await purgeHostname(cache, hostname);
@@ -170,9 +257,11 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
 
   it('retains a failed queue dispatch in the outbox and retries it idempotently', async () => {
     const appId = await app('queue-failure'); const html = entry(); const id = await register(appId, [html]); queue.send.mockRejectedValueOnce(new Error('queue unavailable'));
-    const response = await upload(appId, id, html); expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ version: { status: 'active' }, postdeploy: 'pending' });
+    expect((await upload(appId, id, html)).status).toBe(200); expect(messages).toHaveLength(0);
+    const response = await activate(appId, id); expect(response.status).toBe(200); expect(await response.json()).toMatchObject({ version: { status: 'active' }, postdeploy: 'pending' });
     expect(await raw.prepare('SELECT sent_at FROM postdeploy_jobs WHERE version_id = ?').bind(id).first()).toEqual({ sent_at: null });
-    const retry = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions/${id}/activate`), { DB: db }); expect(retry.status).toBe(200); expect(await retry.json()).toMatchObject({ postdeploy: 'queued' });
+    expect((await upload(appId, id, html)).status).toBe(200); expect(messages).toHaveLength(0);
+    const retry = await activate(appId, id); expect(retry.status).toBe(200); expect(await retry.json()).toMatchObject({ postdeploy: 'queued' });
     expect(messages).toHaveLength(1);
   });
 
@@ -180,20 +269,40 @@ describe('Phase 4 queue and end-to-end local publishing', () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'clab-publish-')); try {
       await mkdir(path.join(directory, 'assets')); const files = [entry(), ...Array.from({ length: 199 }, (_, index) => asset(index))];
       for (const item of files) await writeFile(path.join(directory, ...item.meta.path.split('/')), item.bytes);
-      const store = createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 }, { cache });
+      const store = createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 }, { cache }); const count = vi.spyOn(store, 'countObjects');
       const api = createDeployApi({ verifyToken: verifier, now: () => now, store, queue, cache }); const router = createTenantRouter({ store, cache });
-      let lastUploadAt = 0; let liveAfterFinalUpload = Infinity;
+      let lastUploadAt = 0; let liveAfterFinalUpload = Infinity; let beforeActivation: number | undefined; let activationStatus: number | undefined; let lastUploadStatus: string | undefined;
       const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = input instanceof Request ? input : new Request(input, init); const pathname = new URL(request.url).pathname;
-        if (pathname.endsWith('/activate')) { const root = await router.fetch(new Request('https://cli-local.catalystlab.tech/'), { DB: db }); if (root.status === 200) liveAfterFinalUpload = performance.now() - lastUploadAt; }
-        const response = await api.fetch(request, { DB: db }); if (pathname.endsWith('/files')) lastUploadAt = performance.now(); return response;
+        if (pathname.endsWith('/activate')) {
+          const id = pathname.split('/').at(-2)!;
+          expect(await state(id)).toMatchObject({ status: 'uploaded', uploaded_count: 200 });
+          expect(await raw.prepare('SELECT current_version, status FROM apps WHERE subdomain = ?').bind('cli-local').first()).toEqual({ current_version: null, status: 'pending' });
+          expect(messages).toHaveLength(0); expect(count).not.toHaveBeenCalled();
+          beforeActivation = (await router.fetch(new Request('https://cli-local.catalystlab.tech/'), { DB: db })).status;
+          expect(beforeActivation).toBe(404);
+        }
+        const response = await api.fetch(request, { DB: db });
+        if (pathname.endsWith('/files')) {
+          lastUploadAt = performance.now();
+          if (response.ok) lastUploadStatus = ((await response.clone().json()) as { version: { status: string } }).version.status;
+        }
+        if (pathname.endsWith('/activate')) {
+          activationStatus = response.status;
+          expect(activationStatus).toBe(200);
+          const root = await router.fetch(new Request('https://cli-local.catalystlab.tech/'), { DB: db });
+          if (root.status === 200) liveAfterFinalUpload = performance.now() - lastUploadAt;
+        }
+        return response;
       });
       const result = await deploy({ source: directory, subdomain: 'cli-local', token: 'user-cli', fetch: fetcher, concurrency: 8 });
       expect('requests' in result && result.requests).toBe(207); expect('status' in result && result.status).toBe('active');
       if (!('appId' in result)) throw new Error('Expected deploy result');
+      expect(lastUploadStatus).toBe('uploaded'); expect(beforeActivation).toBe(404); expect(activationStatus).toBe(200);
+      expect(count).toHaveBeenCalledOnce(); expect(count).toHaveBeenCalledWith(`apps/${result.appId}/${result.versionId}/`, files.map((item) => item.meta.path).sort());
       expect(await state(result.versionId)).toMatchObject({ status: 'active', uploaded_count: 200 });
       const root = await router.fetch(new Request('https://cli-local.catalystlab.tech/'), { DB: db }); expect(root.status).toBe(200); expect(await root.text()).toContain('hello');
-      expect(liveAfterFinalUpload).toBeLessThan(5000);
+      expect(liveAfterFinalUpload).toBeLessThan(5000); // Local Miniflare timing only; not edge propagation or CPU proof.
       expect(await r2.head(`apps/${result.appId}/${result.versionId}/index.html`)).not.toBeNull();
       expect(messages).toHaveLength(1);
     } finally { await rm(directory, { recursive: true, force: true }); }
