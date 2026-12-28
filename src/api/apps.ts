@@ -115,7 +115,7 @@ export async function appRequest(request: Request, dependencies: { db?: D1Databa
   const spa = (payload as { spa?: boolean }).spa === true;
   const subdomain = normalizeSubdomain(payload.subdomain);
   if (!subdomain) return json(400, { ok: false, error: 'Subdomain must be one DNS-safe, non-reserved label (1–63 characters).' });
-  if (!dependencies.db) return json(503, { ok: false, error: 'Control-plane database is not configured.' });
+  if (!dependencies.db) return json(503, { ok: false, error: 'Service misconfigured: DB is not bound (the control-plane database).' });
   try {
     const app = await createApp(subdomain, { db: dependencies.db, ownerId: dependencies.ownerId, now: dependencies.now, id: dependencies.id }, { spa });
     return json(201, { ok: true, app });

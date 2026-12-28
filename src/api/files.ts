@@ -69,7 +69,7 @@ function chunkStatements(db: D1Database, id: string, chunk: ChunkInput): D1State
 }
 
 async function registration(request: Request, appId: string, dependencies: PublishDependencies): Promise<Response> {
-  if (!dependencies.db) return fail(503, 'Control-plane database is not configured.');
+  if (!dependencies.db) return fail(503, 'Service misconfigured: DB is not bound (the control-plane database).');
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId);
   if (!ownerApp) return fail(404, 'App not found.');
   const body = await object(request); if (body instanceof Response) return body;
@@ -123,7 +123,7 @@ async function registration(request: Request, appId: string, dependencies: Publi
 }
 
 async function manifest(request: Request, appId: string, id: string, dependencies: PublishDependencies): Promise<Response> {
-  if (!dependencies.db) return fail(503, 'Control-plane database is not configured.');
+  if (!dependencies.db) return fail(503, 'Service misconfigured: DB is not bound (the control-plane database).');
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId); if (!ownerApp) return fail(404, 'App not found.');
   const current = await getVersion(dependencies.db, appId, id); if (!current) return fail(404, 'Version not found.');
   if (current.status !== 'uploaded') return fail(409, 'An active or superseded manifest cannot be changed.');
@@ -181,7 +181,7 @@ async function postdeploy(version: VersionRecord, dependencies: PublishDependenc
 }
 
 async function activation(request: Request, appId: string, id: string, dependencies: PublishDependencies): Promise<Response> {
-  if (!dependencies.db) return fail(503, 'Control-plane database is not configured.');
+  if (!dependencies.db) return fail(503, 'Service misconfigured: DB is not bound (the control-plane database).');
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId); if (!ownerApp) return fail(404, 'App not found.');
   const current = await getVersion(dependencies.db, appId, id); if (!current) return fail(404, 'Version not found.');
   if (request.method === 'GET') return json(200, { ok: true, version: publicVersion(current) });
@@ -192,7 +192,7 @@ async function activation(request: Request, appId: string, id: string, dependenc
   const files = (await dependencies.db.prepare('SELECT path, size_bytes, uploaded_at FROM version_manifest WHERE version_id = ? ORDER BY path').bind(id).all<{ path: string; size_bytes: number; uploaded_at: number | null }>()).results;
   if (!files.some((file) => file.path === current.entry)) return fail(400, `entry HTML is missing: ${current.entry}`);
   if (files.length !== current.file_count || files.some((file) => file.uploaded_at === null) || files.reduce((sum, file) => sum + file.size_bytes, 0) !== current.size_bytes) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
-  if (!dependencies.store) return fail(503, 'Asset store is not configured.');
+  if (!dependencies.store) return fail(503, 'Service misconfigured: the asset store binding is not configured.');
   try {
     const present = await countStoredObjects(dependencies.store, current.asset_prefix, files.map((file) => file.path));
     if (present !== current.file_count) return fail(409, `Incomplete: ${present}/${current.file_count} objects are present in asset storage.`);
@@ -260,8 +260,8 @@ async function validateHtml(file: ManifestRow, bytes: ArrayBuffer, entry: string
 }
 
 async function upload(request: Request, appId: string, dependencies: PublishDependencies): Promise<Response> {
-  if (!dependencies.db) return fail(503, 'Control-plane database is not configured.');
-  if (!dependencies.store) return fail(503, 'Asset store is not configured.');
+  if (!dependencies.db) return fail(503, 'Service misconfigured: DB is not bound (the control-plane database).');
+  if (!dependencies.store) return fail(503, 'Service misconfigured: the asset store binding is not configured.');
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId); if (!ownerApp) return fail(404, 'App not found.');
   const id = versionId(request.headers.get('x-version-id')); if (!id) return fail(400, 'X-Version-Id must be a UUID.');
   const path = filePath(request); if (!path) return fail(400, 'X-File-Path must be a safe relative path.');

@@ -107,6 +107,27 @@ describe('Phase 4 POST /api/apps on local D1', () => {
   });
 });
 
+describe('deploy API configuration faults are 503, not 401', () => {
+  it('names the missing SUPABASE_URL instead of telling a signed-in user the session failed', async () => {
+    const response = await createDeployApi({ now: () => now }).fetch(request('cfg-url'), { DB: db });
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect((await response.json()).error).toContain('SUPABASE_URL');
+  });
+
+  it('names the missing publishable key when the URL is present', async () => {
+    const response = await createDeployApi({ now: () => now }).fetch(request('cfg-key'), { DB: db, SUPABASE_URL: 'https://abcdefghij.supabase.co' });
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain('SUPABASE_PUBLISHABLE_KEY');
+  });
+
+  it('names DB instead of a generic message when the control-plane binding is absent', async () => {
+    const response = await worker.fetch(request('cfg-db'), {});
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain('DB');
+  });
+});
+
 describe('deploy API bearer verification', () => {
   it('requires a bearer token and verifies it with Supabase rather than decoding it', async () => {
     expect(bearerToken(new Request('https://api.catalystlab.tech/api/apps'))).toBeNull();

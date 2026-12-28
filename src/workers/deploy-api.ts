@@ -23,6 +23,13 @@ function assetStore(env: DeployEnv, dependencies: DeployDependencies): AssetStor
   try { return createAssetStore(env, { fetch: dependencies.fetch, cache: dependencies.cache }); } catch { return undefined; }
 }
 
+/** Returns the first missing auth binding, or null. The Supabase URL and a publishable key are both required. */
+function authConfigFault(env: DeployEnv): string | null {
+  if (!env.SUPABASE_URL?.trim()) return 'SUPABASE_URL';
+  if (!(env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY)?.trim()) return 'SUPABASE_PUBLISHABLE_KEY';
+  return null;
+}
+
 export function createDeployApi(dependencies: DeployDependencies = {}) {
   return {
     async fetch(request: Request, env: DeployEnv = {}): Promise<Response> {
@@ -41,6 +48,12 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
       if (request.method === 'OPTIONS') return versions ? versionRequest(request, versions[1], versions[2], versions[3], { ownerId: '' }) : files ? filesRequest(request, files[1], { ownerId: '' }) : appRequest(request, { ownerId: '' });
       if (files && request.method !== 'POST') return filesRequest(request, files[1], { ownerId: '' });
       if (versions && ((versions[2] === undefined && request.method !== 'POST') || (versions[2] !== undefined && versions[3] === undefined && request.method !== 'GET') || (versions[3] !== undefined && request.method !== 'POST'))) return versionRequest(request, versions[1], versions[2], versions[3], { ownerId: '' });
+      // Missing auth configuration is a deploy fault, not a failed sign-in: answer 503 naming the binding, not 401.
+      // Only the default Supabase verifier needs these bindings; injected verifiers (tests) skip the check.
+      if (!dependencies.verifyToken) {
+        const fault = authConfigFault(env);
+        if (fault) return json(503, { ok: false, error: `Service misconfigured: ${fault} is not bound.` }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
+      }
       const token = bearerToken(request);
       if (!token) return json(401, { ok: false, error: 'Sign in to publish an app.' }, { 'WWW-Authenticate': 'Bearer' });
       const ownerId = await (dependencies.verifyToken ? dependencies.verifyToken(token) : verifyDeployToken(token, env, dependencies.fetch));
