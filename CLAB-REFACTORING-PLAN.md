@@ -446,22 +446,22 @@ The local tests exercise the mechanism; they do not claim production cache-hit t
 
 **Steps:**
 
-1. `POST /api/apps` → validate subdomain → reserve → `apps` row `pending`.
-2. **Move all extraction to the client.** The CLI or GitHub Action: extracts, validates paths (reject `..`, absolute, symlinks), rejects files > 5 MiB, computes SHA-256, precompresses gzip/brotli, emits a manifest.
-3. CLI uploads **file-by-file** or in bounded batches to `POST /api/apps/:id/files`. One small write per invocation.
-4. Worker validates the manifest, writes via `AssetStore`, inserts `versions`, flips `status = active`, updates `apps.current_version`.
-5. Enqueue → consumer purges `caches.default` for the hostname and warms the route.
-6. Document quota math: a 200-file deploy ≈ 200 upload requests (0.2% of the daily Worker budget) with file-by-file uploads; selected Supabase has no R2 Class A ops, but retained Storage and origin egress still apply. The 200 Class A ops are a future R2-only alternative, not a selected cost. Cap deploys per user per day accordingly.
+1. `POST /api/apps` → validate subdomain → reserve → `apps` row `pending`. The local D1 implementation and concurrent reservation test are documented in [Phase 4 local publishing](docs/phase4-publish.md); production D1 remains unbound until the operator supplies the real ID.
+2. **Move all extraction to the client.** `npm run deploy:cli -- <directory|archive>` supports directories, ZIP and tar/tar.gz, rejects traversal, symlinks/hardlinks and files > 5 MiB, computes SHA-256, emits a manifest and optionally writes gzip/brotli sidecars. The CLI runs the full HTML gate; the Worker runs a bounded lightweight entry gate.
+3. CLI registers manifest chunks of at most 40 and uploads **file-by-file** to `POST /api/apps/:id/files`. One small write per invocation; 200 files use 207 API requests including app creation, manifest registration and explicit idempotent activation (208 including the Queue warm).
+4. Worker revalidates declared/actual counts, aggregate and per-file sizes, safe paths and SHA-derived filename tokens; it verifies actual SHA-256 before `AssetStore.put`. D1 keeps `versions.status='uploaded'` until every file is verified, then atomically flips `active` and updates `apps.current_version`. A failed upload #47 leaves the version uploaded, never active.
+5. A durable D1 outbox enqueues `postdeploy`; the consumer idempotently purges hostname-scoped `caches.default` keys and warms the root route. The tenant router’s minimal Phase 4 serving seam reads the indexed active version without a route cache that could delay visibility; Phase 5 owns broader routing/cache behavior.
+6. **Chosen quota: 5 accepted deploy versions per verified user per UTC day**, across apps; same-version retries are free. The earlier “2% per deploy” wording conflicts with 200/100,000 = **0.2%**; 2% would be 2,000 requests (about ten 200-file deploys). Five deploys are ~1,035 API requests (~1.035%) per user/day. Selected Supabase has no R2 Class A ops, but retained Storage and origin egress still apply; 200 Class A ops are a future R2-only alternative.
 
-**Files:** `src/api/apps.ts`, `src/api/files.ts`, `packages/cli/src/deploy.ts`, `src/queue/postdeploy.ts`
+**Files:** `src/api/apps.ts`, `src/api/files.ts`, `src/api/html.ts`, `src/router/published.ts`, `packages/cli/src/deploy.ts`, `src/queue/postdeploy.ts`, `migrations/0006_publish.sql`.
 
-**Acceptance:** A 200-file deploy is live within 5 s of the final upload. `wrangler tail` shows no invocation above 10 ms CPU. Total requests for the deploy < 250.
+**Acceptance:** Local real-Miniflare D1/R2 E2E verifies 200 files, 207 API requests, auto-activation before explicit activation and tenant visibility within 5 s of the final local upload; it also verifies upload #47 failure, quota races and duplicate Queue delivery. **Live CPU remains open:** `wrangler tail` must show no invocation above 10 ms; total requests <250 and live visibility within 5 s must be recorded in the batched operator session. Local tests are not CPU proof.
 
 **Release checklist:** Before any Phase 4+ release, run the Supabase integration and record its evidence; see [the release checklist](docs/release/checklist.md). The local R2 suite is not a substitute.
 
 **Rollback:** `versions.status = superseded`; repoint `apps.current_version`.
 
-**Budget:** ~200 upload requests per 200-file deploy; selected Supabase also consumes retained Storage and, on later origin reads, metered egress. R2’s 200 Class A ops are unselected.
+**Budget:** ~207 API requests per 200-file deploy (208 including Queue warm); selected Supabase also consumes retained Storage and, on later origin reads, metered egress. The 5-deploy per-user UTC cap is ~1,035 API requests/day at that size; global traffic remains separately budgeted. R2’s 200 Class A ops are unselected.
 
 ---
 

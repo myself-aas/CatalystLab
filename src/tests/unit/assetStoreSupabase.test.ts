@@ -76,9 +76,13 @@ describe('Phase 3 Supabase fetch backend', () => {
     await expect(store.put(key, new ArrayBuffer(0), { contentType: 'application/javascript' })).rejects.toThrow(/explicit storage-scoped write key/);
   });
 
-  it('rejects service-role keys for reads but permits an explicitly scoped read key', async () => {
+  it('rejects service-role keys for reads and writes but accepts an explicitly scoped write key', async () => {
     const token = `header.${btoa(JSON.stringify({ role: 'service_role' }))}.signature`;
     expect(() => new SupabaseAssetStore({ url: 'https://project.supabase.co', publicRead: false, readKey: token })).toThrow(/service-role/);
+    expect(() => new SupabaseAssetStore({ url: 'https://project.supabase.co', writeKey: token })).toThrow(/service-role/);
+    const writer = vi.fn().mockResolvedValue(new Response('{}')); const scoped = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_ASSET_WRITE_KEY: 'scoped-write' }, { cache: new MemoryAssetCache(), egress: new MemoryAssetEgress(), fetch: writer });
+    await scoped.put(key, new TextEncoder().encode('abcdef').buffer as ArrayBuffer, { contentType: 'application/javascript' });
+    expect(new Headers(writer.mock.calls[0][1].headers).get('authorization')).toBe('Bearer scoped-write');
     const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers }));
     const store = new SupabaseAssetStore({ url: 'https://project.supabase.co', publicRead: false, readKey: 'scoped-read', fetch: fetcher });
     await store.get(key);

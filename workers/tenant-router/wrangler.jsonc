@@ -8,5 +8,15 @@
   "vars": { "ASSET_STORE": "supabase" },
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Local R2 is an offline seam; production D1 remains unbound until its real ID is supplied.
+  "env": {
+    "local": {
+      "routes": [],
+      "vars": { "ASSET_STORE": "r2" },
+      "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
+      "r2_buckets": [{ "binding": "R2_ASSETS", "bucket_name": "clab-assets-local" }]
+    }
+  }
 }

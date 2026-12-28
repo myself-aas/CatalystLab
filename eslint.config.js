@@ -19,6 +19,7 @@ export default tseslint.config(
   {
     files: [
       'src/**/*.{ts,tsx,js,jsx}',
+      'packages/cli/src/**/*.ts',
       'server/**/*.{ts,js}',
       'server.ts'
     ],

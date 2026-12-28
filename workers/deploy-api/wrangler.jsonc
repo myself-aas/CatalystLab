@@ -6,5 +6,20 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "api.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "vars": { "ASSET_STORE": "supabase" },
+  // Local R2 is an offline test seam, not a production selection or R2 activation.
+  // Production D1/Queue bindings remain unconfigured until the authorized operator session.
+  "env": {
+    "local": {
+      "routes": [],
+      "vars": { "ASSET_STORE": "r2" },
+      "d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
+      "r2_buckets": [{ "binding": "R2_ASSETS", "bucket_name": "clab-assets-local" }],
+      "queues": {
+        "producers": [{ "binding": "PUBLISH_QUEUE", "queue": "clab-postdeploy-local" }],
+        "consumers": [{ "queue": "clab-postdeploy-local", "max_batch_size": 1, "max_retries": 3 }]
+      }
+    }
+  }
 }

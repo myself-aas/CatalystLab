@@ -1,13 +1,9 @@
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { MAX_PUBLISHED_FILE_BYTES, MAX_PUBLISHED_FILES, SUPABASE_LIST_CAP, assetKind, filenameHash, sha256 } from './utils';
+import { MAX_PUBLISHED_FILE_BYTES, MAX_PUBLISHED_FILES, assetKind, filenameHash, sha256 } from './utils';
+import { AssetManifestError, MAX_ENTRY_ASSETS, MAX_EXTERNAL_FETCHES, MAX_HTML_BYTES, MAX_INLINE_PAYLOAD_BYTES, RESERVED_EXTERNAL_FETCHES, assertAssetFileCount } from './limits';
 
 export { MAX_PUBLISHED_FILES, SUPABASE_LIST_CAP } from './utils';
-
-export const MAX_ENTRY_ASSETS = 40;
-export const MAX_EXTERNAL_FETCHES = 50;
-export const RESERVED_EXTERNAL_FETCHES = 10;
-export const MAX_HTML_BYTES = 64 * 1024;
-export const MAX_INLINE_PAYLOAD_BYTES = 1024;
+export { AssetManifestError, MAX_ENTRY_ASSETS, MAX_EXTERNAL_FETCHES, MAX_HTML_BYTES, MAX_INLINE_PAYLOAD_BYTES, RESERVED_EXTERNAL_FETCHES, assertAssetFileCount } from './limits';
 
 export interface AssetManifestEntry {
   path: string;
@@ -37,18 +33,6 @@ export interface AssetManifestOptions {
 }
 
 export interface EntryAssetReferences { sameOrigin: string[]; external: string[]; navigation: string[]; count: number }
-
-export class AssetManifestError extends Error {
-  constructor(readonly issues: string[]) { super(`Invalid published asset manifest: ${issues.join('; ')}`); this.name = 'AssetManifestError'; }
-}
-
-/** The 1,000-file policy is separate from the hard 1,500-object Supabase list ceiling. */
-export function assertAssetFileCount(fileCount: number, maxFiles = MAX_PUBLISHED_FILES): void {
-  if (!Number.isSafeInteger(maxFiles) || maxFiles < 0) throw new AssetManifestError(['maximum published file count must be a non-negative safe integer']);
-  if (!Number.isSafeInteger(fileCount) || fileCount < 0) throw new AssetManifestError(['file_count must be a non-negative safe integer']);
-  if (fileCount >= SUPABASE_LIST_CAP) throw new AssetManifestError([`file_count ${fileCount} >= Supabase list cap ${SUPABASE_LIST_CAP}`]);
-  if (fileCount > maxFiles) throw new AssetManifestError([`file_count ${fileCount} exceeds maximum ${maxFiles}`]);
-}
 
 /** Validate declared and actual counts before any file I/O or publishing work. */
 export function assetManifestEntries(manifest: AssetManifestEntry[] | AssetManifest, maxFiles = MAX_PUBLISHED_FILES, declaredCount?: number): AssetManifestEntry[] {

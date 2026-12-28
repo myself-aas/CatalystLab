@@ -284,7 +284,7 @@ function redact(text: string, token: string): string { return token ? text.repla
 function wrangler(target: Phase1Target, sha: string, token: string): void {
   console.log(`[phase1-live] Wrangler deploy: ${target.worker} (${target.config})`);
   if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice::Deploying ${target.worker} from ${target.config}`);
-  const result = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--config', target.config, '--var', `BUILD_SHA:${sha}`], {
+  const result = spawnSync(process.execPath, [path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--config', target.config, ...(target.key === 'deploy' || target.key === 'tenant' ? ['--env='] : []), '--var', `BUILD_SHA:${sha}`], {
     cwd: ROOT, encoding: 'utf8', timeout: 180_000, maxBuffer: 8 * 1024 * 1024,
     env: { ...process.env, CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: PHASE1_ACCOUNT_ID, CI: 'true', WRANGLER_SEND_METRICS: 'false', NO_COLOR: '1' },
   });

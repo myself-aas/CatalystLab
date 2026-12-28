@@ -1,0 +1,97 @@
+// @vitest-environment node
+import { readFile } from 'node:fs/promises';
+import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RESERVATION_TTL_MS, normalizeSubdomain, type D1Database } from '../../api/apps';
+import { bearerToken, verifyDeployToken } from '../../api/auth';
+import { createDeployApi } from '../../workers/deploy-api';
+
+let mf: Miniflare;
+let db: D1Database;
+let raw: Awaited<ReturnType<Miniflare['getD1Database']>>;
+const now = 1_800_000_000_000;
+const verifier = async (token: string) => token.startsWith('user-') ? `supabase:${token.slice(5)}` : null;
+const worker = createDeployApi({ verifyToken: verifier, now: () => now });
+const request = (subdomain: unknown, token = 'user-alice', extra: RequestInit = {}) => new Request('https://api.catalystlab.tech/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ subdomain }), ...extra });
+
+beforeAll(async () => {
+  mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
+  raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
+  const migration = (await readFile('migrations/0001_init.sql', 'utf8')).replace(/^--.*$/gm, '');
+  for (const statement of migration.split(';').map((item) => item.trim()).filter(Boolean)) await raw.prepare(statement).run();
+}, 30_000);
+afterAll(async () => { await mf?.dispose(); });
+
+describe('Phase 4 POST /api/apps on local D1', () => {
+  it('normalizes DNS-safe labels and rejects reserved or multi-label names', () => {
+    expect(normalizeSubdomain('Alice')).toBe('alice');
+    expect(normalizeSubdomain('a-1')).toBe('a-1');
+    for (const label of ['', 'www', 'api', 'hooks', 'auth', 'staging', 'a.b', '-bad', 'bad-', 'under_score', 'a'.repeat(64), ' alice ']) expect(normalizeSubdomain(label)).toBeNull();
+  });
+
+  it('creates a pending app and reservation from the verified owner, not the body', async () => {
+    const response = await worker.fetch(request('Alice'), { DB: db });
+    expect(response.status).toBe(201); expect(response.headers.get('cache-control')).toBe('private, no-store');
+    const payload = await response.json() as { ok: boolean; app: { id: string; subdomain: string; status: string } };
+    expect(payload).toMatchObject({ ok: true, app: { id: expect.any(String), subdomain: 'alice', status: 'pending' } });
+    expect(await raw.prepare('SELECT owner_id, status FROM apps WHERE id = ?').bind(payload.app.id).first()).toEqual({ owner_id: 'supabase:alice', status: 'pending' });
+    expect(await raw.prepare('SELECT owner_id, expires_at FROM reservations WHERE subdomain = ?').bind('alice').first()).toEqual({ owner_id: 'supabase:alice', expires_at: now + RESERVATION_TTL_MS });
+    const spoof = new Request('https://api.catalystlab.tech/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer user-alice' }, body: JSON.stringify({ subdomain: 'spoof', ownerId: 'someone-else' }) });
+    expect((await worker.fetch(spoof, { DB: db })).status).toBe(400);
+    expect(await raw.prepare("SELECT COUNT(*) AS count FROM apps WHERE subdomain = 'spoof'").first()).toEqual({ count: 0 });
+  });
+
+  it('returns 201/409 for simultaneous users and rolls back the losing reservation and app', async () => {
+    const responses = await Promise.all([
+      worker.fetch(request('race', 'user-first'), { DB: db }),
+      worker.fetch(request('race', 'user-second'), { DB: db }),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
+    const winner = responses.findIndex((response) => response.status === 201);
+    const owner = winner === 0 ? 'supabase:first' : 'supabase:second';
+    expect(await raw.prepare("SELECT COUNT(*) AS count FROM apps WHERE subdomain = 'race'").first()).toEqual({ count: 1 });
+    expect(await raw.prepare("SELECT owner_id FROM apps WHERE subdomain = 'race'").first()).toEqual({ owner_id: owner });
+    expect(await raw.prepare("SELECT owner_id FROM reservations WHERE subdomain = 'race'").first()).toEqual({ owner_id: owner });
+  });
+
+  it('reclaims only expired reservations and preserves an existing app when reservation data is stale', async () => {
+    await raw.prepare('INSERT INTO reservations (subdomain, owner_id, expires_at) VALUES (?, ?, ?)').bind('expired', 'old-owner', now - 1).run();
+    expect((await worker.fetch(request('expired', 'user-new'), { DB: db })).status).toBe(201);
+    expect(await raw.prepare("SELECT owner_id FROM reservations WHERE subdomain = 'expired'").first()).toEqual({ owner_id: 'supabase:new' });
+    await raw.prepare('INSERT INTO apps (id, subdomain, owner_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind('existing-app', 'existing', 'existing-owner', 'live', now, now).run();
+    expect((await worker.fetch(request('existing', 'user-other'), { DB: db })).status).toBe(409);
+    expect(await raw.prepare("SELECT COUNT(*) AS count FROM reservations WHERE subdomain = 'existing'").first()).toEqual({ count: 0 });
+  });
+
+  it('rejects invalid input and unauthenticated requests without writing D1', async () => {
+    expect((await worker.fetch(request('www'), { DB: db })).status).toBe(400);
+    expect((await worker.fetch(request('bad.name'), { DB: db })).status).toBe(400);
+    expect((await worker.fetch(request('valid', 'invalid-token'), { DB: db })).status).toBe(401);
+    const missing = new Request('https://api.catalystlab.tech/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"subdomain":"missing"}' });
+    expect((await worker.fetch(missing, { DB: db })).status).toBe(401);
+    expect((await worker.fetch(request('valid', 'user-alice', { headers: { 'Content-Type': 'text/plain', Authorization: 'Bearer user-alice' } }), { DB: db })).status).toBe(415);
+    expect((await worker.fetch(request('valid', 'user-alice', { body: '{bad' }), { DB: db })).status).toBe(400);
+    expect((await worker.fetch(new Request('https://api.catalystlab.tech/api/apps', { method: 'GET' }), { DB: db })).status).toBe(405);
+    expect((await worker.fetch(new Request('https://api.catalystlab.tech/api/apps', { method: 'OPTIONS' }), { DB: db })).status).toBe(204);
+    expect(await raw.prepare("SELECT COUNT(*) AS count FROM apps WHERE subdomain IN ('www','bad.name','valid','missing')").first()).toEqual({ count: 0 });
+  });
+
+  it('fails closed without D1 and reports the local binding in health', async () => {
+    expect((await worker.fetch(request('unconfigured'), {})).status).toBe(503);
+    const health = await worker.fetch(new Request('https://api.catalystlab.tech/__health'), { DB: db });
+    expect(await health.json()).toMatchObject({ bindings: { database: 'configured' } });
+  });
+});
+
+describe('deploy API bearer verification', () => {
+  it('requires a bearer token and verifies it with Supabase rather than decoding it', async () => {
+    expect(bearerToken(new Request('https://api.catalystlab.tech/api/apps'))).toBeNull();
+    expect(bearerToken(new Request('https://api.catalystlab.tech/api/apps', { headers: { Authorization: 'bearer fixture' } }))).toBe('fixture');
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ id: 'uid', is_anonymous: false }));
+    expect(await verifyDeployToken('fixture', { SUPABASE_URL: 'https://project.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'public-key' }, fetcher)).toBe('supabase:uid');
+    expect(fetcher).toHaveBeenCalledWith('https://project.supabase.co/auth/v1/user', { method: 'GET', headers: { apikey: 'public-key', Authorization: 'Bearer fixture', Accept: 'application/json' } });
+    expect(await verifyDeployToken('public-key', { SUPABASE_URL: 'https://project.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'public-key' }, fetcher)).toBeNull();
+    fetcher.mockResolvedValue(Response.json({ id: 'anonymous', is_anonymous: true }));
+    expect(await verifyDeployToken('fixture', { SUPABASE_URL: 'https://project.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'public-key' }, fetcher)).toBeNull();
+  });
+});

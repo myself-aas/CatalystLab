@@ -62,9 +62,16 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 ## Phase 3 — local asset store and deletion budget
 
 - Local implementation is complete; no live asset binding, Queue, or cloud activation was performed. Supabase remains selected; R2 remains unverified and unselected.
-- Cache identity includes the full tenant hostname (and port/path/query for URL keys); relative published keys retain `apps/<app>/<version>`. Hashed assets cache full objects only; cold ranges warm one full object and slice it. The 5 MiB publish limit is also the default full-object cache limit; oversized ranges are never stored. HTML is `no-cache` and never served from cache.
+- Cache identity includes the full tenant hostname (and port/path/query for URL keys); relative published keys retain `apps/<app>/<version>`. Hashed assets cache full objects only; cold ranges at or below 2 MiB warm one full object and slice it, while larger cold ranges request only the range and never populate a body-cache entry. The 5 MiB publish limit is also the default full-object cache limit; oversized ranges are never stored. HTML is `no-cache` and never served from cache.
 - Every Supabase origin `GET`/`HEAD` miss consumes one per-app origin allowance; HEAD/304 transfer zero bytes. Cache hits do not write egress counters. The ≥95% hit-rate target remains a Phase 19 production alert, not a CI fixture.
 - Supabase deletion is list → one request per object. A 200-file flat prefix uses 3 list calls plus 200 deletes across five Queue messages of 40; each invocation is capped at 40 external deletion/list calls, leaving 10 reserved. Without an injected Queue, the adapter stops explicitly and returns resumable work; partial failures expose completed and pending keys. Queue bindings are not activated by this phase.
+
+## Phase 4 — publishing request and quota budget
+
+- **Chosen quota:** 5 accepted deploy versions per verified user per UTC day, across all apps; same-version retries do not consume another slot. Abandoned accepted versions do consume one. The D1 claim is atomic and `429 Retry-After` points to midnight UTC.
+- **Math correction:** 200 upload requests ÷ 100,000 daily Worker requests = **0.2% per deploy**. The earlier “2% per deploy” wording would mean **2,000 requests** (about ten 200-file deploys), not 200; it is not silently treated as equivalent. The CLI’s 200-file deploy uses **207 API requests** including app creation, bounded manifest chunks and explicit idempotent activation, or **208 including the Queue warm**. Five deploys are ~1,035 API requests (~1.035%) per user/day, excluding retries and unrelated traffic.
+- The local 200-file E2E uses real Miniflare D1/R2 and verifies request count and visibility within 5 seconds of the final local upload. It does **not** prove live CPU: `wrangler tail` must record no invocation above 10 ms in the batched operator session. Production remains `ASSET_STORE=supabase`; local R2 is an offline seam only.
+- Supabase selected: 200 writes are one storage request per file, plus retained Storage and later origin egress; no R2 Class A operations are selected. R2’s 200 Class A ops per deploy remain an unselected alternative. Queue post-deploy is one message (normally three Queue operations), not per-file fan-out.
 
 ## Verification
 

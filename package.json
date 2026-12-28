@@ -19,6 +19,9 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:deploy-api": "wrangler dev --config workers/deploy-api/wrangler.jsonc --env local --local --ip 0.0.0.0 --port 8788 --persist-to .wrangler/state",
+    "dev:tenant-router": "wrangler dev --config workers/tenant-router/wrangler.jsonc --env local --local --ip 0.0.0.0 --port 8789 --persist-to .wrangler/state",
+    "deploy:cli": "tsx packages/cli/src/deploy.ts",
     "db:migrate": "node scripts/migrate-db.mjs",
     "db:migrate:control": "tsx scripts/control-plane-db.ts migrate",
     "db:seed": "tsx scripts/seed.ts",
@@ -43,7 +46,7 @@
     "check:assets": "tsx scripts/check-published-assets.ts",
     "test:assets:supabase": "tsx scripts/test-supabase-assets.ts",
     "check:cloudflare": "wrangler deploy --dry-run --env=\"\"",
-    "check:cloudflare:edge": "wrangler deploy --dry-run --env production && wrangler deploy --dry-run --config workers/tenant-router/wrangler.jsonc && wrangler deploy --dry-run --config workers/deploy-api/wrangler.jsonc && wrangler deploy --dry-run --config workers/webhook-in/wrangler.jsonc && wrangler deploy --dry-run --config workers/oauth-callback/wrangler.jsonc",
+    "check:cloudflare:edge": "wrangler deploy --dry-run --env production && wrangler deploy --dry-run --config workers/tenant-router/wrangler.jsonc --env=\"\" && wrangler deploy --dry-run --config workers/deploy-api/wrangler.jsonc --env=\"\" && wrangler deploy --dry-run --config workers/webhook-in/wrangler.jsonc && wrangler deploy --dry-run --config workers/oauth-callback/wrangler.jsonc",
     "check:deps": "node scripts/check-runtime-deps.mjs",
     "check:21st": "node scripts/check-21st.mjs",
     "sec:secrets": "node scripts/scan-secrets.mjs",

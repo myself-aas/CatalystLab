@@ -137,6 +137,7 @@ export class SupabaseAssetStore implements AssetStore {
     this.publicRead = options.publicRead ?? !(options.readKey?.trim() || legacy);
     this.readKey = options.readKey?.trim() || (!this.publicRead ? legacy : undefined);
     this.writeKey = options.writeKey?.trim() || legacy;
+    if (this.writeKey && isSupabaseServiceRoleKey(this.writeKey)) throw new Error('Supabase service-role keys must not be used for asset writes; provide a storage-scoped key');
     if (this.readKey && isSupabaseServiceRoleKey(this.readKey)) throw new Error('Supabase service-role keys must not be used for asset reads');
     if (!this.publicRead && !this.readKey) throw new Error('Private Supabase asset reads require an explicitly scoped read key');
     this.bucket = options.bucket?.trim() || 'assets';
