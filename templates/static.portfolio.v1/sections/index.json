@@ -1,0 +1,7 @@
+{
+  "section.hero.split": { "file": "hero.split.html", "kind": "section", "tags": ["hero", "split", "image-right", "cta", "portfolio", "media"], "tree": "stack > [eyebrow, h1, p, button] | media", "props": { "align": "left", "media": "image" }, "variantOf": null },
+  "section.gallery.grid": { "file": "gallery.grid.html", "kind": "section", "tags": ["gallery", "portfolio", "grid", "cards", "media", "projects"], "tree": "grid > [figure*]", "props": { "columns": "2|3", "media": "image" }, "variantOf": null },
+  "section.about.portrait": { "file": "about.portrait.html", "kind": "section", "tags": ["about", "portfolio", "bio", "portrait", "split"], "tree": "split > [img, stack > [h2, p]]", "props": { "media": "image" }, "variantOf": null },
+  "section.contact.form": { "file": "contact.form.html", "kind": "section", "tags": ["contact", "form", "email", "message", "portfolio"], "tree": "stack > [h2, form]", "props": {}, "variantOf": null },
+  "section.footer.simple": { "file": "footer.simple.html", "kind": "section", "tags": ["footer", "links", "legal", "portfolio"], "tree": "row > [nav, p]", "props": {}, "variantOf": null }
+}

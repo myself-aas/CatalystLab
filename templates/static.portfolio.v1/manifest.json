@@ -1,0 +1,50 @@
+{
+  "id": "static.portfolio.v1",
+  "category": "static",
+  "subcategory": "portfolio",
+  "variants": [
+    "minimal",
+    "editorial",
+    "brutalist"
+  ],
+  "capabilities": {
+    "spa": false,
+    "needsApi": false,
+    "needsDb": false,
+    "needsAuth": false
+  },
+  "sections": [
+    "section.hero.split",
+    "section.gallery.grid",
+    "section.about.portrait",
+    "section.contact.form",
+    "section.footer.simple"
+  ],
+  "optionalSections": [],
+  "components": [
+    "nav",
+    "card",
+    "button",
+    "grid",
+    "form",
+    "footer"
+  ],
+  "motion": {
+    "runtime": "css",
+    "preset": "fade-up",
+    "reducedMotion": "respect"
+  },
+  "budgets": {
+    "jsKb": 40,
+    "cssKb": 25,
+    "lighthouse": 95,
+    "lcpMs": 1800
+  },
+  "a11y": {
+    "wcag": "AA",
+    "focusVisible": true,
+    "contrastMin": 4.5
+  },
+  "opsProfile": "static-basic",
+  "cspProfile": "web"
+}

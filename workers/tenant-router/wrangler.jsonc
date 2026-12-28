@@ -4,9 +4,21 @@
   "main": "../../src/workers/tenant-router.ts",
   "compatibility_date": "2026-12-08",
   "workers_dev": false,
+  // Transition: keep dashboard-set vars across config deploys. Removing this is a deliberate step, once every var is in config.
+  "keep_vars": true,
   "preview_urls": false,
   "vars": { "ASSET_STORE": "supabase" },
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "env": {
+    "local": {
+      "routes": [],
+      "vars": { "ASSET_STORE": "memory" },
+      "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
+      // Local-only namespace: production needs an operator-chosen namespace_id and a Free-plan deploy check first.
+      "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }]
+    }
+  }
 }

@@ -1,0 +1,9 @@
+<section class="projects" id="projects" data-section="section.gallery.grid">
+  <style>.projects{padding:var(--space-section) var(--space-gutter);background:var(--color-bg)}.projects__grid{display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fill,minmax(var(--card-min),1fr))}.card img{width:100%;height:auto;border-radius:var(--radius-md);display:block}.card figcaption{color:var(--color-muted);font-size:var(--font-size-sm);margin-top:var(--space-2)}.projects__title{font-family:var(--font-display);color:var(--color-brand)}</style>
+  <h2 class="projects__title">{{title}}</h2>
+  <div class="projects__grid">
+    {{#each projects}}
+    <figure class="card"><img src="{{src}}" alt="{{alt}}" loading="lazy" width="800" height="600"><figcaption>{{caption}}</figcaption></figure>
+    {{/each}}
+  </div>
+</section>

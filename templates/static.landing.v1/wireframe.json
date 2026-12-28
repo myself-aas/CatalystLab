@@ -1,0 +1,41 @@
+{
+  "root": {
+    "layout": "stack",
+    "gap": "section"
+  },
+  "children": [
+    {
+      "id": "hero",
+      "component": "hero.centered",
+      "slots": {
+        "headline": "text",
+        "sub": "text",
+        "cta": "button"
+      }
+    },
+    {
+      "id": "features",
+      "component": "grid.cards",
+      "repeat": {
+        "source": "content.features",
+        "min": 3,
+        "max": 6
+      }
+    },
+    {
+      "id": "cta",
+      "component": "cta.banner",
+      "slots": {
+        "headline": "text",
+        "cta": "button"
+      }
+    },
+    {
+      "id": "footer",
+      "component": "footer.centered",
+      "slots": {
+        "legal": "text"
+      }
+    }
+  ]
+}

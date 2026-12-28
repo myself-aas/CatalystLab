@@ -1,0 +1,61 @@
+{
+  "section.masthead.blog": {
+    "file": "masthead.blog.html",
+    "kind": "section",
+    "tags": [
+      "masthead",
+      "blog",
+      "title",
+      "tagline",
+      "writing"
+    ],
+    "tree": "stack > [h1, p]",
+    "props": {},
+    "variantOf": null
+  },
+  "section.post.list": {
+    "file": "post.list.html",
+    "kind": "section",
+    "tags": [
+      "posts",
+      "list",
+      "blog",
+      "writing",
+      "articles"
+    ],
+    "tree": "stack > [article*]",
+    "props": {
+      "items": "3-20"
+    },
+    "variantOf": null
+  },
+  "section.post.article": {
+    "file": "post.article.html",
+    "kind": "section",
+    "tags": [
+      "article",
+      "blog",
+      "reading",
+      "prose",
+      "writing"
+    ],
+    "tree": "stack > [h1, time, prose]",
+    "props": {
+      "width": "narrow"
+    },
+    "variantOf": null
+  },
+  "section.footer.blog": {
+    "file": "footer.blog.html",
+    "kind": "section",
+    "tags": [
+      "footer",
+      "blog",
+      "legal",
+      "writing"
+    ],
+    "tree": "stack > [p]",
+    "props": {},
+    "variantOf": null
+  }
+}

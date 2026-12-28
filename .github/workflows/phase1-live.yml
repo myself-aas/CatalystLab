@@ -18,8 +18,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Config-only gate on the production wrangler.jsonc files for tenant-router and deploy-api. No secrets, no
+  # network calls. It fails until each real value is in config (D1 UUID, queue, cron, SUPABASE_URL). A binding
+  # added only in the dashboard or via the API does not satisfy it, by design: deploys must be reproducible from config.
+  preflight:
+    name: Preflight tenant-router bindings (config)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require DB, queue, cron and SUPABASE_URL in the production tenant-router and deploy-api configs
+        run: node scripts/check-wrangler-preflight.mjs
+
   apply:
     name: Apply and verify Phase 1 (Production)
+    needs: preflight
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -84,6 +101,15 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: npm run phase1:live -- preflight
+
+      # Ordering is enforced here, not by operator discipline. Migrations 0001-0007 (including 0005_asset_usage,
+      # which the D1-metered asset store needs) must be applied before any Worker that binds DB is deployed.
+      # Idempotent: wrangler tracks applied migrations. Fails closed: a non-zero exit stops the job before deploy.
+      # Requires the CI token to hold D1 Edit; see docs/phase4-publish.md before the first run.
+      - name: Apply remote control-plane migrations (before any Worker deploy)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run db:migrate:control -- --remote
 
       - name: Deploy four edge Workers and reconcile DNS/routes
         env:

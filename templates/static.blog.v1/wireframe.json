@@ -1,0 +1,40 @@
+{
+  "root": {
+    "layout": "stack",
+    "gap": "section"
+  },
+  "children": [
+    {
+      "id": "masthead",
+      "component": "masthead.blog",
+      "slots": {
+        "title": "text",
+        "tagline": "text"
+      }
+    },
+    {
+      "id": "posts",
+      "component": "list.posts",
+      "repeat": {
+        "source": "content.posts",
+        "min": 3,
+        "max": 20
+      }
+    },
+    {
+      "id": "article",
+      "component": "post.article",
+      "slots": {
+        "title": "text",
+        "body": "richtext"
+      }
+    },
+    {
+      "id": "footer",
+      "component": "footer.blog",
+      "slots": {
+        "legal": "text"
+      }
+    }
+  ]
+}

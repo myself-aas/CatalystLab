@@ -6,7 +6,8 @@
 Status: LOCALLY-COMPLETE / LIVE-VERIFIED (historical routing); replacement security gate OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
 Criterion 8 (historical): green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
-Replacement: clab-ops-ci is required; exact five scopes, exact account/zone resources and 90-day expiry must be verified before old-token revocation and before Phase 2. No replacement ID or expiry has been observed yet.
+Replacement: clab-ops-ci-v2 is required; an authorized operator must create it via the API with two policies, exactly **six** grants (the five below plus `Account → D1 → Edit`), exact account/zone resources and explicit expires_on 2027-03-27T00:00:00Z. Both old tokens stay active until v2 is installed, the credential workflow passes and Phase 1 routing is rerun 7/7. No v2 ID or expiry has been observed yet.
+R2: removed permanently (no billing profile). Supabase is the only production asset backend, and its egress is the permanent first ceiling.
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
 
@@ -19,10 +20,10 @@ Cloudflare evaluates **more-specific Worker routes before a wildcard**. The expl
 | Host/pattern | Worker | Wrangler config | Handling |
 |---|---|---|---|
 | `catalystlab.tech`, `www.catalystlab.tech` | `catalystlab` (existing marketing/workspace Worker) | `wrangler.jsonc` → `env.production.routes` with `custom_domain: true` | Existing Custom Domains; marketing, public pages and existing `/api/*` proxy; no zone Worker route |
-| `api.catalystlab.tech/*` | `deploy-api` | `workers/deploy-api/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
+| `api.catalystlab.tech/*` | `deploy-api` | `workers/deploy-api/wrangler.jsonc` | Explicit control-plane route; `GET/HEAD /__health`, app reservation, bounded manifest registration, verified uploads and explicit atomic activation (the only publish writer to `apps.status`). Local D1/R2/Queue bindings only; production D1/Queue still await the operator. |
 | `hooks.catalystlab.tech/*` | `webhook-in` | `workers/webhook-in/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
 | `auth.catalystlab.tech/*` | `oauth-callback` | `workers/oauth-callback/wrangler.jsonc` | Explicit control-plane route; currently `GET/HEAD /__health` only |
-| `*.catalystlab.tech/*` | `tenant-router` | `workers/tenant-router/wrangler.jsonc` | Single DNS label only; currently `GET/HEAD /__health` only; any other tenant path returns 404 until Phase 4/5 |
+| `*.catalystlab.tech/*` | `tenant-router` | `workers/tenant-router/wrangler.jsonc` | Single DNS label only; health plus the minimal Phase 4 published-file/root serving seam when D1 and asset store are bound. Unconfigured or unpublished paths return 404; broader Phase 5 routing/cache policy remains separate. |
 
 The apex `catalystlab.tech` and `staging.catalystlab.tech` are reserved. The router explicitly rejects `www`, `staging`, `api`, `hooks` and `auth` as tenant labels, as well as the apex and deeper names. The hostname-parser unit test asserts `parseHost('a.b.catalystlab.tech')` returns `{ ok: false, reason: 'multi-label' }` and `parseHost('alice.catalystlab.tech')` returns `{ ok: true, label: 'alice' }`. This is separate from the live TLS rejection, which returns no HTTP status. The current DNS snapshot is blocked rather than empty; all newly discovered existing labels must also become reserved before publication. `www` is forwarded through the `MARKETING` service binding only as a fallback if it reaches the router; a missing binding fails closed with 503. The binding targets the existing Worker name `catalystlab`, which is preserved in the production environment. `www` must not be redirected to an unrelated host or become a tenant. The audit rejects any Custom Domain on the four edge Workers and any marketing zone route.
 
@@ -55,7 +56,7 @@ The existing `www` and apex records are not replaced by this phase. They are use
 ```
 
 - `buildSha` is supplied through the non-secret `BUILD_SHA` runtime variable; it is `null` if unset. The deployment commands below inject `git rev-parse HEAD`.
-- `bindings` contains names and statuses only: `configured`, `missing` or `not_configured`. No origin, token, secret or other binding value is exposed. Future D1, Queue, OAuth and asset-store bindings are explicitly `not_configured`; they are not simulated as healthy. Marketing health reports `catalystlab.tech, www.catalystlab.tech` as Custom Domains, not a zone Worker route.
+- `bindings` contains names and statuses only: `configured`, `missing` or `not_configured`. No origin, token, secret or other binding value is exposed. Production D1, Queue and OAuth remain unconfigured; production asset-store health is `not_configured` until URL/write credentials are supplied where required. The explicit local deploy/tenant environments report D1 and local R2 as configured when bound; local R2 is not a production selection. Marketing health reports `catalystlab.tech, www.catalystlab.tech` as Custom Domains, not a zone Worker route.
 - `dailyRequestBudget.limit` defaults to the published 100,000 Workers Free requests/day. `REQUESTS_USED_TODAY` is an optional non-secret, operator-supplied account-wide snapshot (UTC reset); if absent or invalid, `used` and `remaining` are `null`, and `source` is `not_configured`. The endpoint never fabricates a measured balance. If supplied, remaining is clamped to zero and the `environment` source is explicit. `DAILY_REQUEST_LIMIT` may override the documented default when the account plan is verified; do not claim a paid entitlement from this field.
 - Local/dev hostnames are accepted only to allow local tests; reserved hosts and deeper labels are rejected even if a matching route is accidentally misassigned.
 
@@ -106,33 +107,104 @@ marketing: Worker routes are forbidden; apex/www must remain Custom Domains.
 
 The `--live` audit also asserts exactly four zone routes, exact script ownership, no Custom Domains on any edge Worker, marketing apex/www Custom Domain ownership, active Universal SSL coverage, and 12 DNS records. It is read-only and does not deploy anything.
 
+## R2 — removed
+
+R2 is removed permanently: there is no billing profile, no operator retry, and no `R2_ASSETS` binding in any config. Supabase is the only production asset backend. Its egress is the permanent first ceiling; see `BUDGET.md`.
+
 ## P1-04 — scoped token and account gate
 
-The intended replacement scope set is listed below. The **historical** CI token includes all five and **381 additional permission groups** (386 total); the full enumeration is in the credential workflow summary/artifact. Expiry did not fix this highest-severity exposure: treat the old token as effectively full-account. Do not edit its scopes in place. The replacement must be a fresh token, and the old token stays active until the replacement passes the credential workflow and Phase 1 routing 7/7.
+The intended replacement scope set is listed below. The **historical** CI token includes all five and **381 additional permission groups** (386 total); the full enumeration is in the credential workflow summary/artifact. The dashboard-created `clab-ops-ci` candidate was also over-granted: exact detail returned **404 distinct grant IDs / 397 distinct names** (392 extra names), a nested all-zone selector and no expiry. The dashboard form was defective for both attempts; do not use it again. Expiry does not fix scope exposure. An authorized operator must create a fresh `clab-ops-ci-v2` through the API with explicit JSON, verify it before installation, and install it in exact GitHub `Production`. Both old tokens stay active until that credential workflow passes and Phase 1 routing is rerun 7/7.
 
 ```text
 Account → Workers Scripts → Edit
+Account → D1 → Edit
 Zone → Workers Routes → Edit
 Zone → DNS → Edit
 Zone → Zone → Read
 Zone → SSL and Certificates → Read
 ```
 
+**`Account → D1 → Edit` is account-wide, not limited to `clab-control-plane`.** Cloudflare D1 permissions have no per-database resource selector, so this grant reaches every D1 database in account `74d241df16b8aaa80914e3dbb6e16758`, including any database unrelated to CatalystLab. It is needed only for the pipeline's remote migration step (`npm run db:migrate:control -- --remote`). It was added to the single CI token on purpose: a separate D1 token would have the same blast radius and only narrow exposure to the migrate step. The Phase 1 credential audit expects six grants and blocks the current five-grant token until D1 Edit is added.
+
 | Replacement field | Required value / current evidence |
 |---|---|
-| Name | `clab-ops-ci` (not `clab-ops`; exact name is checked) |
-| Account resource | `74d241df16b8aaa80914e3dbb6e16758` only, for Account → Workers Scripts → Edit; Cloudflare does not support a zone resource for this account-scoped permission |
-| Zone resource | `catalystlab.tech` only, zone ID `b7891f7284db0f965348db77264f43de`; no `*` zone/account selector or additional zones |
-| Expiry | 90 days from issuance (within one day for dashboard date precision); exact new Cloudflare `expires_on` is **pending** and must be recorded after creation, never inferred |
-| GitHub secret | Replace the value of `CLOUDFLARE_API_TOKEN` in the exact `Production` environment; do not put the value in Git/chat |
-| Old token | `raspy-wildflower-87d1`, ID `ff2422c5443d66ab0d0c68e4ed3d25c7`; remains active pending replacement verification and routing 7/7 |
+| Name | `clab-ops-ci-v2` (not `clab-ops` or `clab-ops-ci`; exact name and ID exclusion are checked) |
+| Account policy | Exactly one policy: Account → Workers Scripts → Edit and Account → D1 → Edit on `com.cloudflare.api.account.74d241df16b8aaa80914e3dbb6e16758` only; Cloudflare does not support a zone resource for these account-scoped permissions. D1 Edit is account-wide (see above) |
+| Zone policy | Exactly one policy: Workers Routes Edit, DNS Edit, Zone Read, SSL and Certificates Read on `com.cloudflare.api.account.zone.b7891f7284db0f965348db77264f43de` only; no `*` zone selector or additional zones |
+| Expiry | Explicit `expires_on: "2027-03-27T00:00:00Z"` in the API POST body; dashboard expiry selection failed on both prior tokens, so exact detail must return it (milliseconds are equivalent). Never infer an expiry or repair v2 in place |
+| GitHub secret | An authorized operator must install v2 as `CLOUDFLARE_API_TOKEN` in exact `Production` only after exact detail passes; the current integration cannot set that secret (HTTP 403). Do not put the value in Git/chat |
+| Old tokens | `raspy-wildflower-87d1`, ID `ff2422c5443d66ab0d0c68e4ed3d25c7`; and rejected `clab-ops-ci`, ID `d21afde8d5a60491142f3307a1db1b25`. Both remain active pending v2 credential proof and routing 7/7; neither has been revoked |
 | Owner | `Ashif Ahmed Shuvo` / `myself-aas` (`74d241df16b8aaa80914e3dbb6e16758`) |
 
-GitHub Actions and a local shell are separate credential contexts. GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules; the current GitHub integration cannot read the environment-secret public key or set its value (HTTP 403). The owner must create the fresh token in Cloudflare and update the GitHub `Production` secret through [repository environment settings](https://github.com/myself-aas/CatalystLab/settings/environments); no token value is requested or stored here. Environment protections reduce, but do not eliminate, exposure: any workflow referencing that environment can read its secret. The replacement is also a prerequisite for Phase 14 GitHub webhook/push handling.
+GitHub Actions and a local shell are separate credential contexts. GitHub’s environment API confirmed the exact name **`Production`** (capital `P`) and reported no protection rules; the current GitHub integration cannot read the environment-secret public key or set its value (HTTP 403). An authorized operator—not this sandbox or the user without token/GitHub access—must create v2 via the API and update the GitHub `Production` secret through [repository environment settings](https://github.com/myself-aas/CatalystLab/settings/environments); no token value is requested or stored here. Environment protections reduce, but do not eliminate, exposure: any workflow referencing that environment can read its secret. The replacement is also a prerequisite for Phase 14 GitHub webhook/push handling.
 
-The dedicated manual `Cloudflare credential` workflow names `Production` explicitly; it never deploys. It verifies the exact account ID and owner name and audits token identity, the exact five scopes, exact account/zone resources and a 90-day expiry. It defaults to read-only. `confirm=APPLY` may repair a missing expiry without changing policies, but **never revokes the old token unless a successful Phase 1 routing run ID is explicitly provided and its artifact proves the same replacement token and all seven routing criteria**. The existing manual `Deploy` workflow is artifact-only and now also names `Production` for the `production` input. The credential and routing workflows run `npx wrangler whoami --json`, and if Wrangler cannot enumerate accounts with the limited token, they use the CI token’s Zone Read permission to fetch the exact zone and verify its account owner; they print only account name/ID. The `CI` workflow’s dry-runs do not need the secret.
+The dedicated manual `Cloudflare credential` workflow names `Production` explicitly; it never deploys. It verifies the exact account ID and owner name and audits token identity, two policies, the exact five scopes, exact account/zone resources and the fixed v2 expiry. It defaults to read-only. The historical expiry-only repair is retained only for the known historical ID; v2 is never repaired in place. **Neither old token is revoked unless `confirm=APPLY`, a successful Phase 1 routing run ID, and its artifact prove the same directly verified v2 ID and all seven routing criteria.** A separate reader verifies both old IDs are absent afterward. The existing manual `Deploy` workflow is artifact-only and now also names `Production` for the `production` input. The credential and routing workflows run `npx wrangler whoami --json`, and if Wrangler cannot enumerate accounts with the limited token, they use the CI token’s Zone Read permission to fetch the exact zone and verify its account owner; they print only account name/ID. The `CI` workflow’s dry-runs do not need the secret.
 
-Run the credential-only workflow (no deploy or artifact smoke occurs):
+### Authorized-operator API-only creation and pre-install verification
+
+The operator must have Account → API Tokens → Write to create the token; a read-only credential cannot create it. `OPERATOR_TOKEN` and `READ_TOKEN` below are shell placeholders for credentials already available to that authorized operator, not values to send here. The catalog and exact-detail calls need Account → API Tokens → Read; the same operator credential may supply it if it has that permission. Do not use the dashboard or infer grants from the catalog: selecting an expiry in the dashboard demonstrably did not persist on **either** prior token (`raspy-wildflower-87d1` and `clab-ops-ci`). The API POST body must explicitly contain `expires_on: "2027-03-27T00:00:00Z"`; exact token detail must confirm it before GitHub installation. The historical token’s expiry was later set separately, but that does not validate dashboard selection or repair a v2 candidate. If scope metadata is absent or names are ambiguous, stop and report that upstream; do not guess IDs. The API must return exactly **two policies and five token grants**, not 404. A 404-grant response is an upstream token-grant failure; an HTTP 404 that prevents exact detail is a verification failure. Neither is a scoped token.
+
+```sh
+set -euo pipefail
+umask 077
+API='https://api.cloudflare.com/client/v4'
+ACCOUNT='74d241df16b8aaa80914e3dbb6e16758'
+ZONE='b7891f7284db0f965348db77264f43de'
+EXPIRY='2027-03-27T00:00:00Z'
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+curl -fsS -H "Authorization: Bearer ${READ_TOKEN:?}" \
+  "$API/accounts/$ACCOUNT/tokens/permission_groups?per_page=1000" > "$TMP/catalog.json"
+jq -e '
+  def one($scope; $names):
+    [.result[] | select(.name as $n | $names | index($n)) |
+      select(((.scopes // .meta.scopes // []) | if type == "array" then . else [.] end) | index($scope)) | .id] |
+    if length == 1 then .[0] else error("missing or ambiguous permission: " + ($names | join("/"))) end;
+  {scripts: one("com.cloudflare.api.account"; ["Workers Scripts Edit", "Workers Scripts Write"]),
+   routes: one("com.cloudflare.api.account.zone"; ["Workers Routes Edit", "Workers Routes Write"]),
+   dns: one("com.cloudflare.api.account.zone"; ["DNS Edit", "DNS Write"]),
+   zone: one("com.cloudflare.api.account.zone"; ["Zone Read"]),
+   ssl: one("com.cloudflare.api.account.zone"; ["SSL and Certificates Read"])}
+' "$TMP/catalog.json" > "$TMP/ids.json"
+
+jq -n --arg account "$ACCOUNT" --arg zone "$ZONE" --arg expiry "$EXPIRY" --slurpfile ids "$TMP/ids.json" '{
+  name: "clab-ops-ci-v2",
+  policies: [
+    {effect: "allow", permission_groups: [{id: $ids[0].scripts}], resources: {("com.cloudflare.api.account." + $account): "*"}},
+    {effect: "allow", permission_groups: [{id: $ids[0].routes}, {id: $ids[0].dns}, {id: $ids[0].zone}, {id: $ids[0].ssl}], resources: {("com.cloudflare.api.account.zone." + $zone): "*"}}
+  ],
+  expires_on: $expiry
+}' > "$TMP/body.json"
+
+curl -fsS -X POST -H "Authorization: Bearer ${OPERATOR_TOKEN:?}" -H 'Content-Type: application/json' \
+  --data-binary @"$TMP/body.json" "$API/accounts/$ACCOUNT/tokens" > "$TMP/create.json"
+TOKEN_ID=$(jq -er '.result.id' "$TMP/create.json")
+curl -fsS -H "Authorization: Bearer ${READ_TOKEN:?}" \
+  "$API/accounts/$ACCOUNT/tokens/$TOKEN_ID" > "$TMP/detail.json"
+
+jq -e --arg account "$ACCOUNT" --arg zone "$ZONE" --arg expiry "$EXPIRY" --slurpfile ids "$TMP/ids.json" '
+  def resource: if type == "string" then fromjson else . end;
+  def exact_account($id): resource == {("com.cloudflare.api.account." + $id): "*"};
+  def exact_zone($account; $zone): resource as $r |
+    ($r == {("com.cloudflare.api.account.zone." + $zone): "*"} or
+     $r == {("com.cloudflare.api.account." + $account): {("com.cloudflare.api.account.zone." + $zone): "*"}});
+  .result as $t | ($t.id != null) and ($t.name == "clab-ops-ci-v2") and
+  ($t.policies | length == 2) and ([$t.policies[].permission_groups[]] | length == 5) and
+  ([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].scripts))] | length == 1) and
+  ([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].routes))] | length == 1) and
+  ([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].scripts)) | .permission_groups[].id] == [$ids[0].scripts]) and
+  (([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].routes)) | .permission_groups[].id] | sort) == ([$ids[0].routes, $ids[0].dns, $ids[0].zone, $ids[0].ssl] | sort)) and
+  ([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].scripts)) | .resources | exact_account($account)] == [true]) and
+  ([$t.policies[] | select(any(.permission_groups[]; .id == $ids[0].routes)) | .resources | exact_zone($account; $zone)] == [true]) and
+  ($t.expires_on == $expiry or $t.expires_on == "2027-03-27T00:00:00.000Z")
+' "$TMP/detail.json" > /dev/null
+jq '{id:.result.id,name:.result.name,expires_on:.result.expires_on,policies:[.result.policies[]|{groups:(.permission_groups|length),resources}]}' "$TMP/detail.json"
+```
+
+Only after that verification passes may the authorized operator install the value as `CLOUDFLARE_API_TOKEN` in exact GitHub `Production`. The POST response contains a sensitive `value`; the commands above never print it. Use the operator’s secure GitHub secret mechanism, not Git or chat. The sandbox cannot mint the token or set that secret; the user cannot mint it or write the GitHub secret, so no further token action is requested of them in this session. An authorized operator with the necessary access must perform the handoff. The user can independently read the zone once v2 is live (wildcard DNS, four routes and 12 records), but that does not replace credential proof. If the API returns 404 grants, report the upstream failure and do not install or describe it as scoped; preserve exact detail and the separate catalog count as distinct evidence.
+
+Run the credential-only workflow after installation (no deploy or artifact smoke occurs):
 
 ```sh
 gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
@@ -158,7 +230,7 @@ You are not authenticated. Please run `wrangler login`.
 To deploy without logging in, run a command like `wrangler deploy --temporary` to use a temporary preview account.
 ```
 
-No account name/ID was returned. `CLOUDFLARE_API_TOKEN` and `CF_API_TOKEN` were still unset in the current sandbox; earlier checks also found account/zone env vars unset. The zone ID above is user-provided, not an authenticated result. The intended routing scope does not include D1/R2 account permissions. The actual CI token is broader than intended; that does not authorize D1/R2 provisioning, and no such operation or scope change was performed. The Cloudflare connector is `unsupported`.
+No account name/ID was returned. `CLOUDFLARE_API_TOKEN` and `CF_API_TOKEN` were still unset in the current sandbox; earlier checks also found account/zone env vars unset. The zone ID above is user-provided, not an authenticated result. The intended routing scope does not include D1/R2 account permissions. Both observed old CI candidates were broader than intended; that does not authorize D1/R2 provisioning, and no such operation or scope change was performed. The Cloudflare connector is `unsupported`.
 
 ```text
 $ npm run audit:phase1 -- --live
@@ -176,11 +248,12 @@ EXIT=1
 | Permission audit | Run [52120981703](https://github.com/myself-aas/CatalystLab/actions/runs/52120981703) enumerated **386 permission groups**: all five intended groups are present and **381 are extra**. The full list is in that run’s job summary and `phase1-credential-evidence` artifact. No scopes were changed. |
 | Reference activity | GitHub run [52110077347](https://github.com/myself-aas/CatalystLab/actions/runs/52110077347) ran `2026-12-27T12:41:24Z`–`2026-12-27T12:42:32Z`. The throwaway listing in run 52120981703 found no reference-window match; later use advanced `last_used_on` to `2026-12-27T14:13:36Z` in final routing run [52121877373](https://github.com/myself-aas/CatalystLab/actions/runs/52121877373). Direct self-verification is the identity evidence; no broader User API Key conclusion is drawn. |
 | Read-only listing | The separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` was unavailable. The guarded run created a throwaway with only `Account → API Tokens → Read`, used it to list account tokens, and revoked it; `created=true, revoked=true`. Its value was never logged or stored. The routing token was not broadened. |
-| Mutation, separately guarded | The credential-only workflow defaults to read-only. `confirm=APPLY` sets 90 days from the operation only when CI identity is established and no expiry is set, preserving existing policies/resources. It prefers separate `Production` secret `CLOUDFLARE_TOKEN_WRITE_API_TOKEN`; if absent, it may use the verified CI token’s already-present `Account → API Tokens → Write` permission only to update itself, without adding scopes. The live run used that existing permission. The historical token is CI and was not revoked. No calendar event is maintained. |
+| Mutation, separately guarded | The credential-only workflow defaults to read-only. Historical expiry-only repair is retained solely for the known `raspy-wildflower-87d1` ID; it preserves policies/resources and never broadens scopes. V2 must be API-created with the fixed expiry and is never repaired in place. The live historical expiry run used its already-present Account API Tokens Write permission. Automated revocation of both old IDs requires separate writer/reader credentials and Phase 1 7/7 proof. No calendar event is maintained. |
 | Owner | Ashif Ahmed Shuvo / `myself-aas` (Cloudflare account owner). |
-| Current replacement check | Read-only run [52128762233](https://github.com/myself-aas/CatalystLab/actions/runs/52128762233) printed `Cloudflare account: Ashif Ahmed Shuvo (74d241df16b8aaa80914e3dbb6e16758)` and then failed the strict replacement gate: Production still contained `raspy-wildflower-87d1`, 386 groups / 381 extra. No token was revoked; no replacement ID or expiry was observed. |
+| Rejected dashboard candidate | Read-only run [52139234401](https://github.com/myself-aas/CatalystLab/actions/runs/52139234401) called exact `GET /accounts/74d241df16b8aaa80914e3dbb6e16758/tokens/d21afde8d5a60491142f3307a1db1b25` with the CI token itself (no separate reader) and verified `clab-ops-ci`: **2 policies, 404 distinct grant IDs / 397 distinct names**; the separate global catalog had **444** groups and was not used for names. Policy 1 had 305 groups on the exact account; policy 2 had 99 groups on nested `com.cloudflare.api.account.zone.*` (all zones), not `b7891f7284db0f965348db77264f43de`; `expires_on` was absent/null (`NONE`). No token was created, changed or revoked; routing was not rerun. Prior run [52134574571](https://github.com/myself-aas/CatalystLab/actions/runs/52134574571) reported 397 distinct names; the raw count and endpoint provenance are now explicit. |
+| V2 handoff | `clab-ops-ci-v2` has no observed ID or expiry yet. The operator must use API-only explicit JSON with `expires_on: "2027-03-27T00:00:00Z"` in the POST body; dashboard expiry selection did not persist on either old token. Verify 2 policies / 5 total grants / exact zone / populated fixed expiry before installation, then run the credential workflow read-only. Both old IDs remain active until v2 routing passes 7/7. |
 
-The read-only account-token list and CI self-verification requests use different credentials. The list is paginated; no token value belongs in chat or Git. If Cloudflare denies self-detail for the five-scope replacement, set a separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` with only Account → API Tokens → Read on account `74d241df16b8aaa80914e3dbb6e16758`; this is an audit credential, not part of the five-scope CI token. Automated legacy revocation also requires a separate `CLOUDFLARE_TOKEN_WRITE_API_TOKEN` with Account → API Tokens → Write on that account; otherwise revoke manually in Cloudflare after the same proof. Neither separate credential is available in the sandbox.
+The read-only account-token list and CI self-verification requests use different credentials. The list is paginated; no token value belongs in chat or Git. If Cloudflare denies self-detail for the five-scope replacement, an authorized operator must set a separate GitHub `Production` secret `CLOUDFLARE_TOKEN_READ_API_TOKEN` with only Account → API Tokens → Read on account `74d241df16b8aaa80914e3dbb6e16758`; this is an audit credential, not part of the five-scope CI token. Automated revocation of **both** old IDs also requires a separate `CLOUDFLARE_TOKEN_WRITE_API_TOKEN` with Account → API Tokens → Write on that account; otherwise an authorized operator must revoke both manually after the same proof. Neither separate credential is available in the sandbox.
 
 ```sh
 curl -fsS -H "Authorization: Bearer $CLOUDFLARE_TOKEN_READ_API_TOKEN" \
@@ -189,20 +262,24 @@ curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   https://api.cloudflare.com/client/v4/accounts/74d241df16b8aaa80914e3dbb6e16758/tokens/verify
 ```
 
-After updating the Production secret, run the credential workflow read-only, then rerun guarded Phase 1 routing. Only after both pass may the old token be revoked:
+After the operator installs v2 in Production, run the credential workflow read-only, then rerun guarded Phase 1 routing. The credential workflow must directly verify the v2 ID (not infer it from historical `last_used_on`). If the permission count is disputed, request exact account token detail; it reports policy count, raw grant count, distinct IDs/names, resources and expiry separately from the global catalog. The separate reader is preferred; if unavailable, the CI token may read its own exact ID after installation. The catalog is optional and never contributes to grant counts; it may resolve names for IDs already in exact detail. Cloudflare can nest a zone selector under the exact account key; the audit accepts `{"com.cloudflare.api.account.<account_id>":{"com.cloudflare.api.account.zone.<zone_id>":"*"}}` but rejects `com.cloudflare.api.account.zone.*`. No token is created, changed or revoked by this diagnostic.
 
 ```sh
+# Optional historical diagnostic for the rejected dashboard candidate:
+gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f token_id=d21afde8d5a60491142f3307a1db1b25
+# After v2 installation, the credential workflow must pass read-only:
 gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab
+# Then rerun Phase 1 7/7 with the verified v2 ID:
 gh workflow run phase1-live.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY
-# After the routing run succeeds, use its numeric run ID (separate writer required):
+# Only after routing succeeds, use its numeric run ID (separate writer/reader required):
 gh workflow run cloudflare-credential.yml --ref arena/fdd6f17e-catalystlab -f confirm=APPLY -f routing_run_id=<run-id>
 ```
 
-The old token’s historical self-write permission was used only to set expiry without changing scopes; it must not be used to justify leaving the broad token in Production. The routing artifact is retained for 14 days; if it expires, rerun Phase 1 before revocation. Phase 2 remains gated on replacement and revocation.
+The old historical token’s self-write permission was used only to set expiry without changing scopes; it must not justify leaving either broad token in Production. Creating a token through `POST /accounts/{account_id}/tokens` requires Account → API Tokens → Write; a read-only token cannot create it. The sandbox cannot mint v2 or set the GitHub Production secret (HTTP 403), and it will not dispatch routing while v2 is uninstalled. The routing artifact is retained for 14 days; if it expires, rerun Phase 1 before revocation. Local Phase 2 is complete and accepted and does not require the token; live D1 remains a separate external operation, not a local Phase 2 gate. Keep both `raspy-wildflower-87d1` and `clab-ops-ci` active until v2 is directly verified and Phase 1 passes 7/7 with that ID; then revoke both. `ASSET_STORE=supabase` is selected, with R2 unverified.
 
 If a staging job is later added, use a separate unprotected GitHub environment (for example `staging`, if created); do not reuse `Production` or its approval policy. The current GitHub API listed `Production`, `Preview` and `copilot`; it did not list `staging`. The manual artifact workflow’s existing `staging` input is unchanged.
 
-## Guarded Actions application — live criteria 1–7 green; credential hygiene green
+## Guarded Actions application — live criteria 1–7 historically green; replacement gate open
 
 `.github/workflows/phase1-live.yml` is manual-only. It requires the exact typed input `confirm=APPLY`, uses GitHub’s exact `Production` environment and `CLOUDFLARE_API_TOKEN` secret, and verifies Wrangler account `74d241df16b8aaa80914e3dbb6e16758` before mutation. It uses Node from `.nvmrc` (24), not Node 22. The workflow is serialized and uploads sanitized evidence even on failure.
 
@@ -221,7 +298,7 @@ For `a.b.catalystlab.tech`, the **sole live assertion** is ordinary curl reporti
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://a.b.catalystlab.tech 2>/dev/null); [ "$code" = "000" ] && echo "PASS: no HTTP response — rejected at TLS" || { echo "FAIL: got $code"; exit 1; }
 ```
 
-The routing workflow’s credential step independently verifies the CI secret’s own ID and reads its own detail; it never uses the routing token to list account tokens and never mutates in this routing workflow. Omitted `expires_on` means **no expiry set**; no date is derived from issuance. The standalone `Cloudflare credential` workflow separately guards setting a 90-day expiry and, when needed, creating/revoking a throwaway read token for listing. Final guarded routing run [52121877373](https://github.com/myself-aas/CatalystLab/actions/runs/52121877373) annotated `Phase 1 LIVE-VERIFIED` and deeper curl `000`. Phase 2 has not started.
+The routing workflow’s credential step independently verifies the CI secret’s own ID and reads exact account detail; it never uses the routing token to list account tokens and never mutates in this routing workflow. Omitted `expires_on` means **no expiry set**; no date is derived from issuance. The standalone `Cloudflare credential` workflow retains historical expiry-only repair and throwaway-reader cleanup for the known old ID; v2 must arrive with its fixed expiry in the API POST. Final historical guarded routing run [52121877373](https://github.com/myself-aas/CatalystLab/actions/runs/52121877373) annotated `Phase 1 LIVE-VERIFIED` and deeper curl `000`. V2 routing has not been rerun; local Phase 2 is complete, and live D1 remains a separate external operation.
 
 ## Ordered live operation — historical sandbox attempt; guarded Actions runs recorded above
 
@@ -241,45 +318,54 @@ UTC: 2026-12-27T02:28:07Z
 $ curl -I https://anything.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: anything.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: anything.catalystlab.tech
 EXIT=6
 
 $ curl -I https://api.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: api.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: api.catalystlab.tech
 EXIT=6
 
 $ curl -I https://hooks.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: hooks.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: hooks.catalystlab.tech
 EXIT=6
 
 $ curl -I https://auth.catalystlab.tech/__health
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: auth.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: auth.catalystlab.tech
 EXIT=6
 
 $ curl -I https://www.catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
 curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to www.catalystlab.tech:443
 EXIT=35
 
 $ curl -I https://catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
 curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to catalystlab.tech:443
 EXIT=35
 
 $ curl -I https://a.b.catalystlab.tech
   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
                                  Dload  Upload   Total   Spent    Left  Speed
-  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: a.b.catalystlab.tech
+
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0curl: (6) Could not resolve host: a.b.catalystlab.tech
 EXIT=6
 
 $ curl -fsS https://hooks.catalystlab.tech/__health
@@ -303,3 +389,15 @@ These are historical sandbox observations, not evidence that live DNS or TLS is 
 ## Rollback
 
 Delete only the wildcard record and `*.catalystlab.tech/*` route; retain the independent explicit `api`, `hooks`, and `auth` records/routes. Keep apex/www Custom Domains and the marketing Worker untouched. The `tenant-router` fallback to marketing is defensive, not a replacement for those Custom Domains. The guarded workflow performs rollback only for a wildcard DNS record it created in that run; no rollback was reported by the historical successful Apply steps.
+
+## Phase 5 runtime serving
+
+- **Route lookup is cache-first.** A live route is cached under `routeCacheKey(<label>.catalystlab.tech)` for at most 10 seconds. D1 is read only on a miss. Activation and suspension both delete that key in the data center that handles the request. The Cache API is per data center, so other data centers' copies expire within the 10-second bound. Activation may therefore appear up to 10 seconds late elsewhere, and suspension may keep serving elsewhere for up to 10 seconds. At this TTL, a hostname costs at most about 6 D1 reads per minute per data center.
+- **D1 degradation.** A D1 error serves the cached route when one exists. Otherwise the router returns a static `503 Temporarily unavailable` with `Retry-After: 60` and `X-Robots-Tag: noindex`. The raw error is never returned.
+- **SPA fallback is a per-app flag.** `apps.spa` (migration `0007_app_flags.sql`) sets the rendering mode and is independent of category. It defaults from category for existing rows and is set at registration with an optional boolean `spa` in `POST /api/apps`. With `spa=1`, a path with no extension that is a navigation (`Accept` absent or containing `text/html`) receives the entry shell. Any path with an extension returns 404, never HTML.
+- **Suspension.** `suspendApp` sets `apps.status='suspended'`, then purges the route key. The next lookup returns `451 Unavailable For Legal Reasons` with `noindex`. Owner activation returns 409 for a suspended app, and every activation statement repeats a `status <> 'suspended'` guard, so a deploy cannot flip it live. No public suspend endpoint exists yet: operator authentication belongs to the Phase 7 takedown flow.
+- **Rate limiting.** Each tenant request is admitted before any D1 read. With the Workers `RATE_LIMITER` binding present, `limit({ key: label })` decides. Without it, a per-tenant Cache API counter applies (60 requests per minute, approximate and per data center). A rejected request returns `429` with `Retry-After: 60`. The binding is configured in the `local` environment at 60 per 60 seconds. Production needs an operator-chosen `namespace_id`. This is a **burst control, not a budget control**: see [phase4-publish.md](phase4-publish.md#burst-control-and-the-daily-budget-residual).
+- **Free-plan binding status: unverified.** Cloudflare's docs define the binding's periods (10 or 60 seconds) and per-location counting, but they do not state a Free-plan restriction. Community posts report no separate charge, and no live deploy has confirmed it. Verify with one test deploy during the operator session before relying on it.
+- **CSP profiles.** `src/security/csp.ts` maps `web` to `frame-ancestors 'none'` and `discord` to the Discord origins. Every tenant response gets the `web` profile until a template property exists. Phase 7 extends the map.
+- **Reserved labels.** `www` is forwarded to the marketing Worker. `api`, `hooks`, `auth` and `staging` 404 in the router even when a D1 row exists. Punycode (`xn--`) labels are rejected by the parser, so homoglyph names cannot register or route.
+- **Not in this phase.** A per-tenant daily request budget, which needs a durable counter (D1 or a Durable Object). Live CPU and edge-cache behavior still belong to the batched operator session.

@@ -34,7 +34,8 @@
     "server.ts",
     "vite.config.ts",
     "server",
-    "scripts"
+    "scripts",
+    "packages/cli/src"
   ],
   "exclude": [
     "dist",

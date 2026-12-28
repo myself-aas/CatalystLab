@@ -1,0 +1,60 @@
+{
+  "section.hero.centered": {
+    "file": "hero.centered.html",
+    "kind": "section",
+    "tags": [
+      "hero",
+      "centered",
+      "cta",
+      "landing",
+      "product"
+    ],
+    "tree": "stack > [h1, p, button]",
+    "props": {
+      "align": "center"
+    },
+    "variantOf": null
+  },
+  "section.features.cards": {
+    "file": "features.cards.html",
+    "kind": "section",
+    "tags": [
+      "features",
+      "cards",
+      "grid",
+      "landing",
+      "product"
+    ],
+    "tree": "grid > [card*]",
+    "props": {
+      "columns": "3"
+    },
+    "variantOf": null
+  },
+  "section.cta.banner": {
+    "file": "cta.banner.html",
+    "kind": "section",
+    "tags": [
+      "cta",
+      "banner",
+      "button",
+      "landing"
+    ],
+    "tree": "stack > [h2, button]",
+    "props": {},
+    "variantOf": null
+  },
+  "section.footer.centered": {
+    "file": "footer.centered.html",
+    "kind": "section",
+    "tags": [
+      "footer",
+      "centered",
+      "legal",
+      "landing"
+    ],
+    "tree": "stack > [p]",
+    "props": {},
+    "variantOf": null
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "@catalystlab/deploy-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "tsx src/deploy.ts" }
+}

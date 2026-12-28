@@ -1,0 +1,47 @@
+{
+  "id": "static.landing.v1",
+  "category": "static",
+  "subcategory": "landing",
+  "variants": [
+    "minimal",
+    "editorial",
+    "brutalist"
+  ],
+  "capabilities": {
+    "spa": false,
+    "needsApi": false,
+    "needsDb": false,
+    "needsAuth": false
+  },
+  "sections": [
+    "section.hero.centered",
+    "section.features.cards",
+    "section.cta.banner",
+    "section.footer.centered"
+  ],
+  "optionalSections": [],
+  "components": [
+    "nav",
+    "button",
+    "card",
+    "footer"
+  ],
+  "motion": {
+    "runtime": "css",
+    "preset": "fade-up",
+    "reducedMotion": "respect"
+  },
+  "budgets": {
+    "jsKb": 40,
+    "cssKb": 25,
+    "lighthouse": 95,
+    "lcpMs": 1800
+  },
+  "a11y": {
+    "wcag": "AA",
+    "focusVisible": true,
+    "contrastMin": 4.5
+  },
+  "opsProfile": "static-basic",
+  "cspProfile": "web"
+}

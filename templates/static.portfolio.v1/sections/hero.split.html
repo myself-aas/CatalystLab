@@ -1,0 +1,10 @@
+<section class="hero hero--split" data-section="section.hero.split">
+  <style>.hero--split{display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--split-min)),1fr));align-items:center;padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text);font-family:var(--font-body)}.hero__headline{font-family:var(--font-display);font-size:var(--font-size-display);color:var(--color-brand);margin:0 0 var(--space-4)}.hero__media img{width:100%;height:auto;border-radius:var(--radius-md)}.button{display:inline-block;padding:var(--space-3) var(--space-5);background:var(--color-brand);color:var(--color-bg);border-radius:var(--radius-md);text-decoration:none}</style>
+  <div class="hero__text">
+    <p class="hero__eyebrow">{{eyebrow}}</p>
+    <h1 class="hero__headline">{{headline}}</h1>
+    <p class="hero__sub">{{sub}}</p>
+    <a class="button" href="#projects">{{cta}}</a>
+  </div>
+  <figure class="hero__media"><img src="{{image}}" alt="{{imageAlt}}" width="1200" height="800"></figure>
+</section>

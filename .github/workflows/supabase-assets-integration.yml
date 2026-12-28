@@ -1,0 +1,65 @@
+name: Supabase asset integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'Supabase project origin (HTTPS)'
+        required: true
+        type: string
+      write_key:
+        description: 'Storage-scoped test credential; never service-role (public anon is only valid with temporary prefix-scoped RLS)'
+        required: false
+        type: string
+      prefix:
+        description: 'Optional exact __integration__/phase3/<UUID>/ prefix'
+        required: false
+        type: string
+      files:
+        description: 'Fixture count (101–2000; default 205)'
+        required: false
+        default: '205'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-assets-integration-${{ inputs.prefix || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  integration:
+    name: Live Supabase Storage (explicit opt-in)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run isolated storage integration
+        env:
+          SUPABASE_ASSET_INTEGRATION: '1'
+          SUPABASE_ASSET_TEST_URL: ${{ inputs.url }}
+          SUPABASE_ASSET_TEST_WRITE_KEY: ${{ inputs.write_key || secrets.SUPABASE_ASSET_TEST_WRITE_KEY }}
+          SUPABASE_ASSET_TEST_PREFIX: ${{ inputs.prefix }}
+          FILES: ${{ inputs.files }}
+        shell: bash
+        run: |
+          if [ -n "${SUPABASE_ASSET_TEST_WRITE_KEY:-}" ]; then echo "::add-mask::$SUPABASE_ASSET_TEST_WRITE_KEY"; fi
+          npm run --silent test:assets:supabase -- --files "${FILES:-205}" | tee "$RUNNER_TEMP/supabase-assets-integration.json"
+          node -e 'const fs=require("node:fs"); const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/supabase-assets-integration.json","utf8")); console.log("::notice title=Supabase asset evidence::"+JSON.stringify(data));'
+      - name: Upload integration evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supabase-assets-integration
+          path: ${{ runner.temp }}/supabase-assets-integration.json
+          if-no-files-found: warn
+          retention-days: 14

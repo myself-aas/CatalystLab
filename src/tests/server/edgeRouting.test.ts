@@ -57,7 +57,10 @@ describe('Phase 1 edge health', () => {
       expect((await worker.fetch(new Request(`https://${host}/__health`, { method: 'OPTIONS' }), {})).status).toBe(204);
     }
     expect((await tenantRouter.fetch(new Request('https://www.catalystlab.tech/'), {})).status).toBe(503);
-    expect((await tenantRouter.fetch(new Request('https://alice.catalystlab.tech/anything'), {})).status).toBe(404);
+    // A missing binding is a deploy fault: 503 naming the binding, never a 404 that looks like "no such tenant".
+    const unbound = await tenantRouter.fetch(new Request('https://alice.catalystlab.tech/anything'), {});
+    expect(unbound.status).toBe(503);
+    expect(await unbound.text()).toContain('DB');
   });
 
   it('forwards www to the existing marketing Worker instead of treating it as a tenant', async () => {

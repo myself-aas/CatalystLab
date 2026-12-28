@@ -2,7 +2,7 @@
   "name": "catalystlab",
   "version": "3.0.0",
   "private": true,
-  "description": "CatalystLab Build Space — a private coding workspace with isolated React preview, visual editing and autosave.",
+  "description": "CatalystLab Build Space \u2014 a private coding workspace with isolated React preview, visual editing and autosave.",
   "homepage": "https://www.catalystlab.tech",
   "bugs": {
     "url": "https://github.com/myself-aas/CatalystLab/issues"
@@ -19,6 +19,9 @@
   },
   "scripts": {
     "dev": "tsx server.ts",
+    "dev:deploy-api": "wrangler dev --config workers/deploy-api/wrangler.jsonc --env local --local --ip 0.0.0.0 --port 8788 --persist-to .wrangler/state",
+    "dev:tenant-router": "wrangler dev --config workers/tenant-router/wrangler.jsonc --env local --local --ip 0.0.0.0 --port 8789 --persist-to .wrangler/state",
+    "deploy:cli": "tsx packages/cli/src/deploy.ts",
     "db:migrate": "node scripts/migrate-db.mjs",
     "db:migrate:control": "tsx scripts/control-plane-db.ts migrate",
     "db:seed": "tsx scripts/seed.ts",
@@ -40,12 +43,16 @@
     "check:env": "node scripts/check-env.mjs",
     "check:colors": "node scripts/check-raw-color-literals.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:assets": "tsx scripts/check-published-assets.ts",
+    "test:assets:supabase": "tsx scripts/test-supabase-assets.ts",
     "check:cloudflare": "wrangler deploy --dry-run --env=\"\"",
-    "check:cloudflare:edge": "wrangler deploy --dry-run --env production && wrangler deploy --dry-run --config workers/tenant-router/wrangler.jsonc && wrangler deploy --dry-run --config workers/deploy-api/wrangler.jsonc && wrangler deploy --dry-run --config workers/webhook-in/wrangler.jsonc && wrangler deploy --dry-run --config workers/oauth-callback/wrangler.jsonc",
+    "check:cloudflare:edge": "wrangler deploy --dry-run --env production && wrangler deploy --dry-run --config workers/tenant-router/wrangler.jsonc --env=\"\" && wrangler deploy --dry-run --config workers/deploy-api/wrangler.jsonc --env=\"\" && wrangler deploy --dry-run --config workers/webhook-in/wrangler.jsonc && wrangler deploy --dry-run --config workers/oauth-callback/wrangler.jsonc",
     "check:deps": "node scripts/check-runtime-deps.mjs",
     "check:21st": "node scripts/check-21st.mjs",
     "sec:secrets": "node scripts/scan-secrets.mjs",
-    "verify:deploy": "node scripts/verify-deployment.mjs"
+    "verify:deploy": "node scripts/verify-deployment.mjs",
+    "index:artifacts": "tsx scripts/index-artifacts.ts",
+    "eval:selection": "tsx scripts/eval-selection.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -59,6 +66,7 @@
     "fflate": "^0.8.4",
     "helmet": "^9.0.0",
     "lucide-react": "^1.94.0",
+    "parse5": "^8.1.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
     "react": "^19.3.1",
@@ -91,6 +99,7 @@
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.5",
     "jsdom": "^31.3.0",
+    "miniflare": "5.20261216.0",
     "postcss": "^8.5.35",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.16",

@@ -7,7 +7,7 @@ const budgetRows = [
 ];
 
 function budgetFixture() {
-  const rows = budgetRows.map((name) => `| ${name} | limit | ${name === 'R2' ? 'assumed' : 'verified'} | ${name === 'R2' ? 'Use Supabase Storage' : 'Fallback'} | evidence | ${name === 'R2' ? '—' : '2026-12-24'} |`);
+  const rows = budgetRows.map((name) => `| ${name} | limit | ${name === 'R2' ? 'unavailable — no billing profile' : 'verified'} | ${name === 'R2' ? 'Use Supabase Storage' : 'Fallback'} | evidence | ${name === 'R2' ? '—' : '2026-12-24'} |`);
   return ['- Decision: `ASSET_STORE=supabase`', '', '## Part 2 ceiling table', '', '| Resource | Ceiling | Status | Fallback | Evidence | Checked |', '|---|---|---|---|---|---|', ...rows, '', '## Later phases', '', '| D1 | future | assumed | another fallback |'].join('\n');
 }
 
