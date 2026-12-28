@@ -13,6 +13,7 @@ import { type Embedder } from '../library/embed';
 import { type GenerationRecord } from '../library/capture';
 import { type IngestResult, type IngestStore, ingest } from '../library/ingest';
 import { sectionsFromHtml } from './sections';
+import { type DemandRefusal } from '../api/refusals';
 import type { D1Database } from '../api/apps';
 import { LIST_SCHEMAS } from '../generate/slots';
 import type { Generation } from '../generate/pipeline';
@@ -98,10 +99,11 @@ function tokensOut(generation: Generation): number {
 /** Writes one generation row. Failures here are reported to the caller rather than hidden. */
 export async function persistGeneration(db: D1Database, row: {
   id: string; ownerId: string; generation: Generation; status: string; ratio: RewriteRatio; gates: GateResult[] | null; now: number;
+  refusal?: { stage: string; reason: DemandRefusal };
 }): Promise<string> {
   const id = row.id;
   await db.prepare(
-    'INSERT INTO generations (id, owner_id, prompt_hash, category, subcategory, patch, token_patch, tokens_in, tokens_out, rewrite_ratio, gates, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO generations (id, owner_id, prompt_hash, category, subcategory, patch, token_patch, tokens_in, tokens_out, rewrite_ratio, gates, status, created_at, refusal_stage, refusal_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   ).bind(
     id,
     row.ownerId,
@@ -116,6 +118,8 @@ export async function persistGeneration(db: D1Database, row: {
     row.gates === null ? null : JSON.stringify(row.gates),
     row.status,
     row.now,
+    row.refusal?.stage ?? null,
+    row.refusal?.reason ?? null,
   ).run();
   return id;
 }
@@ -125,8 +129,8 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
   const generationId = randomUUID();
   const sectionSlots = slotsBySection(input.template);
   const ratio = rewriteRatio(sectionSlots, input.generation.polished);
-  const record = async (status: string, gates: GateResult[] | null) => {
-    if (input.db) await persistGeneration(input.db, { id: generationId, ownerId: input.ownerId, generation: input.generation, status, ratio, gates, now });
+  const record = async (status: string, gates: GateResult[] | null, refusal?: { stage: string; reason: DemandRefusal }) => {
+    if (input.db) await persistGeneration(input.db, { id: generationId, ownerId: input.ownerId, generation: input.generation, status, ratio, gates, now, refusal });
   };
 
   let rendered;
@@ -136,14 +140,14 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
     const stage = error instanceof SiteInputError ? 'site' : 'render';
     if (!(error instanceof RenderError) && !(error instanceof SiteInputError)) throw error;
     const reason = error.message;
-    await record(`refused:${stage}`, null);
+    await record(`refused:${stage}`, null, { stage, reason: stage === 'site' ? 'missing-assets' : 'invalid-intent' });
     return { status: 'refused', generationId, stage, reason, ratio };
   }
 
   const budgets = templateBudgets(input.generation.templateId);
   const policy = input.policy ?? (budgets ? { budgets: { jsKb: budgets.jsKb, cssKb: budgets.cssKb }, contrast: true } : null);
   if (!policy) {
-    await record('refused:gates', null);
+    await record('refused:gates', null, { stage: 'gates', reason: 'gate-blocked' });
     return { status: 'refused', generationId, stage: 'gates', reason: `no budgets for ${input.generation.templateId}`, ratio };
   }
 
@@ -152,7 +156,7 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
     gates = await assertPublishable(rendered.tree, policy);
   } catch (error) {
     if (!(error instanceof PublishBlocked)) throw error;
-    await record('blocked', error.failing);
+    await record('blocked', error.failing, { stage: 'gates', reason: 'gate-blocked' });
     return { status: 'blocked', generationId, ratio, gates: error.failing };
   }
 
@@ -170,7 +174,7 @@ export async function publishGeneration(input: PublishInput): Promise<PublishOut
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    await record('failed', gates);
+    await record('failed', gates, { stage: 'publish', reason: 'publish-failed' });
     return { status: 'refused', generationId, stage: 'publish', reason, ratio };
   }
   if (!('appId' in result)) throw new Error('deployTree returned a dry-run manifest without publishing');

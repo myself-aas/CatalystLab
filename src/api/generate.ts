@@ -13,6 +13,7 @@ import { d1IngestStore } from '../library/d1Ingest';
 import { generate, promptKey, type ModelStages } from '../generate/pipeline';
 import { type TemplateRegistry } from '../templates/registry';
 import { randomUUID } from 'node:crypto';
+import { type DemandRefusal, reasonForClarify, reasonForStage, recordRefusal } from './refusals';
 import { publishGeneration, type PublishOutcome, type SiteAssets } from '../publish/site';
 import { type deployTree } from '../../packages/cli/src/deploy';
 
@@ -88,12 +89,16 @@ export async function generateRequest(request: Request, dependencies: GenerateDe
   const generated = await generate(parsed.prompt, dependencies.models);
   if (generated.status === 'clarify' || generated.status === 'refused') {
     // A refusal is a demand signal: it says which request the platform cannot serve yet. Record it, then answer.
-    const status = generated.status === 'clarify' ? 'clarify' : 'refused';
-    const stage = generated.status === 'clarify' ? 'classify' : generated.stage;
-    const reason = generated.status === 'clarify' ? generated.reason : generated.reason;
-    await dependencies.db.prepare(
-      'INSERT INTO generations (id, owner_id, prompt_hash, status, refusal_stage, refusal_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).bind(randomUUID(), dependencies.ownerId, await promptKey(parsed.prompt), status, stage, reason.slice(0, 300), (dependencies.now ?? Date.now)()).run();
+    const clarify = generated.status === 'clarify';
+    const reason: DemandRefusal = clarify ? reasonForClarify(generated.reason) : reasonForStage(generated.stage);
+    await recordRefusal(dependencies.db, {
+      ownerId: dependencies.ownerId,
+      promptKey: await promptKey(parsed.prompt),
+      status: clarify ? 'clarify' : 'refused',
+      stage: clarify ? 'classify' : generated.stage,
+      reason,
+      now: (dependencies.now ?? Date.now)(),
+    }, randomUUID());
     if (generated.status === 'clarify') return json(422, { ok: false, status: 'clarify', question: generated.question, candidates: generated.candidates });
     return json(422, { ok: false, status: 'refused', stage: generated.stage, reason: generated.reason });
   }

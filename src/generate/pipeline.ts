@@ -56,7 +56,7 @@ export interface Generation {
 export type PipelineResult =
   | { status: 'generated'; generation: Generation }
   | { status: 'cached'; generation: Generation }
-  | { status: 'clarify'; question: string; reason: string; candidates: string[] }
+  | { status: 'clarify'; question: string; reason: 'no-match' | 'ambiguous'; candidates: string[] }
   | { status: 'refused'; stage: string; reason: string };
 
 const SLOT_KEY = /^[a-z][A-Za-z0-9]{0,63}$/; // camelCase, matching the renderer and the schemas

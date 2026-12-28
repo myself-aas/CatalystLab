@@ -5,6 +5,7 @@ import { productionRegistry, registryFrom } from '../../templates/registry';
 import { TEMPLATE_SOURCES } from '../../templates/registry';
 import recordings from '../fixtures/model-recordings.json';
 import { normalizePrompt, type ModelStages } from '../../generate/pipeline';
+import { REFUSAL_REASONS, reasonForClarify, reasonForStage, type RefusalReason } from '../../api/refusals';
 
 function recordedModels(prompt: string): ModelStages {
   const rec = (recordings as any)[normalizePrompt(prompt)];
@@ -123,3 +124,50 @@ describe('POST /api/generate: request handling', () => {
     expect(writes[0].values.some((value) => typeof value === 'string' && value.includes('single page app'))).toBe(false);
   });
 });
+
+describe('clarification and refusal reasons: a closed set, recorded with the stage', () => {
+  it('a request that is ambiguous between two templates is asked about, and recorded as ambiguous', async () => {
+    const { db, writes } = recordingDb();
+    const models = { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    const response = await generateRequest(post({ prompt: 'a portfolio and a blog', subdomain: 'ana' }), base({ db, models }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'clarify', candidates: ['static_form/portfolio', 'static/blog'] });
+    expect(models.intent).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(1);
+    expect(writes[0].values).toEqual(expect.arrayContaining(['clarify', 'classify', 'ambiguous']));
+  });
+
+  it('a request no template matches is asked about, and recorded as no-template, not as ambiguous', async () => {
+    const { db, writes } = recordingDb();
+    const models = { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    const response = await generateRequest(post({ prompt: 'something for my cat', subdomain: 'ana' }), base({ db, models }));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'clarify' });
+    expect(writes[0].values).toEqual(expect.arrayContaining(['clarify', 'no-template']));
+    expect(writes[0].values).not.toContain('ambiguous');
+  });
+
+  it('every value the database can receive is in the closed set, and no prompt text is', async () => {
+    const { db, writes } = recordingDb();
+    await generateRequest(post({ prompt: 'a single page app with login and a database', subdomain: 'ana' }), base({ db, models: { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages }));
+    await generateRequest(post({ prompt: 'something for my cat', subdomain: 'ana' }), base({ db, models: { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages }));
+    const reasons = writes.map((write) => write.values[5]);
+    for (const reason of reasons) expect(REFUSAL_REASONS).toContain(reason);
+    for (const write of writes) for (const value of write.values) expect(String(value)).not.toMatch(/cat|single page|login|database/);
+  });
+
+  it('maps every pipeline refusal stage to a reason in the closed set, and both clarify reasons', () => {
+    for (const stage of ['select', 'category', 'intent', 'compose', 'capabilities', 'content', 'polish', 'unknown-future-stage']) {
+      expect(REFUSAL_REASONS).toContain(reasonForStage(stage));
+    }
+    expect(reasonForStage('select')).toBe('no-template');
+    expect(reasonForStage('content')).toBe('invalid-intent');
+    expect(reasonForClarify('no-match')).toBe('no-template');
+    expect(reasonForClarify('ambiguous')).toBe('ambiguous');
+  });
+});
+
+// Compile-time guard: free text cannot be a refusal reason. If the type is ever widened, this directive is unused and
+// the typecheck (tsc, run by npm run ci) fails.
+// @ts-expect-error a prompt is not a refusal reason
+export const notAReason: RefusalReason = 'my prompt was: a bakery';
