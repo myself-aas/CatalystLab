@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hashingEmbedder } from '../../library/embed';
-import { buildIndex, phaseA, phaseB } from '../../library/retrieve';
+import { FULL_INDEX_CEILING_TOKENS, buildIndex, contextPlan, phaseA, phaseB } from '../../library/retrieve';
 import { skeletonTokens } from '../../library/indexer';
 import { loadTemplates, resolveTokens, type LoadedTemplate, type TemplateFs } from '../../library/templates';
 
@@ -66,17 +66,12 @@ describe('static templates (Phase 11 minimum: three templates)', () => {
   });
 });
 
-/** Full-index ceiling: reading the whole index must fit the Phase 8 total retrieval ceiling (3,500 tokens). This is a chosen bound, not a measured limit. */
-const FULL_INDEX_CEILING_TOKENS = 3500;
-/** Deferred-acceptance trigger: re-evaluate the photography criterion once the library passes this many artifacts. */
-const RETRIEVAL_TRIGGER_ARTIFACTS = 100;
-
 describe('Phase 8 acceptance (restated for the current library size)', () => {
   const sources = templates.flatMap((template) => template.sources);
   const sectionIds = templates.flatMap((template) => template.manifest.sections);
   const embedder = hashingEmbedder(256);
   const index = buildIndex(sources, embedder);
-  const needs = JSON.parse(readFileSync(path.resolve('src/tests/fixtures/section-needs.json'), 'utf8')) as {
+  const needs = JSON.parse(readFileSync(path.resolve('evals/selection/section-needs.json'), 'utf8')) as {
     needs: { template: string; need: string; expect: string }[];
   };
 
@@ -88,12 +83,14 @@ describe('Phase 8 acceptance (restated for the current library size)', () => {
     for (const entry of index) expect(skeletonTokens(entry.skeleton), entry.skeleton.id).toBeLessThanOrEqual(1000);
   });
 
-  it('fits the complete index within the 3,500-token ceiling at the current library size', () => {
-    const total = index.reduce((sum, entry) => sum + skeletonTokens(entry.skeleton), 0);
-    expect(total).toBeLessThanOrEqual(FULL_INDEX_CEILING_TOKENS);
+  // TRIPWIRE. While this passes, the agent reads the whole index. When it fails, contextPlan switches to retrieve mode,
+  // and the deferred photography criterion below must be re-evaluated before the suite is trusted again.
+  it('tripwire: the complete index fits the full-index ceiling, so the agent reads all of it', () => {
+    const plan = contextPlan(index);
+    expect(plan.mode, `Full index is ${plan.indexTokens} tokens (ceiling ${FULL_INDEX_CEILING_TOKENS}). Retrieval mode is now required: re-evaluate the deferred photography criterion below.`).toBe('full');
   });
 
-  it('has a fixture need for every template section, and each need resolves to a section in the complete index', () => {
+  it('keeps the eval fixture well-formed: every template section has a need, and every expected id is indexed (not a selection test)', () => {
     const indexed = new Set(index.map((entry) => entry.skeleton.id));
     for (const template of templates) {
       const covered = new Set(needs.needs.filter((entry) => entry.template === template.manifest.id).map((entry) => entry.expect));
@@ -111,7 +108,7 @@ describe('Phase 8 acceptance (restated for the current library size)', () => {
     expect(tokens).toBeLessThanOrEqual(1000);
   });
 
-  // DEFERRED, not failing. Trigger: re-evaluate when the library exceeds RETRIEVAL_TRIGGER_ARTIFACTS rows (see tripwire below).
+  // DEFERRED, not failing. Trigger: re-evaluate when the tripwire above fails (the full index exceeds FULL_INDEX_CEILING_TOKENS).
   // Criterion: given static.portfolio.v1, a photography content need surfaces gallery and hero in the top two sections.
   // Current result (hashing embedder): top two are about.portrait and hero.split; gallery.grid is fifth.
   // Retrieval is not used at this size (the full index fits in context), so this is not a current requirement.
@@ -122,13 +119,6 @@ describe('Phase 8 acceptance (restated for the current library size)', () => {
     const { hits } = phaseA('photography portfolio showcasing my photos', buildIndex(portfolio.sources, embedder), embedder);
     const top2 = hits.slice(0, 2).map((hit) => hit.entry.skeleton.id);
     expect(top2).toEqual(expect.arrayContaining(['section.gallery.grid', 'section.hero.split']));
-  });
-
-  it('tripwire: the deferred photography criterion must be re-evaluated before the library exceeds 100 artifacts', () => {
-    expect(
-      index.length,
-      `Library has ${index.length} artifacts. Re-evaluate the deferred photography retrieval criterion (it.skip above), then raise RETRIEVAL_TRIGGER_ARTIFACTS deliberately.`,
-    ).toBeLessThanOrEqual(RETRIEVAL_TRIGGER_ARTIFACTS);
   });
 });
 

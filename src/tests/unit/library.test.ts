@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { cosine, hashingEmbedder, packVector, unpackVector } from '../../library/embed';
 import { type ArtifactSource, renderSkeleton, skeletonFor, skeletonTokens } from '../../library/indexer';
-import { BODY_TOKEN_BUDGET, PHASE_A_LIMIT, SKELETON_TOKEN_BUDGET, buildIndex, lighthouseFactor, phaseA, phaseB, rankScore } from '../../library/retrieve';
+import { BODY_TOKEN_BUDGET, FULL_INDEX_CEILING_TOKENS, PHASE_A_LIMIT, SKELETON_TOKEN_BUDGET, buildIndex, contextPlan, lighthouseFactor, phaseA, phaseB, rankScore } from '../../library/retrieve';
 import { estimateTokens } from '../../library/tokens';
 
 const embedder = hashingEmbedder(256);
@@ -163,5 +163,27 @@ describe('embeddings', () => {
   it('estimates tokens at four characters each, rounded up', () => {
     expect(estimateTokens('abcd')).toBe(1);
     expect(estimateTokens('abcde')).toBe(2);
+  });
+});
+
+describe('context planner (full read below the ceiling, retrieval above it)', () => {
+  const base = {
+    tags: ['t'], tree: 'x', classes: [], tokensUsed: [], props: {}, loc: 1, weightKb: 0.1, variantOf: null,
+    kind: 'section' as const,
+  };
+  const make = (count: number, bodyChars: number) =>
+    Array.from({ length: count }, (_, i) => ({ ...base, id: `section.s${i}`, body: 'x'.repeat(bodyChars) }));
+
+  it('reads the full index when it fits the ceiling', () => {
+    const index = buildIndex(make(5, 10), hashingEmbedder(64));
+    const plan = contextPlan(index);
+    expect(plan.mode).toBe('full');
+    expect(plan.indexTokens).toBe(index.reduce((sum, entry) => sum + entry.skeletonTokens, 0));
+  });
+
+  it('switches to retrieval when the full index exceeds the ceiling', () => {
+    const index = buildIndex(make(400, 10), hashingEmbedder(64));
+    expect(index.reduce((sum, entry) => sum + entry.skeletonTokens, 0)).toBeGreaterThan(FULL_INDEX_CEILING_TOKENS);
+    expect(contextPlan(index).mode).toBe('retrieve');
   });
 });

@@ -51,7 +51,8 @@
     "check:21st": "node scripts/check-21st.mjs",
     "sec:secrets": "node scripts/scan-secrets.mjs",
     "verify:deploy": "node scripts/verify-deployment.mjs",
-    "index:artifacts": "tsx scripts/index-artifacts.ts"
+    "index:artifacts": "tsx scripts/index-artifacts.ts",
+    "eval:selection": "tsx scripts/eval-selection.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

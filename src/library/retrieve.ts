@@ -2,7 +2,13 @@ import { type Embedder, cosine } from './embed';
 import { type ArtifactSource, type Skeleton, renderSkeleton, skeletonFor } from './indexer';
 import { estimateTokens } from './tokens';
 
-/** Phase A returns at most this many skeletons, within SKELETON_TOKEN_BUDGET. */
+/**
+ * Full-index ceiling. If the complete skeleton index fits, the agent reads all of it and retrieval is not used.
+ * Above it, the phased retrieval below applies. This is also the total retrieval ceiling (skeletons + bodies).
+ */
+export const FULL_INDEX_CEILING_TOKENS = 3500;
+
+/** Phase A returns at most this many skeletons, within SKELETON_TOKEN_BUDGET. Applies only in retrieve mode. */
 export const PHASE_A_LIMIT = 8;
 export const SKELETON_TOKEN_BUDGET = 1000;
 /** Phase B returns at most this many named bodies, within BODY_TOKEN_BUDGET. */
@@ -70,6 +76,17 @@ export function buildIndex(sources: readonly ArtifactSource[], embedder: Embedde
 }
 
 /** Phase A: rank every entry, then take the best ones that fit the skeleton budget. */
+export interface ContextPlan {
+  mode: 'full' | 'retrieve';
+  indexTokens: number;
+}
+
+/** Chooses how the agent sees the index. Full read when everything fits the ceiling; retrieval only when it does not. */
+export function contextPlan(index: readonly IndexEntry[]): ContextPlan {
+  const indexTokens = index.reduce((sum, entry) => sum + entry.skeletonTokens, 0);
+  return { mode: indexTokens <= FULL_INDEX_CEILING_TOKENS ? 'full' : 'retrieve', indexTokens };
+}
+
 export function phaseA(query: string, index: readonly IndexEntry[], embedder: Embedder): { hits: Scored[]; tokens: number } {
   const queryVector = embedder.embed(query);
   const ranked = index
