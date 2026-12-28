@@ -24,7 +24,7 @@ The default deploy policy is **1,000 files**. The independent Supabase classic l
 - D1 batches atomically reserve the app, register quota/manifest chunks, record verified uploads and activate a complete version. Only explicit activation changes an existing app’s `status`/`current_version`: it checks the origin first, then atomically updates `versions` and `apps` and inserts the outbox job. The previous active version becomes `superseded` only when the new version is active; a newer active version cannot be overwritten by an older concurrent activation; equal-millisecond registrations use D1 insertion order.
 - `version_manifest` stores each path/hash/size and `uploaded_at`. The immutable object key is `apps/<app>/<version>/<path>`; an identical retry does not rewrite it, and a different body is rejected before storage. If storage succeeds but D1 fails, retrying the same verified bytes is safe. Uploads never activate, enqueue or change an existing live version.
 - `postdeploy_jobs` is a durable outbox inserted in the activation transaction. Queue dispatch is claimed atomically; failures remain retryable. The consumer purges only hostname-scoped route/root cache keys, then performs one root GET to warm the route. A completed duplicate is ignored; cache deletes are idempotent and a failed warm is retried. Queue messages are bounded to one per batch and three retries in local config.
-- The tenant router has a minimal Phase 4 serving seam: indexed D1 lookup, exact files, directory/index resolution, root entry, HEAD/OPTIONS and basic ranges/conditionals. It deliberately does not cache route metadata yet, so activation is immediately visible rather than waiting for a 60-second cache. Phase 5 owns the broader routing/cache policy.
+- The tenant router serves exact files, directory/index resolution, the root entry, HEAD/OPTIONS, ranges and conditionals. Route metadata is cached for 10 seconds (Phase 5): activation and suspension purge the key in their own data center, and other data centers expire within 10 seconds. See [routing.md](routing.md).
 
 ## Quota and request math
 
@@ -68,3 +68,15 @@ After local Phase 4 is ready, batch these four items in one session. Do not ask 
 4. **Phase 0:** retry R2 activation in the same Cloudflare dashboard session. If checkout requires a card, stop and keep Supabase selected; if it activates without one, record account-level evidence and verify access separately. Do not broaden the five-scope CI routing token for R2. Local R2 tests are not a substitute for live Supabase proof.
 
 No remote operation is performed by this document or the local tests.
+
+## Burst control and the daily budget residual
+
+This is written down rather than implied away. Phase 5's criterion, *one noisy tenant cannot exhaust the daily budget*, is met **approximately**.
+
+- **The per-tenant limiter is a burst control.** It admits 60 requests per tenant per minute (`RATE_LIMITER` binding, or a per-location Cache API counter without it). Sustained at the limit, that is 86,400 requests per day, or **86% of the 100,000-request platform budget for one tenant**. It stops a burst. It does not stop a sustained drain.
+- **Daily protection is detection plus suspension, not prevention.** The design is a Cron rollup that flags a tenant's daily request total within 15 minutes, then `suspendApp`, which returns `451` after a purge. **The Cron rollup is not implemented in this repository**: there is no `scheduled` handler or Cron trigger. Until it exists, detection is manual and the 15-minute figure is a target, not a property of the system. `suspendApp` exists and is tested, but no public operator endpoint exists yet.
+- **Residual loss.** If detection takes 15 minutes at the 60-per-minute limit, one tenant can consume about **900 requests (0.9% of the daily budget)** per incident. A tenant that is not detected for a full day can consume 86%.
+- **Why there is no precise per-tenant daily counter.** A counter that is exact per request costs a D1 write or Durable Object storage on every request. That spends the budget it is meant to protect. The Free tier cannot offer a precise daily per-tenant limit at this scale, so the residual is accepted rather than engineered away.
+- **Route cache.** The 10-second route TTL bounds how often a hostname reads D1 (about 6 reads per minute per data center), so an active tenant costs little D1 quota.
+
+**Phase 17 dependency:** the Discord Activity target needs `apps.csp_profile` before it deploys. Until then every tenant uses the `web` CSP profile.

@@ -15,8 +15,11 @@ interface TenantEnv extends HealthEnv, AssetStoreEnv {
 }
 interface TenantDependencies { store?: AssetStore; cache?: AssetCache; fetch?: typeof fetch; now?: () => number }
 
-/** Per tenant, per minute. Applies only when the binding is absent (the Cache API counter is approximate and per location). */
-export const FALLBACK_TENANT_LIMIT_PER_MINUTE = 600;
+/**
+ * Per tenant, per minute: a burst control, not a budget. 60/min is 86,400/day, or 86% of the 100,000 platform budget for one
+ * tenant; daily protection is detection (rollup) plus suspendApp. Applies only without the binding; the Cache API counter is approximate and per location.
+ */
+export const FALLBACK_TENANT_LIMIT_PER_MINUTE = 60;
 
 /** Returns false when the tenant has exceeded its window. Runs before any D1 read so a noisy tenant cannot spend D1 reads. */
 async function admitTenant(env: TenantEnv, label: string, cache: AssetCache | undefined, now: number): Promise<boolean> {

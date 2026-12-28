@@ -325,6 +325,24 @@ describe('Phase 5 suspension', () => {
     expect((await tenant.fetch(new Request('https://suspendme.catalystlab.tech/'), { DB: db })).status).toBe(451);
   });
 
+  it('does not flip to live when suspension lands between precheck and batch', async () => {
+    const appId = await app('racegate');
+    const first = entry('<html>one</html>'); const v1 = await register(appId, [first]); await upload(appId, v1, first);
+    expect((await activate(appId, v1)).status).toBe(200);
+    const second = entry('<html>two</html>'); const v2 = await register(appId, [second]); await upload(appId, v2, second);
+    // countObjects runs after the precheck and before the activation batch: the suspension lands exactly in that window.
+    const racingStore = Object.assign(Object.create(memory) as MemoryAssetStore, {
+      countObjects: async (prefix: string, paths?: readonly string[]) => { expect((await suspendApp(db, cache, 'racegate', now)).suspended).toBe(true); return memory.countObjects(prefix, paths); },
+    });
+    const racing = createDeployApi({ verifyToken: verifier, now: () => now, store: racingStore, queue, cache });
+    const response = await racing.fetch(jsonRequest(`/api/apps/${appId}/versions/${v2}/activate`, undefined, 'user-owner'), { DB: db });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'App is suspended.' });
+    expect(await raw.prepare('SELECT status, current_version FROM apps WHERE id = ?').bind(appId).first()).toEqual({ status: 'suspended', current_version: v1 });
+    expect(await raw.prepare('SELECT status FROM versions WHERE id = ?').bind(v1).first()).toEqual({ status: 'active' });
+    expect(await state(v2)).toMatchObject({ status: 'uploaded' });
+  });
+
   it('is a no-op for an app that is not live', async () => {
     await app('neverlive');
     expect(await suspendApp(db, cache, 'neverlive', now)).toEqual({ suspended: false, purged: true });

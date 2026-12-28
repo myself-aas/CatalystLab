@@ -474,7 +474,7 @@ The local tests exercise the mechanism; they do not claim production cache-hit t
 1. Router order of operations:
    1. Normalize hostname; strip `.catalystlab.tech`; reject 0 or >1 labels; reject reserved.
    2. `caches.default.match(request)` → serve on hit.
-   3. On miss: single indexed D1 lookup → build response → `caches.default.put()` with `s-maxage=60`.
+   3. On miss: single indexed D1 lookup → build response → `caches.default.put()` with `s-maxage=10` (10 s bounds activation and suspension lag per data center; see docs/routing.md).
    4. **On D1 quota error: serve cache if present, else a static "temporarily unavailable" page. Never surface a raw D1 error.**
    5. Asset resolution: exact → `<path>/index.html` → `<path>.html` → SPA fallback (only if flagged).
    6. Headers: `Content-Type`, `ETag`, `If-None-Match` → 304, `Accept-Ranges` + range support, `X-Robots-Tag: noindex` on non-production.
@@ -921,6 +921,8 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 ## PHASE 17 — Discord (connector and deployment target)
 
 **Goal:** Ship the cheap wins first; treat the Activity target as a separate, later refactor.
+
+**Dependency recorded in Phase 5:** the Discord Activity target needs `apps.csp_profile` (a migration like `0007_app_flags.sql`, `TEXT NOT NULL DEFAULT 'web'`, set from the template). Until it exists, every tenant gets the `web` profile from `src/security/csp.ts`, which blocks Discord framing (`frame-ancestors 'none'`). Phase 17 must add the column before it deploys the Activity target.
 
 **Steps — in this order:**
 

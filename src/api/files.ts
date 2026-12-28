@@ -204,19 +204,24 @@ async function activation(request: Request, appId: string, id: string, dependenc
   try {
     const version = await activate(dependencies.db, appId, id, dependencies.now?.() ?? Date.now());
     if (version.status === 'superseded') return fail(409, 'A newer version is already active.');
-    if (version.status !== 'active') return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
+    if (version.status !== 'active') {
+      // Suspension can land between the precheck and the batch; the batch guard then leaves the version unflipped.
+      const latest = await app(dependencies.db, appId, dependencies.ownerId);
+      if (latest?.status === 'suspended') return fail(409, 'App is suspended.');
+      return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
+    }
     await purgeRouteAfterActivation(dependencies, appId);
     return json(200, { ok: true, version: publicVersion(version), postdeploy: await postdeploy(version, dependencies) });
   } catch (error) { return databaseFailure(error); }
 }
 
-/** Activation must be visible at once: the route cache is dropped here, not only by the async postdeploy job. Best effort; the 60 s bound still applies. */
+/** The route cache is dropped in this data center at activation; other data centers expire within the 10 s route-cache bound. Best effort. */
 async function purgeRouteAfterActivation(dependencies: PublishDependencies, appId: string): Promise<void> {
   if (!dependencies.cache?.delete || !dependencies.db) return;
   try {
     const row = await dependencies.db.prepare('SELECT subdomain FROM apps WHERE id = ?').bind(appId).first<{ subdomain: string }>();
     if (row?.subdomain) await purgeHostname(dependencies.cache, `${row.subdomain}.${ZONE}`);
-  } catch { /* the route cache expires within 60 seconds */ }
+  } catch { /* the route cache expires within 10 seconds */ }
 }
 
 function filePath(request: Request): string | null {

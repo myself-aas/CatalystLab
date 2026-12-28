@@ -8,7 +8,7 @@ export interface SuspendResult { suspended: boolean; purged: boolean }
 /**
  * Suspends a live tenant. D1 is written first so the next cache miss sees 'suspended' and serves 451; the route cache is
  * then purged the same way activation purges it. The purge only reaches this data center: other data centers' cached
- * routes expire within the 60-second route-cache bound.
+ * routes expire within the 10-second route-cache bound.
  */
 export async function suspendApp(db: D1Database, cache: AssetCache | undefined, subdomain: string, now = Date.now()): Promise<SuspendResult> {
   const label = normalizeSubdomain(subdomain);

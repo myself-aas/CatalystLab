@@ -118,6 +118,14 @@ describe('published tenant router', () => {
     expect(prepare).not.toHaveBeenCalled();
   });
 
+  it('caches a live route for 10 seconds, bounding activation and suspension lag', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const cache = new MemoryAssetCache();
+    await createTenantRouter({ store, cache }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb().db });
+    const cached = await cache.match('https://alice.catalystlab.tech/__clab-route');
+    expect(cached?.headers.get('cache-control')).toBe('s-maxage=10');
+  });
+
   it('answers a non-live (pending) tenant with noindex 404', async () => {
     const store = new MemoryAssetStore(); await seed(store);
     const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb({ ...LIVE, status: 'pending' }).db });

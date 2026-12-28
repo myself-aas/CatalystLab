@@ -11,8 +11,8 @@ export interface PublishedServeOptions {
   cache?: AssetCache;
 }
 
-/** Route lookups are cached for at most 60 seconds; activation purges the same key via the postdeploy job. */
-const ROUTE_CACHE_SECONDS = 60;
+/** Route lookups are cached for at most 10 seconds. Activation and suspension purge the key in their own data center; other data centers expire within this bound. */
+const ROUTE_CACHE_SECONDS = 10;
 
 /** Only extensionless navigations may receive the SPA shell; any file-like path is a 404 (never HTML-as-JS/CSS). */
 export function shouldFallback(path: string, accept: string | null): boolean {
@@ -83,7 +83,7 @@ async function resolveRoute(label: string, db: D1Database, cache: AssetCache | u
   }
 }
 
-/** Serves exact published files, the root entry, and the SPA shell for apps with spa=1; route metadata is cache-first with a 60 s bound. */
+/** Serves exact published files, the root entry, and the SPA shell for apps with spa=1; route metadata is cache-first with a 10 s bound. */
 export async function servePublishedTenant(request: Request, label: string, db: D1Database | undefined, store: AssetStore | undefined, options: PublishedServeOptions = {}): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store' } });
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD, OPTIONS' } });
