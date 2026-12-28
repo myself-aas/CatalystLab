@@ -17,7 +17,7 @@ export interface AiBinding {
 }
 
 /** Pinned model ids. Verify against the Workers AI catalogue before a live run; a rename must fail loudly, not silently. */
-export const GENERATION_MODEL = '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+export const GENERATION_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast'; // 60,000-token context. The fp8-fast suffix exists only for other sizes.
 export const EMBEDDING_MODEL = '@cf/baai/bge-small-en-v1.5';
 export const EMBEDDING_DIMENSIONS = 384;
 /** Set for bge-small. Not calibrated: real calibration needs production embeddings and is operator-gated. */

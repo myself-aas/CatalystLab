@@ -89,7 +89,11 @@ export async function generateRequest(request: Request, dependencies: GenerateDe
 
   // The model did not answer (quota or outage). Not a refusal: nothing is recorded, and the caller may retry.
   const generated = await generate(parsed.prompt, dependencies.models).catch((error: unknown) => {
-    if (error instanceof ModelUnavailable) return null;
+    if (error instanceof ModelUnavailable) {
+      // The response says only "did not answer". The cause (quota, outage, or a wrong model ID) is logged here, so a typo is not mistaken for a quota problem.
+      console.error('generate: model unavailable', error.message, error.cause instanceof Error ? error.cause.message : String(error.cause));
+      return null;
+    }
     throw error;
   });
   if (generated === null) return json(503, { ok: false, error: 'Service unavailable: the generation model did not answer. Try again shortly.' }, { 'Retry-After': '300', 'Cache-Control': 'no-store' });
