@@ -50,7 +50,7 @@ The local Wrangler environment binds `DB`, `R2_ASSETS` and `PUBLISH_QUEUE`; R2 i
 
 ## One authorized operator session — no separate interruption
 
-After local Phase 4 is ready, batch these four items in one session. Do not ask for them separately or put credentials in Git/chat.
+After local Phase 4 is ready, batch these five items in one session. Do not ask for them separately or put credentials in Git/chat.
 
 1. **Phase 1:** swap `clab-ops-ci-v2` into exact GitHub `Production`, verify its ID/expiry/scopes, and rerun guarded routing 7/7. Follow [routing credential and live commands](routing.md); keep both old tokens active until proof passes.
 2. **Phase 2:** provision or locate remote `clab-control-plane`; record the real UUID. Insert it in `wrangler.d1.jsonc` and bind `DB` to that same database in both `workers/deploy-api/wrangler.jsonc` and `workers/tenant-router/wrangler.jsonc` (top-level production). Run `npm run db:migrate:control -- --remote` and record migration evidence. Do not fabricate an ID or reset remote data.
@@ -66,6 +66,8 @@ After local Phase 4 is ready, batch these four items in one session. Do not ask 
    }
    ```
 4. **Phase 0:** retry R2 activation in the same Cloudflare dashboard session. If checkout requires a card, stop and keep Supabase selected; if it activates without one, record account-level evidence and verify access separately. Do not broaden the five-scope CI routing token for R2. Local R2 tests are not a substitute for live Supabase proof.
+
+5. **Phase 19:** build the Cron rollup and provision a read-scoped `Analytics:Read` token (Cloudflare GraphQL Analytics API) as a Wrangler secret. The rollup is the detector behind the daily-budget residual above. It is parked, not built: the GraphQL source needs a token and live traffic to test, and self-counting in D1 would spend the 100,000-write budget it is meant to watch. Until this item completes, a daily-budget incident is detected manually.
 
 No remote operation is performed by this document or the local tests.
 
