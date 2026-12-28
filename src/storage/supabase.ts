@@ -326,8 +326,9 @@ export class SupabaseAssetStore implements AssetStore {
       let response: Response;
       try { response = await this.request('delete', this.objectUrl(key), { method: 'DELETE', headers: this.writeHeaders() }); }
       catch (error) { throw new AssetDeleteBatchError(prefix, [...completed], key, [...keys.slice(index), ...tail], error instanceof AssetSubrequestLimitError ? error.status : undefined, error); }
+      const missing = await missingObject(response);
       await response.body?.cancel().catch(() => undefined);
-      if (response.status !== 404 && !response.ok) throw new AssetDeleteBatchError(prefix, [...completed], key, [...keys.slice(index), ...tail], response.status);
+      if (!missing && !response.ok) throw new AssetDeleteBatchError(prefix, [...completed], key, [...keys.slice(index), ...tail], response.status);
       completed.push(key);
     }
   }

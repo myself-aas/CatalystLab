@@ -80,6 +80,13 @@ describe('Phase 3 Supabase bounded deletion queue', () => {
     expect(fetcher.mock.calls.filter(([, init]) => init.method === 'DELETE').map(([url]) => decodeURIComponent(url.split('/').at(-1)!))).toEqual([file(0), file(1), file(1), file(2)]);
   });
 
+  it('treats Supabase 400 object-not-found as idempotent but preserves unrelated 400s', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ statusCode: '404', error: 'not_found', message: 'Object not found', code: 'NoSuchKey' }), { status: 400 })).mockResolvedValueOnce(new Response(JSON.stringify({ statusCode: '400', error: 'invalid', message: 'Invalid key' }), { status: 400 }));
+    const backend = store(fetcher); const message = { type: 'asset-delete' as const, prefix, keys: [`${prefix}${file(0)}`] };
+    await expect(backend.processDeleteMessage(message)).resolves.toBeUndefined();
+    await expect(backend.processDeleteMessage(message)).rejects.toMatchObject({ status: 400 });
+  });
+
   it('without a queue, stops at 40 external calls and returns explicit resumable chunks', async () => {
     const fetcher = listFetch(files(200));
     let error: AssetDeleteContinuationError | undefined;

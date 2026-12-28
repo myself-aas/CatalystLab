@@ -31,7 +31,7 @@ function options(args: string[]): Options {
     else if (value === '--read-only') result.readOnly = true;
     else if (value === '--files') {
       const count = Number(args[++index]);
-      if (!Number.isSafeInteger(count) || count < 101 || count > 1200) throw new Error('--files must be between 101 and 1200');
+      if (!Number.isSafeInteger(count) || count < 101 || count > 2000) throw new Error('--files must be between 101 and 2000');
       result.files = count;
     } else throw new Error(`Unknown argument: ${value}`);
   }
@@ -175,7 +175,7 @@ async function main(): Promise<void> {
 
     if (opts.readOnly) checks.push({ name: 'pagination-and-delete', status: 'skip', details: { reason: 'read-only mode' } });
     else {
-      const capProbes = [await probeList(100), await probeList(101), await probeList(1000), await probeList(1001), await probeList(10000)];
+      const capProbes = [await probeList(100), await probeList(101), await probeList(1000), await probeList(1001), await probeList(1500), await probeList(1501), await probeList(10000)];
       assert(capProbes.some((probe) => probe.status === 200 && (probe.pageSize ?? 0) > 0), 'Storage listing did not return fixture objects');
       const queued: AssetDeleteQueueMessage[] = [];
       const queue = { async send(message: AssetDeleteQueueMessage) { queued.push(message); } };
@@ -191,10 +191,13 @@ async function main(): Promise<void> {
       assert(remaining.length === 0, 'Objects remained after deletion');
       const empty = await probeList(100);
       assert(empty.status === 200 && empty.pageSize === 0, 'Fixture prefix was not empty after deletion');
+      await writer().processDeleteMessage({ type: 'asset-delete', prefix, keys: [main] });
+      const repeatDelete = observation(requests, 'DELETE', main);
+      assert(repeatDelete && [400, 404].includes(repeatDelete.status), 'Repeated deletion did not return a missing-object status');
       cleanupNeeded = false;
       const observedCap = Math.max(...capProbes.map((probe) => probe.pageSize ?? 0));
       const capReached = capProbes.some((probe) => probe.status === 200 && (probe.requestedLimit ?? 0) > observedCap && probe.pageSize === observedCap) && observedCap < opts.files;
-      checks.push({ name: 'pagination-and-delete', status: 'pass', details: { files: opts.files, messages: messages.length, messageSizes: messages.map((message) => message.keys.length), adapterPageSizes: pageSizes, capProbes: capProbes.map(({ requestedLimit, status, pageSize, message }) => ({ requestedLimit, status, pageSize, message })), observedCap, capReached, cleanupVerified: true } });
+      checks.push({ name: 'pagination-and-delete', status: 'pass', details: { files: opts.files, messages: messages.length, messageSizes: messages.map((message) => message.keys.length), adapterPageSizes: pageSizes, capProbes: capProbes.map(({ requestedLimit, status, pageSize, message }) => ({ requestedLimit, status, pageSize, message })), observedCap, capReached, repeatDeleteStatus: repeatDelete.status, cleanupVerified: true } });
     }
   } finally {
     if (cleanupNeeded) {
