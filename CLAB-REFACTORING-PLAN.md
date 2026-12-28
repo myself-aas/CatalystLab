@@ -626,6 +626,10 @@ Phase 13's gates are built before Phases 11 and 12, because Phase 11's acceptanc
 
 **Budget:** 0.
 
+**Open items (tracked, not closed):**
+- **`rewrite_ratio` persistence.** Computed and returned per generation (`src/edit/apply.ts`); not stored. This is the product metric, and "if it trends up, the index is stale" needs history. `depends: Phase 12` (generations table). If Phase 12 closes without it, the metric is decorative and Phase 12 is not done.
+- **`variant` op semantics.** Validated, rejected at apply time (`src/edit/apply.ts`). Required semantics: a variant verifies its base exists, inherits from it (no copy), and registers in the artifact index. `depends: Phase 10` (token layer and variant naming). Until defined, any generation with a variant op is rejected, not silently dropped.
+
 ---
 
 ## PHASE 10 — Design tokens and CSS discipline
@@ -668,6 +672,13 @@ interface TokenPatch {
 **Acceptance:** `grep -rE '#[0-9a-f]{3,6}|[0-9]+px' templates/ --exclude=tokens.css` returns zero hits. A `TokenPatch` restyles an entire app. Every generated palette passes 4.5:1.
 
 **Rollback:** Tokens are additive; revert the compiler.
+
+**Open items (tracked, not closed):**
+- **Iconography (step 6)** not built.
+- **Token files** are `templates/*/tokens.json`, not `tokens.css` as the file list names. Decide whether to convert or amend the plan. The plan's grep also matches Handlebars `{{#each}}`, so it can't return zero as written; the corrected check is in `src/tests/unit/templates.test.ts`.
+- **`variant` op** semantics are tracked under Phase 9 (`depends: Phase 10`).
+- **Density** scales only the primitive spacing scale. Template section spacing (`--space-section`, `--space-gutter`, `--space-gap`) is not yet scaled by density.
+- **`--motion-duration`** is emitted but no template reads it yet.
 
 **Budget:** 0.
 
@@ -828,6 +839,12 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 **Rollback:** `status = 'demoted'`; retrieval excludes it immediately.
 
 **Budget:** Gate runs are CI, not Workers.
+
+**Status (2026-12-28):** the four static gates are built (`src/gates/static.ts`, runner `src/gates/index.ts`, CLI `npm run gates:static -- <dir>`). Contrast (computed from the page's declared colours), JS and CSS bundle budgets (gzip, 40 and 25 KiB from the plan's manifest example), asset count (40, `MAX_ENTRY_ASSETS`), and prefers-reduced-motion. Step 1's threshold table is not complete. Still open:
+- **Browser gates** (Lighthouse, LCP, CLS, axe, visual regression): not built. They go in a separate, initially non-blocking CI job, so a flaky gate is not disabled.
+- **Publish wiring:** `assertPublishable` exists, but the Phase 4 publish path does not call it yet. The acceptance "a generation failing contrast never publishes" is not met end to end until it does.
+- **Steps 2–8** (capture, scrubber, similarity, usage decay, demotion, provenance): not started. `src/library/scrub.ts`, `promote.ts`, `similarity.ts` do not exist.
+- **Budget values** are the plan's manifest example (`jsKb: 40, cssKb: 25`); the plan's table references `budgets.*` without defining them. The plan's Phase 11 example also uses `lighthouse: 95`, which conflicts with the gate table's ≥ 90. Resolve before the browser job is built.
 
 ---
 

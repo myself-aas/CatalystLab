@@ -1,0 +1,132 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { compileTokenPatch } from '../../design/compile';
+import { assertPublishable, PublishBlocked, runStaticGates } from '../../gates';
+import { assetCountGate, contrastGate, cssBudgetGate, jsBudgetGate, mediaBodies, reducedMotionGate, type Tree } from '../../gates/static';
+import { loadTemplates, resolveTokens, type TemplateFs } from '../../library/templates';
+import palettes from '../../../design-system/palettes.json';
+
+const enc = (s: string) => new TextEncoder().encode(s);
+const tree = (files: Record<string, string | Uint8Array>): Tree =>
+  new Map(Object.entries(files).map(([f, v]) => [f, typeof v === 'string' ? enc(v) : v]));
+const page = (head: string, body = '') => `<!doctype html><html><head>${head}</head><body>${body}</body></html>`;
+const G = palettes.gateFixtures;
+const root = (bg: string, text: string, muted: string, brand: string) => `:root{--color-bg:${bg};--color-text:${text};--color-muted:${muted};--color-brand:${brand}}`;
+const GOOD_COLOURS = root(G.paper, G.body, G.muted, G.navy);
+
+describe('composed pages from the real templates pass every static gate', () => {
+  const fsAdapter: TemplateFs = {
+    list: (dir) => readdirSync(dir).filter((n) => statSync(path.join(dir, n)).isDirectory()).sort().map((n) => path.join(dir, n)),
+    read: (f) => readFileSync(f, 'utf8'),
+  };
+  const templates = loadTemplates(path.resolve('templates'), fsAdapter);
+  const primitives = readFileSync(path.resolve('design-system/tokens.css'), 'utf8');
+  // Colours come from the compiler, so drop the template's own colour and font declarations to avoid duplicates.
+  const nonPalette = (tokens: Record<string, string>) =>
+    Object.entries(tokens).filter(([k]) => !/^--(color-|font-display|font-body|radius-md|font-size-sm|space-[0-9])/.test(k)).map(([k, v]) => `${k}:${v};`).join('');
+
+  for (const template of templates) for (const variant of template.manifest.variants) {
+    it(`${template.manifest.id} / ${variant} publishes`, () => {
+      const tokens = resolveTokens(template.tokens, variant);
+      const { css } = compileTokenPatch({ preset: 'minimal', color: { brand: tokens['--color-brand'] }, type: {} });
+      const sections = template.sources.map((s) => s.body).join('\n');
+      const html = page(`<style>${primitives}\n${css}\n:root{${nonPalette(tokens)}}</style>`, sections);
+      const results = runStaticGates(tree({ 'index.html': html }));
+      for (const result of results) expect(result.pass, `${result.gate}: ${result.detail} (${result.value})`).toBe(true);
+    });
+  }
+});
+
+describe('contrast gate', () => {
+  it('passes a declared, hex palette that meets 4.5:1', () => {
+    expect(contrastGate(tree({ 'index.html': page(`<style>${GOOD_COLOURS}</style>`) })).pass).toBe(true);
+  });
+
+  it('blocks a page whose text falls below 4.5:1, and names the pair', () => {
+    const bad = page(`<style>${root(G.paper, G.pale, G.muted, G.navy)}</style>`);
+    const result = contrastGate(tree({ 'index.html': bad }));
+    expect(result.pass).toBe(false);
+    expect(result.detail).toContain('text/bg');
+  });
+
+  it('checks the muted and brand pairs as well as text', () => {
+    expect(contrastGate(tree({ 'index.html': page(`<style>${root(G.paper, G.body, G.faint, G.navy)}</style>`) })).detail).toContain('muted/bg');
+    expect(contrastGate(tree({ 'index.html': page(`<style>${root(G.paper, G.body, G.muted, G.faint)}</style>`) })).detail).toContain('brand/bg');
+  });
+
+  it('refuses to verify a colour that is not hex, or one declared twice with different values', () => {
+    expect(contrastGate(tree({ 'index.html': page(`<style>${root('white', G.shortBlack, G.mid, G.shortBlue)}</style>`) })).pass).toBe(false);
+    expect(contrastGate(tree({ 'index.html': page(`<style>${GOOD_COLOURS} :root{--color-bg:${G.black}}</style>`) })).pass).toBe(false);
+  });
+
+  it('blocks publish with PublishBlocked, not a silent pass', () => {
+    const bad = page(`<style>${root(G.paper, G.faint, G.muted, G.navy)}</style>`);
+    expect(() => assertPublishable(tree({ 'index.html': bad }))).toThrow(PublishBlocked);
+  });
+});
+
+describe('bundle budgets (gzip KiB)', () => {
+  // SHA-256 counter output is deterministic and effectively incompressible, so gzip size tracks raw size.
+  const noisy = (bytes: number) => {
+    const out = new Uint8Array(bytes);
+    for (let block = 0; block * 32 < bytes; block += 1) {
+      const digest = createHash('sha256').update(String(block)).digest();
+      out.set(digest.subarray(0, Math.min(32, bytes - block * 32)), block * 32);
+    }
+    return out;
+  };
+
+  it('js: 10 KiB of noise passes a 40 KiB budget, 60 KiB fails', () => {
+    expect(jsBudgetGate(tree({ 'app.js': noisy(10 * 1024) })).pass).toBe(true);
+    expect(jsBudgetGate(tree({ 'app.js': noisy(60 * 1024) })).pass).toBe(false);
+  });
+
+  it('js counts inline scripts too, not only files', () => {
+    expect(jsBudgetGate(tree({ 'index.html': page(`<script>${Buffer.from(noisy(60 * 1024)).toString('base64')}</script>`) })).pass).toBe(false);
+  });
+
+  it('css: 4 KiB passes a 25 KiB budget, 60 KiB fails', () => {
+    expect(cssBudgetGate(tree({ 'a.css': noisy(4 * 1024) })).pass).toBe(true);
+    expect(cssBudgetGate(tree({ 'a.css': noisy(60 * 1024) })).pass).toBe(false);
+  });
+});
+
+describe('asset count gate (limit 40)', () => {
+  const imgs = (n: number) => page('', Array.from({ length: n }, (_, i) => `<img src="/a${i}.webp">`).join(''));
+  it('40 distinct assets pass, 41 fail', () => {
+    expect(assetCountGate(tree({ 'index.html': imgs(40) })).pass).toBe(true);
+    expect(assetCountGate(tree({ 'index.html': imgs(41) })).pass).toBe(false);
+  });
+
+  it('counts a repeated reference once', () => {
+    const html = page('', '<img src="/x.webp"><img src="/x.webp"><script src="/x.webp"></script>');
+    expect(assetCountGate(tree({ 'index.html': html })).value).toBe(1);
+  });
+});
+
+describe('prefers-reduced-motion gate', () => {
+  it('passes a page with no motion', () => {
+    expect(reducedMotionGate(tree({ 'index.html': page('<style>.a{color:red}</style>') })).pass).toBe(true);
+  });
+
+  it('blocks motion with no reduced-motion block', () => {
+    expect(reducedMotionGate(tree({ 'index.html': page('<style>.a{transition:transform .3s}</style>') })).pass).toBe(false);
+  });
+
+  it('blocks a reduced-motion block that does not switch the motion off', () => {
+    const css = '.a{animation:spin 1s}@media (prefers-reduced-motion: reduce){.a{color:red}}';
+    expect(reducedMotionGate(tree({ 'a.css': css })).pass).toBe(false);
+  });
+
+  it('passes motion that is switched off under reduce, including nested rules', () => {
+    const css = '.a{transition:transform .3s}@media (prefers-reduced-motion: reduce){.a{transition:none}.b{color:red}}';
+    expect(reducedMotionGate(tree({ 'a.css': css })).pass).toBe(true);
+  });
+
+  it('extracts media bodies with nested braces intact', () => {
+    expect(mediaBodies('@media (x){.a{b:c}} .z{}', /@media\s*\(x\)/)).toEqual(['.a{b:c}']);
+  });
+});
