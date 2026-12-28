@@ -8,7 +8,7 @@ import type { AssetCache, AssetEgress, AssetFetch, AssetStore, AssetTelemetry } 
 export type { AssetBody, AssetCache, AssetEgress, AssetEgressLease, AssetFetch, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetNotModified, AssetPutOptions, AssetRange, AssetReadMetadata, AssetReadOptions, AssetStore, AssetTelemetry, AssetTelemetryEvent } from './types';
 export { CachedAssetStore, cacheKey, CACHE_ORIGIN } from './cache';
 export { D1AssetEgress, DEFAULT_ASSET_EGRESS_CAPS } from './egress';
-export { AssetDeleteBatchError, AssetDeleteContinuationError, AssetDeleteListingError, AssetDeleteQueueError, ExternalFetchBudget, MAX_DELETE_OPERATIONS } from './supabase';
+export { AssetDeleteBatchError, AssetDeleteContinuationError, AssetDeleteListingError, AssetDeleteQueueError, ExternalFetchBudget, MAX_DELETE_OPERATIONS, isSupabaseServiceRoleKey } from './supabase';
 export type { AssetDeleteListMessage, AssetDeleteMessage, AssetDeleteQueue, AssetDeleteQueueMessage } from './supabase';
 export { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from './memory';
 export { AssetEgressCapError, AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetCacheControl, assetHeaders, assetKey, assetKind, assetResponse, filenameHash, isHashedAssetKey, sha256 } from './utils';
@@ -24,11 +24,8 @@ export interface AssetStoreEnv {
   ASSETS?: R2Binding;
   DB?: D1Binding;
   SUPABASE_URL?: string;
-  SUPABASE_SERVICE_KEY?: string;
-  SUPABASE_SERVICE_ROLE_KEY?: string;
-  SUPABASE_KEY?: string;
-  SUPABASE_ANON_KEY?: string;
-  SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_ASSET_PUBLIC_READ?: string | boolean;
+  SUPABASE_ASSET_READ_KEY?: string;
   SUPABASE_ASSET_BUCKET?: string;
   SUPABASE_STORAGE_BUCKET?: string;
   ASSET_ORIGIN_MISS_CAP?: string | number;
@@ -85,15 +82,18 @@ export function createAssetStore(env: AssetStoreEnv, dependencies: AssetStoreDep
     return new CachedAssetStore(dependencies.memory ?? new MemoryAssetStore(), { ...common, egress: dependencies.egress ?? new MemoryAssetEgress() });
   }
   if (selection !== 'supabase') throw new Error(`Unsupported ASSET_STORE: ${selection}`);
+  const configuredPublic = env.SUPABASE_ASSET_PUBLIC_READ;
+  const publicRead = configuredPublic === undefined || configuredPublic === '' ? !env.SUPABASE_ASSET_READ_KEY : configuredPublic === true || String(configuredPublic).toLowerCase() === 'true';
   const config = dependencies.supabase ?? {
     url: env.SUPABASE_URL ?? '',
-    key: env.SUPABASE_SERVICE_KEY ?? env.SUPABASE_SERVICE_ROLE_KEY ?? env.SUPABASE_KEY ?? env.SUPABASE_ANON_KEY ?? env.SUPABASE_PUBLISHABLE_KEY ?? '',
+    publicRead,
+    readKey: env.SUPABASE_ASSET_READ_KEY,
     bucket: env.SUPABASE_ASSET_BUCKET ?? env.SUPABASE_STORAGE_BUCKET,
     fetch: dependencies.fetch,
     budget: dependencies.budget,
     queue: dependencies.queue ?? dependencies.deleteQueue ?? env.ASSET_DELETE_QUEUE ?? env.DELETE_QUEUE,
   };
-  if (!config.url || !config.key) throw new Error('ASSET_STORE=supabase requires SUPABASE_URL and a Supabase asset key');
+  if (!config.url) throw new Error('ASSET_STORE=supabase requires SUPABASE_URL');
   const db = dependencies.db ?? env.DB;
   const egress = dependencies.egress ?? (db ? new D1AssetEgress(db, { maxOriginMisses: configuredNumber(env.ASSET_ORIGIN_MISS_CAP), maxEgressBytes: configuredNumber(env.ASSET_EGRESS_BYTES_CAP) }) : undefined);
   if (!egress) throw new Error('ASSET_STORE=supabase requires D1 egress metering (or an injected test meter)');

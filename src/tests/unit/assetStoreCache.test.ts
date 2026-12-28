@@ -234,7 +234,7 @@ describe('Phase 3 structural cache and egress', () => {
     const memory = createAssetStore({ ASSET_STORE: 'memory' }, { cache, egress });
     expect(memory).toBeInstanceOf(CachedAssetStore); expect(memory.inner).toBeInstanceOf(MemoryAssetStore);
     expect(() => createAssetStore({ ASSET_STORE: 'unknown' }, { cache })).toThrow(/Unsupported/);
-    expect(() => createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache })).toThrow(/D1 egress/);
+    expect(() => createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache })).toThrow(/D1 egress/);
     const r2 = { put: vi.fn(), get: vi.fn(), head: vi.fn(), list: vi.fn(), delete: vi.fn() };
     const selected = createAssetStore({ ASSET_STORE: 'r2', R2_ASSETS: r2 }, { cache, egress });
     expect(selected).toBeInstanceOf(CachedAssetStore); expect(selected.inner).not.toBe(r2);

@@ -41,6 +41,7 @@
     "check:colors": "node scripts/check-raw-color-literals.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:assets": "tsx scripts/check-published-assets.ts",
+    "test:assets:supabase": "tsx scripts/test-supabase-assets.ts",
     "check:cloudflare": "wrangler deploy --dry-run --env=\"\"",
     "check:cloudflare:edge": "wrangler deploy --dry-run --env production && wrangler deploy --dry-run --config workers/tenant-router/wrangler.jsonc && wrangler deploy --dry-run --config workers/deploy-api/wrangler.jsonc && wrangler deploy --dry-run --config workers/webhook-in/wrangler.jsonc && wrangler deploy --dry-run --config workers/oauth-callback/wrangler.jsonc",
     "check:deps": "node scripts/check-runtime-deps.mjs",

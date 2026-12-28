@@ -45,6 +45,7 @@ describe('Phase 3 Supabase fetch backend', () => {
     const fetcher = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
       if (init.method === 'POST' && url.includes('/object/list/')) {
         const payload = JSON.parse(String(init.body));
+        if (payload.offset > 0) return new Response('[]');
         if (payload.prefix === 'apps/a/v1') return new Response(JSON.stringify([{ name: 'nested', id: null }, { name: 'main.abcdef12.js', id: 'file' }]));
         return new Response(JSON.stringify([{ name: 'other.12345678.css', id: 'file2' }]));
       }
@@ -64,6 +65,65 @@ describe('Phase 3 Supabase fetch backend', () => {
     expect(deletions.every(([, init]) => init.body === undefined)).toBe(true);
   });
 
+  it('uses public object URLs and sends no Supabase credentials from the router factory', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'ignored-service-role' }, { cache, egress, fetch: fetcher });
+    expect(await body(await store.get(key))).toBe('abcdef');
+    expect(fetcher.mock.calls[0][0]).toBe(`https://project.supabase.co/storage/v1/object/public/assets/${key}`);
+    const requestHeaders = new Headers(fetcher.mock.calls[0][1].headers);
+    expect(requestHeaders.has('apikey')).toBe(false); expect(requestHeaders.has('authorization')).toBe(false);
+    await expect(store.put(key, new ArrayBuffer(0), { contentType: 'application/javascript' })).rejects.toThrow(/explicit storage-scoped write key/);
+  });
+
+  it('rejects service-role keys for reads but permits an explicitly scoped read key', async () => {
+    const token = `header.${btoa(JSON.stringify({ role: 'service_role' }))}.signature`;
+    expect(() => new SupabaseAssetStore({ url: 'https://project.supabase.co', publicRead: false, readKey: token })).toThrow(/service-role/);
+    const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers }));
+    const store = new SupabaseAssetStore({ url: 'https://project.supabase.co', publicRead: false, readKey: 'scoped-read', fetch: fetcher });
+    await store.get(key);
+    expect(new Headers(fetcher.mock.calls[0][1].headers).get('authorization')).toBe('Bearer scoped-read');
+  });
+
+  it('recognizes Supabase 400 object-not-found responses without hiding unrelated 400s', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ statusCode: '404', error: 'not_found', message: 'Object not found' }), { status: 400 })).mockResolvedValueOnce(new Response(JSON.stringify({ statusCode: '400', error: 'invalid', message: 'Invalid key' }), { status: 400 }));
+    const { store } = setup(fetcher);
+    expect(await store.get(key)).toBeNull();
+    await expect(store.get(key)).rejects.toThrow(/Supabase asset read failed \(400\)/);
+  });
+
+  it('slices a full response when Supabase ignores Range and reports full origin bytes', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers }));
+    const { store } = setup(fetcher);
+    const range = await store.get(key, { offset: 1, length: 2 });
+    expect(range).toMatchObject({ status: 206, size: 6, transferredBytes: 6, range: { offset: 1, length: 2 } });
+    expect(await body(range)).toBe('bc');
+  });
+
+  it('falls back to GET for unsupported HEAD and reports discarded bytes to egress', async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method === 'HEAD' ? new Response(null, { status: 405 }) : new Response('abcdef', { headers }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache, egress, fetch: fetcher });
+    expect(await store.head(key)).toMatchObject({ size: 6, transferredBytes: 6 });
+    expect(fetcher.mock.calls.map(([, init]) => init.method)).toEqual(['HEAD', 'GET']);
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 6 });
+  });
+
+  it('uses a one-byte ranged GET when HEAD omits size and reports only that egress', async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => init.method === 'HEAD' ? new Response(null, { headers: { 'Content-Type': 'application/javascript' } }) : new Response('a', { status: 206, headers: { 'Content-Type': 'application/javascript', 'Content-Length': '1', 'Content-Range': 'bytes 0-0/6' } }));
+    const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache, egress, fetch: fetcher });
+    expect(await store.head(key)).toMatchObject({ size: 6, transferredBytes: 1 });
+    expect(new Headers(fetcher.mock.calls[1][1].headers).get('range')).toBe('bytes=0-0');
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 1 });
+  });
+
+  it('corrects a generic octet-stream response for known published extensions', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('abcdef', { headers: { ...headers, 'Content-Type': 'application/octet-stream' } }));
+    const { store } = setup(fetcher);
+    expect(await store.head(key)).toMatchObject({ contentType: 'application/javascript' });
+  });
+
   it('maps URL keys to hostname-isolated Supabase object paths', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
     const { store } = setup(fetcher);
@@ -78,7 +138,7 @@ describe('Phase 3 Supabase fetch backend', () => {
   it('factory wrapping prevents direct fetch on a hit and counts a miss once', async () => {
     const fetcher = vi.fn().mockImplementation(async () => new Response('abcdef', { headers }));
     const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
-    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache, egress, fetch: fetcher });
     const match = vi.spyOn(cache, 'match');
     expect(await body(await store.get(key))).toBe('abcdef'); expect(await body(await store.get(key))).toBe('abcdef');
     expect(fetcher).toHaveBeenCalledOnce(); expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)]]);
@@ -88,7 +148,7 @@ describe('Phase 3 Supabase fetch backend', () => {
   it('caches a 304 validator without pretending it contains a body or HEAD size', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"etag"' } })).mockResolvedValueOnce(new Response('abcdef', { headers }));
     const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress();
-    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache, egress, fetch: fetcher });
     expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
     expect(await store.get(key, undefined, { ifNoneMatch: '"etag"' })).toMatchObject({ status: 304, body: null });
     expect(fetcher).toHaveBeenCalledOnce();
@@ -98,7 +158,7 @@ describe('Phase 3 Supabase fetch backend', () => {
   it('counts each Supabase HEAD origin call against the same tenant allowance', async () => {
     const fetcher = vi.fn().mockImplementation(async () => new Response(null, { headers }));
     const cache = new MemoryAssetCache(); const egress = new MemoryAssetEgress({ maxOriginMisses: 1 });
-    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache, egress, fetch: fetcher });
+    const store = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache, egress, fetch: fetcher });
     expect(await store.head(key)).toMatchObject({ size: 6 }); expect(await store.head(key)).toMatchObject({ size: 6 });
     await expect(store.head('apps/a/v1/other.abcdef12.js')).rejects.toBeInstanceOf(AssetEgressCapError);
     await expect(store.get('apps/a/v1/other.abcdef12.js')).rejects.toBeInstanceOf(AssetEgressCapError);

@@ -202,7 +202,9 @@ export class CachedAssetStore implements AssetStore {
     let result: AssetMetadata | null;
     try { result = await this.inner.head(key, conditions); }
     catch (error) { await lease.finish(0); throw error; }
-    await lease.finish(0);
+    const transferred = result?.transferredBytes ?? 0;
+    await lease.finish(transferred);
+    if (transferred > (lease.remainingBytes ?? Infinity)) throw new AssetEgressCapError(appIdForKey(key));
     if (!result) return null;
     const metadata = metadataFor(key, result);
     if (metadata.status !== 304 || metadata.size > 0) await this.store(key, metadata);

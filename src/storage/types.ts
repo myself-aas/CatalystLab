@@ -46,6 +46,8 @@ export interface AssetReadMetadata {
 
 export interface AssetMetadata extends AssetReadMetadata {
   contentType: string;
+  /** Nonzero only when a HEAD fallback had to GET and discard the body. */
+  transferredBytes?: number;
 }
 
 export interface AssetBody extends AssetReadMetadata {
@@ -57,7 +59,7 @@ export interface AssetBody extends AssetReadMetadata {
 export interface AssetNotModified extends AssetReadMetadata {
   status: 304;
   body: null;
-  transferredBytes?: 0;
+  transferredBytes?: number;
 }
 
 export type AssetGetResult = AssetBody | AssetNotModified;
@@ -66,7 +68,7 @@ export type AssetKind = 'asset' | 'html';
 
 export interface AssetEgressLease {
   readonly remainingBytes?: number;
-  /** Zero for HEAD, 304, not found and errors with no transferred body. */
+  /** Zero for normal HEAD/304/not-found; a HEAD fallback that GETs and discards must report those bytes. */
   finish(bytes: number): Promise<void>;
 }
 

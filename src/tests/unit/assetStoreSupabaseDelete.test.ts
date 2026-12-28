@@ -45,13 +45,25 @@ describe('Phase 3 Supabase bounded deletion queue', () => {
     expect(fetcher.mock.calls.filter(([, init]) => init.method === 'DELETE')).toHaveLength(200);
   });
 
+  it('continues pagination when Supabase caps a requested 100-item page at 50', async () => {
+    const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+      const payload = JSON.parse(String(init.body)) as { offset: number; limit: number };
+      return new Response(JSON.stringify(files(200).slice(payload.offset, payload.offset + Math.min(payload.limit, 50)).map(object)));
+    });
+    const send = vi.fn().mockResolvedValue(undefined);
+    await store(fetcher, { send }).deletePrefix(prefix);
+    const messages = send.mock.calls.map(([message]) => message) as AssetDeleteQueueMessage[];
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(deleteMessages(messages).flatMap((message) => message.keys)).toHaveLength(200);
+  });
+
   it('caps sendBatch groups at 40 messages as well as 40 keys per message', async () => {
     const fetcher = listFetch(files(1601)); const sendBatch = vi.fn().mockResolvedValue(undefined);
     await store(fetcher, { sendBatch }).deletePrefix(prefix);
     const groups = sendBatch.mock.calls.map(([batch]) => batch) as { body: AssetDeleteQueueMessage }[][];
     expect(groups.map((group) => group.length)).toEqual([40, 1]);
     expect(groups.flat().every(({ body }) => 'keys' in body && body.keys.length <= 40)).toBe(true);
-    expect(fetcher).toHaveBeenCalledTimes(17);
+    expect(fetcher).toHaveBeenCalledTimes(18);
   });
 
   it('reports a partial failure and resumes only failed/unattempted keys; 404 is idempotent', async () => {
@@ -113,7 +125,8 @@ describe('Phase 3 Supabase bounded deletion queue', () => {
 
   it('continues deep listings across queue messages without exceeding 40 list calls', async () => {
     const fetcher = vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
-      const payload = JSON.parse(String(init.body)) as { prefix: string };
+      const payload = JSON.parse(String(init.body)) as { prefix: string; offset: number };
+      if (payload.offset > 0) return new Response('[]');
       if (payload.prefix === 'apps/a/v1') return new Response(JSON.stringify(Array.from({ length: 41 }, (_, index) => ({ name: `folder-${index}`, id: null }))));
       return new Response('[]');
     });
@@ -121,14 +134,14 @@ describe('Phase 3 Supabase bounded deletion queue', () => {
     await store(fetcher, { send }).deletePrefix(prefix);
     expect(fetcher).toHaveBeenCalledTimes(40);
     const messages = send.mock.calls.map(([message]) => message) as AssetDeleteQueueMessage[];
-    expect(messages).toHaveLength(2); expect(messages.every((message) => 'folder' in message && message.type === 'asset-delete-list')).toBe(true);
+    expect(messages).toHaveLength(3); expect(messages.every((message) => 'folder' in message && message.type === 'asset-delete-list')).toBe(true);
     for (const message of messages) await store(fetcher, { send }).processDeleteMessage(message);
-    expect(fetcher).toHaveBeenCalledTimes(42);
+    expect(fetcher).toHaveBeenCalledTimes(43);
   });
 
   it('exposes the same queue consumer through the structural factory seam', async () => {
     const fetcher = listFetch([]); const queue = { send: vi.fn().mockResolvedValue(undefined) };
-    const backend = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_KEY: 'test' }, { cache: new MemoryAssetCache(), egress: new MemoryAssetEgress(), fetch: fetcher as AssetFetch, queue });
+    const backend = createAssetStore({ ASSET_STORE: 'supabase', SUPABASE_URL: 'https://project.supabase.co' }, { cache: new MemoryAssetCache(), egress: new MemoryAssetEgress(), fetch: fetcher as AssetFetch, queue, supabase: { url: 'https://project.supabase.co', writeKey: 'test', fetch: fetcher as AssetFetch, queue } });
     await expect(processAssetDeleteMessage(backend, { type: 'asset-delete', prefix, keys: [] })).resolves.toBeUndefined();
   });
 });
