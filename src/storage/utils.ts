@@ -3,9 +3,12 @@ import type { AssetGetOptions, AssetKind, AssetMetadata, AssetRange, AssetReadMe
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 /** Unhashed non-HTML objects are never cached: a stable URL can go stale. */
 export const NO_CACHE_CONTROL = 'no-cache';
-/** HTML is cached briefly, and only for its own entry document. This TTL is separate from the immutable hashed-asset policy. */
+/** HTML TTL. The Cache API honours s-maxage for expiry, so the stored entry carries this value; clients never see it. */
 export const HTML_TTL_SECONDS = 10;
-export const HTML_CACHE_CONTROL = `public, s-maxage=${HTML_TTL_SECONDS}, stale-while-revalidate=60`;
+/** Client-facing policy for HTML: browsers revalidate every load (the ETag makes that a cheap 304). Deploy visibility depends on this. */
+export const HTML_CACHE_CONTROL = 'no-cache';
+/** Stored only on the Cache API entry, where it sets the 10 s expiry. Never sent to clients. stale-while-revalidate is not supported by the Cache API, so it is not set. */
+export const HTML_STORE_CONTROL = `public, s-maxage=${HTML_TTL_SECONDS}`;
 export const MAX_PUBLISHED_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_PUBLISHED_FILES = 1000;
 /** Supabase Storage classic list cap per call; verified against a populated prefix. */

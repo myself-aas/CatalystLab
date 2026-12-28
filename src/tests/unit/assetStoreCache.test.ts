@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, CachedAssetStore, DRAIN_CACHE_MAX, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, assetKey, assetResponse, cacheKey, createAssetStore } from '../../storage';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, CachedAssetStore, DRAIN_CACHE_MAX, HTML_CACHE_CONTROL, HTML_STORE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, assetKey, assetResponse, cacheKey, createAssetStore } from '../../storage';
 import { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
 import type { AssetGetResult } from '../../storage/types';
 import { sliceBody } from '../../storage/utils';
@@ -197,7 +197,7 @@ describe('Phase 3 structural cache and egress', () => {
     // A put invalidates; it does not write a new HTML entry, so the next GET always reflects origin.
     expect(await cache.match(url)).toBeUndefined();
     expect(await text(await store.get(url))).toContain('first');
-    expect((await cache.match(url))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    expect((await cache.match(url))?.headers.get('cache-control')).toBe(HTML_STORE_CONTROL);
     await store.put(url, bytes('<!doctype html><title>second</title>'), { contentType: 'text/html', cacheControl: IMMUTABLE_CACHE_CONTROL });
     expect(await cache.match(url)).toBeUndefined();
     expect(await text(await store.get(url))).toContain('second');
@@ -205,13 +205,23 @@ describe('Phase 3 structural cache and egress', () => {
     const disguised = 'https://alice.catalystlab.tech/main.abcdef12.js';
     await store.put(disguised, bytes('<html>still html</html>'), { contentType: 'text/html; charset=utf-8', cacheControl: IMMUTABLE_CACHE_CONTROL });
     expect(await text(await store.get(disguised))).toContain('still html');
-    expect((await cache.match(disguised))?.headers.get('cache-control')).toBe(HTML_CACHE_CONTROL);
+    expect((await cache.match(disguised))?.headers.get('cache-control')).toBe(HTML_STORE_CONTROL);
   });
 
-  it('keeps the HTML TTL separate from the immutable policy: short, revalidating, and never max-age', () => {
-    expect(HTML_CACHE_CONTROL).toBe('public, s-maxage=10, stale-while-revalidate=60');
-    expect(HTML_CACHE_CONTROL).not.toContain('immutable');
-    expect(HTML_CACHE_CONTROL).not.toContain('max-age=31536000');
+  it('stores HTML with the 10 s expiry, but gives clients no-cache on every read, hit or miss', async () => {
+    const { inner, cache, store } = setup();
+    const document = 'https://alice.catalystlab.tech/index.html';
+    await inner.put(document, bytes('<!doctype html><title>ok</title>'), { contentType: 'text/html' });
+    const miss = await store.get(document);
+    expect(miss?.cacheControl).toBe(HTML_CACHE_CONTROL);
+    // The stored entry carries the TTL; the Cache API uses s-maxage for expiry and ignores stale-while-revalidate.
+    const stored = await cache.match(document);
+    expect(stored?.headers.get('cache-control')).toBe('public, s-maxage=10');
+    expect(stored?.headers.get('cache-control')).not.toContain('stale-while-revalidate');
+    expect(HTML_CACHE_CONTROL).toBe('no-cache');
+    const hit = await store.get(document);
+    expect(hit?.cacheControl).toBe(HTML_CACHE_CONTROL);
+    expect(assetHeaders(document, hit!).get('cache-control')).toBe('no-cache');
   });
 
   it('never caches an unhashed non-HTML object, even though HTML is now cacheable', async () => {

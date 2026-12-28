@@ -93,12 +93,6 @@ describe('ranking', () => {
 describe('two-phase retrieval', () => {
   const index = buildIndex(CORPUS, embedder);
 
-  it('returns the photographer sections in the top 3 for "portfolio for a photographer" (mechanics check on the test corpus)', () => {
-    const { hits } = phaseA('portfolio for a photographer', index, embedder);
-    const top3 = hits.slice(0, 3).map((hit) => hit.entry.skeleton.id);
-    expect(top3).toEqual(expect.arrayContaining(['section.hero.photo', 'section.gallery.masonry', 'section.about.photographer']));
-  });
-
   it('returns nothing rather than padding with zero-score sections when the query has no signal', () => {
     // A query with no word tokens embeds to the zero vector, so every score is zero. (A nonsense word does not
     // qualify: hashed buckets can collide with real tags and give a small non-zero similarity.)

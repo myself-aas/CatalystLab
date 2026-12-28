@@ -1,6 +1,6 @@
 import type { AssetBody, AssetCache, AssetEgress, AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetRange, AssetReadOptions, AssetStore, AssetTelemetry } from './types';
 import { MemoryAssetCache } from './memory';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countStoredObjects, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sliceBody, validateKey, validatePrefix } from './utils';
+import { HTML_STORE_CONTROL, AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, countStoredObjects, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sliceBody, validateKey, validatePrefix } from './utils';
 
 export { DRAIN_CACHE_MAX } from './utils';
 
@@ -49,7 +49,8 @@ async function cachedValue(key: string, response: Response): Promise<CachedValue
 function cacheHeaders(key: string, value: AssetMetadata, kind: CacheKind): Headers {
   const headers = new Headers();
   headers.set('Content-Type', value.contentType);
-  headers.set('Cache-Control', metadataFor(key, value).cacheControl);
+  // HTML entries store the TTL header; the client-facing policy is applied when the entry is read back.
+  headers.set('Cache-Control', kind === 'html' ? HTML_STORE_CONTROL : metadataFor(key, value).cacheControl);
   headers.set('ETag', value.etag);
   headers.set(SIZE_HEADER, String(value.size));
   headers.set(KIND_HEADER, kind);
