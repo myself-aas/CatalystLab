@@ -1,8 +1,8 @@
 import type { AssetCache, AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
-import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, bytesOf, countStoredObjects, sha256 } from '../storage/utils';
-import { PublishBlocked, UNTEMPLATED_BUDGETS, assertPublishable, templateBudgets, type Tree } from '../gates';
+import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, countStoredObjects, sha256 } from '../storage/utils';
+import { PublishBlocked, UNTEMPLATED_BUDGETS, assertPublishableFacts, measureFile, templateBudgets, type FileFacts } from '../gates';
 import { cacheKey } from '../storage/cache';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
@@ -186,38 +186,11 @@ async function postdeploy(version: VersionRecord, dependencies: PublishDependenc
   catch { return 'pending'; }
 }
 
-/** Only the text types the static gates read are loaded at activation. */
-const GATED_TEXT = /\.(?:html?|css|m?js)$/i;
-function oversize(bytes: number): GateReport {
-  return { gate: 'gated-bytes', value: bytes, limit: MAX_GATED_BYTES, detail: 'text and script bytes exceed the gate read bound; the version was refused before its bundle was read in full' };
-}
-/** Bound on bytes read per gated activation: each read is storage egress, the first budget ceiling. Oversize is refused, never partly gated. */
-export const MAX_GATED_BYTES = 2 * 1024 * 1024;
-
-/** A refusal report. `gated-bytes` is a read bound, not a static gate, so it is not in the GateResult union. */
+/** A refusal report. Every refusal names the gate that failed; the 422 body carries the measured value and limit. */
 type GateReport = { gate: string; value: number | string; limit: number | string; detail: string };
 
 function gatesBlocked(failing: readonly GateReport[]): Response {
   return json(422, { ok: false, error: 'Publish blocked by quality gates.', gates: failing.map((g) => ({ gate: g.gate, value: g.value, limit: g.limit, detail: g.detail })) });
-}
-
-async function gateTree(store: AssetStore | undefined, appId: string, versionId: string, paths: string[]): Promise<{ ok: true; tree: Tree } | { ok: false; response: Response }> {
-  if (!store) return { ok: false, response: fail(503, 'Service misconfigured: the asset store binding is not configured.') };
-  const tree = new Map<string, Uint8Array>();
-  let total = 0;
-  try {
-    for (const path of paths.filter((item) => GATED_TEXT.test(item))) {
-      const got = await store.get(assetKey(appId, versionId, path));
-      if (!got || got.body === null || !('body' in got)) return { ok: false, response: fail(502, 'Asset storage could not read the version for quality gating.') };
-      const bytes = await bytesOf(got.body);
-      total += bytes.byteLength;
-      if (total > MAX_GATED_BYTES) return { ok: false, response: gatesBlocked([oversize(total)]) };
-      tree.set(path, bytes);
-    }
-  } catch {
-    return { ok: false, response: fail(502, 'Asset storage could not read the version for quality gating.') };
-  }
-  return { ok: true, tree };
 }
 
 async function activation(request: Request, appId: string, id: string, dependencies: PublishDependencies): Promise<Response> {
@@ -229,7 +202,7 @@ async function activation(request: Request, appId: string, id: string, dependenc
   if (current.status === 'superseded') return fail(409, 'A newer version is already active.');
   if (current.status === 'active') return json(200, { ok: true, version: publicVersion(current), postdeploy: await postdeploy(current, dependencies) });
   if (!complete(current)) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
-  const files = (await dependencies.db.prepare('SELECT path, size_bytes, uploaded_at FROM version_manifest WHERE version_id = ? ORDER BY path').bind(id).all<{ path: string; size_bytes: number; uploaded_at: number | null }>()).results;
+  const files = (await dependencies.db.prepare('SELECT path, size_bytes, uploaded_at, gate_facts FROM version_manifest WHERE version_id = ? ORDER BY path').bind(id).all<{ path: string; size_bytes: number; uploaded_at: number | null; gate_facts: string | null }>()).results;
   if (!files.some((file) => file.path === current.entry)) return fail(400, `entry HTML is missing: ${current.entry}`);
   if (files.length !== current.file_count || files.some((file) => file.uploaded_at === null) || files.reduce((sum, file) => sum + file.size_bytes, 0) !== current.size_bytes) return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
   if (!dependencies.store) return fail(503, 'Service misconfigured: the asset store binding is not configured.');
@@ -241,19 +214,16 @@ async function activation(request: Request, appId: string, id: string, dependenc
     if (error instanceof AssetSubrequestLimitError) return fail(503, 'Asset storage listing allowance exceeded.', { 'Retry-After': '60' });
     return fail(502, 'Asset storage could not verify version completeness.');
   }
-  // Phase 13 publish gate, for every version. Budget and asset-count gates protect egress and need no tokens. Contrast
-  // needs the design tokens a template declares, so it runs only for template-built versions.
+  // Phase 13 publish gate, for every version. It decides from facts measured at upload, so it reads nothing from storage.
+  // Budget and asset-count gates run for all versions. Contrast needs the tokens a template declares, so only templates get it.
   const templated = current.template_id !== null;
   const budgets = templated ? templateBudgets(current.template_id!) : UNTEMPLATED_BUDGETS;
   if (!budgets) return fail(409, 'The version template is no longer valid; the version cannot be gated.');
-  // Refuse from declared sizes before reading anything, so an oversize upload costs no storage egress.
-  const gatedFiles = files.filter((file) => GATED_TEXT.test(file.path));
-  const declaredBytes = gatedFiles.reduce((sum, file) => sum + file.size_bytes, 0);
-  if (declaredBytes > MAX_GATED_BYTES) return gatesBlocked([oversize(declaredBytes)]);
-  const loaded = await gateTree(dependencies.store, appId, id, gatedFiles.map((file) => file.path));
-  if (!loaded.ok) return loaded.response;
+  if (files.some((file) => file.gate_facts === null)) return fail(409, 'Version predates measured gates: upload its files again as a new version.');
+  let facts: FileFacts[];
+  try { facts = files.map((file) => JSON.parse(file.gate_facts!) as FileFacts); } catch { return fail(409, 'Stored gate facts are unreadable; upload the version again.'); }
   try {
-    assertPublishable(loaded.tree, { budgets, contrast: templated });
+    assertPublishableFacts(facts, { budgets, contrast: templated });
   } catch (error) {
     if (error instanceof PublishBlocked) return gatesBlocked(error.failing);
     throw error;
@@ -352,6 +322,8 @@ async function upload(request: Request, appId: string, dependencies: PublishDepe
   if (file.uploaded_at !== null) return json(200, { ok: true, version: publicVersion(current), file: { path, sha256: digest, size: bytes.byteLength, alreadyUploaded: true } });
   if (current.status !== 'uploaded') return fail(409, 'An active or superseded version cannot accept new files.');
   try { await validateHtml(file, bytes, current.entry); } catch (error) { if (error instanceof AssetManifestError) return fail(400, manifestError(error)); throw error; }
+  // Measured from the verified bytes, so a client cannot misreport a file's weight any more than its hash.
+  const facts = JSON.stringify(await measureFile(path, new Uint8Array(bytes)));
   try { await dependencies.store.put(assetKey(appId, id, path), bytes, { contentType: file.content_type }); }
   catch { return fail(502, 'Asset storage write failed; retry the same file.'); }
   const now = dependencies.now?.() ?? Date.now(); const db = dependencies.db;
@@ -359,7 +331,7 @@ async function upload(request: Request, appId: string, dependencies: PublishDepe
     // Uploads record verified files only; explicit activation is the sole app-state writer.
     await db.batch([
       db.prepare("UPDATE versions SET uploaded_count = uploaded_count + 1 WHERE id = ? AND status = 'uploaded' AND EXISTS (SELECT 1 FROM version_manifest WHERE version_id = ? AND path = ? AND uploaded_at IS NULL)").bind(id, id, path),
-      db.prepare('UPDATE version_manifest SET uploaded_at = ? WHERE version_id = ? AND path = ? AND uploaded_at IS NULL').bind(now, id, path),
+      db.prepare('UPDATE version_manifest SET uploaded_at = ?, gate_facts = ? WHERE version_id = ? AND path = ? AND uploaded_at IS NULL').bind(now, facts, id, path),
     ]);
     const verified = await getVersion(db, appId, id);
     if (!verified) return fail(404, 'Version not found.');

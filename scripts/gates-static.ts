@@ -30,7 +30,7 @@ if (!budgets) {
   console.error(`Unknown template or invalid budgets: ${templateId}`);
   process.exit(2);
 }
-const results = runStaticGates(load(path.resolve(dir)), budgets);
+const results = await runStaticGates(await load(path.resolve(dir)), budgets);
 for (const result of results) {
   console.log(`${result.pass ? 'PASS' : 'FAIL'}  ${result.gate.padEnd(14)} ${String(result.value).padStart(8)} / ${result.limit}  ${result.detail}`);
 }
