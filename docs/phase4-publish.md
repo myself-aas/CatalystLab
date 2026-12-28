@@ -48,26 +48,38 @@ The CLI accepts a directory, `.zip`, `.tar`, `.tar.gz` or `.tgz`; it rejects sym
 
 The local Wrangler environment binds `DB`, `R2_ASSETS` and `PUBLISH_QUEUE`; R2 is local-only and is **not** a production switch. The local API still verifies real Supabase tokens unless a test injects a verifier; set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) through Wrangler’s local environment/secrets. The automated E2E uses real Miniflare D1/R2 and an injected verifier; it verifies 207 CLI API requests, `uploaded` and tenant `404` after all 200 files, and tenant `200` only after explicit activation. The **local-only** 5-second observation is measured from the final local upload through explicit activation; it proves neither edge propagation nor production CPU. Live timing and CPU must be measured separately.
 
-## One authorized operator session — no separate interruption
+## Operator session — first live deployment of Phases 2–5
 
-After local Phase 4 is ready, batch these five items in one session. Do not ask for them separately or put credentials in Git/chat.
+**Reported live state (operator, 2026-12-27T14:21Z):** the four Workers (`tenant-router`, `deploy-api`, `webhook-in`, `oauth-callback`) were deployed with Phase 1 code. Remote D1 has never been created. Phases 2–5 have only run against Miniflare. The live `tenant-router` has no `DB` binding, so every tenant request returns 404 and only `/__health` responds.
 
-1. **Phase 1:** swap `clab-ops-ci-v2` into exact GitHub `Production`, verify its ID/expiry/scopes, and rerun guarded routing 7/7. Follow [routing credential and live commands](routing.md); keep both old tokens active until proof passes.
-2. **Phase 2:** provision or locate remote `clab-control-plane`; record the real UUID. Insert it in `wrangler.d1.jsonc` and bind `DB` to that same database in both `workers/deploy-api/wrangler.jsonc` and `workers/tenant-router/wrangler.jsonc` (top-level production). Run `npm run db:migrate:control -- --remote` and record migration evidence. Do not fabricate an ID or reset remote data.
-3. **Phase 4:** create/locate Queue `clab-postdeploy` (`npx wrangler queues create clab-postdeploy` if absent); add top-level `PUBLISH_QUEUE` producer and consumer bindings to deploy-api (consumer `max_batch_size: 1`, `max_retries: 3`). Configure `SUPABASE_URL` and public auth key on deploy-api; configure a storage-scoped `SUPABASE_ASSET_WRITE_KEY` as a Wrangler secret on deploy-api only (`npx wrangler secret put SUPABASE_ASSET_WRITE_KEY --config workers/deploy-api/wrangler.jsonc --env=""`); configure `SUPABASE_URL` on tenant-router for public reads. Deploy deploy-api and tenant-router with the real D1 binding (`npx wrangler deploy --config workers/deploy-api/wrangler.jsonc --env=""` and `npx wrangler deploy --config workers/tenant-router/wrangler.jsonc --env=""`). In one terminal run `npx wrangler tail deploy-api --config workers/deploy-api/wrangler.jsonc --env="" --format pretty`; in another run the 200-file CLI fixture and record final-upload-to-root timing, request count, and **every** CPU value. Acceptance: <250 CLI API requests, root live within 5 seconds of final upload (including explicit activation), and no invocation above 10 ms CPU. The local 5-second assertion is not edge propagation proof; the live 10 ms CPU measurement remains the offline-blocked item. Run the manual Supabase integration per [the release checklist](release/checklist.md) before release.
+**Confirm first (read-only):** the live `buildSha` must be one of the commits dated between `e443e135` (02:57Z) and `30a7dbab` (14:22Z). Those commits share Worker code, except for the parser refactor in `5aeb4900` (12:19Z). Any SHA in that window confirms Phase 1 code is live; any later SHA means the report is wrong. Check each Worker:
 
-   Production binding shapes (insert the real ID, never a placeholder):
+```bash
+curl -s https://anything.catalystlab.tech/__health | jq .        # tenant-router
+curl -s https://api.catalystlab.tech/__health | jq .             # deploy-api
+curl -s https://hooks.catalystlab.tech/__health | jq .           # webhook-in
+curl -s https://auth.catalystlab.tech/__health | jq .            # oauth-callback
+```
 
-   ```jsonc
-   "d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "database_id": "<real UUID>", "migrations_dir": "../../migrations" }],
-   "queues": {
-     "producers": [{ "binding": "PUBLISH_QUEUE", "queue": "clab-postdeploy" }],
-     "consumers": [{ "queue": "clab-postdeploy", "max_batch_size": 1, "max_retries": 3 }]
-   }
-   ```
-4. **Phase 0:** retry R2 activation in the same Cloudflare dashboard session. If checkout requires a card, stop and keep Supabase selected; if it activates without one, record account-level evidence and verify access separately. Do not broaden the five-scope CI routing token for R2. Local R2 tests are not a substitute for live Supabase proof.
+**Checkpoints.** Stop after each step and verify before continuing. The steps are not one bundle.
 
-5. **Phase 19:** build the Cron rollup and provision a read-scoped `Analytics:Read` token (Cloudflare GraphQL Analytics API) as a Wrangler secret. The rollup is the detector behind the daily-budget residual above. It is parked, not built: the GraphQL source needs a token and live traffic to test, and self-counting in D1 would spend the 100,000-write budget it is meant to watch. Until this item completes, a daily-budget incident is detected manually.
+1. **Credentials (Phase 1):** the `Cloudflare credential` workflow resolves to the expected account; the `Phase 1 live routing` workflow passes 7/7. Revoke the two old tokens only after 7/7.
+2. **Remote D1 (Phase 2):** create `clab-control-plane` and record its real UUID in `wrangler.d1.jsonc`. Run `npm run db:migrate:control -- --remote` and confirm migrations `0001`–`0007` apply in order. Do not reset remote data or fabricate an ID.
+3. **deploy-api (Phase 4):** deploy with its `DB`, `PUBLISH_QUEUE` and Supabase bindings, and the `SUPABASE_ASSET_WRITE_KEY` secret. Publishing works, but nothing is served yet.
+4. **tenant-router with `DB` (Phase 5): the first behavior change.** Until now every tenant request returns 404. After this step, live tenants are served from D1. The production router has no rate-limit binding and falls back to the 60/min Cache API counter. Verify with a published test app before moving on.
+5. **10 ms CPU proof:** run `wrangler tail` against the tenant route while serving real requests. This is the Phase 4 proof gate.
+6. **R2 retry (Phase 0):** retry R2 activation in the same dashboard session. If checkout requires a card, stop and keep Supabase selected. Local R2 tests are not a substitute for live proof.
+7. **Cron rollup and `Analytics:Read` token (Phase 19):** the detector behind the daily-budget residual. Parked until this step.
+
+Production binding shapes (insert the real ID, never a placeholder):
+
+```jsonc
+"d1_databases": [{ "binding": "DB", "database_name": "clab-control-plane", "database_id": "<real UUID>", "migrations_dir": "../../migrations" }],
+"queues": {
+  "producers": [{ "binding": "PUBLISH_QUEUE", "queue": "clab-postdeploy" }],
+  "consumers": [{ "queue": "clab-postdeploy", "max_batch_size": 1, "max_retries": 3 }]
+}
+```
 
 No remote operation is performed by this document or the local tests.
 
