@@ -1,11 +1,36 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { AssetManifestError, MAX_ENTRY_ASSETS, assertExternalFetchBudget, entryAssetReferences, filenameHash, hashedAssetPath, validateAssetManifest, validateAssetNames } from '../../storage';
+import { AssetManifestError, MAX_ENTRY_ASSETS, MAX_PUBLISHED_FILES, SUPABASE_LIST_CAP, assertAssetFileCount, assertExternalFetchBudget, assetManifestEntries, entryAssetReferences, filenameHash, hashedAssetPath, validateAssetManifest, validateAssetNames } from '../../storage';
 
 const bytes = (value: string) => new TextEncoder().encode(value);
 const html = (count: number, extra = '') => `<!doctype html><html><head>${Array.from({ length: count }, (_, index) => `<script src="/assets/main.${index.toString(16).padStart(6, '0')}.js"></script>`).join('')}${extra}</head><body><a href="/navigation">navigation</a></body></html>`;
+const manifest = (count: number) => [{ path: 'index.html', bytes: bytes('<!doctype html>') }, ...Array.from({ length: count - 1 }, (_, index) => ({ path: `file-${index}.abcdef12.js` }))];
 
 describe('Phase 3 published asset gates', () => {
+  it('enforces 1,000 files and independently rejects the 1,500 Supabase list cap', async () => {
+    expect(MAX_PUBLISHED_FILES).toBe(1000); expect(SUPABASE_LIST_CAP).toBe(1500);
+    await expect(validateAssetManifest(manifest(1000))).resolves.toMatchObject({ issues: [] });
+    await expect(validateAssetManifest(manifest(1001))).rejects.toThrow('file_count 1001 exceeds maximum 1000');
+    await expect(validateAssetManifest(manifest(1499), { maxFiles: 2000 })).resolves.toMatchObject({ issues: [] });
+    for (const count of [1500, 1501, 2000]) {
+      await expect(validateAssetManifest(manifest(count), { maxFiles: 2000 })).rejects.toThrow(`file_count ${count} >= Supabase list cap 1500`);
+    }
+    expect(() => assertAssetFileCount(1500, 2000)).toThrow(AssetManifestError);
+  });
+
+  it('checks declared fileCount against actual entries and rejects spoofed counts before file work', async () => {
+    const files = manifest(2);
+    await expect(validateAssetManifest({ files, fileCount: 2 })).resolves.toMatchObject({ issues: [] });
+    await expect(validateAssetManifest({ assets: files, fileCount: 2 })).resolves.toMatchObject({ issues: [] });
+    await expect(validateAssetManifest({ files, fileCount: 3 })).rejects.toThrow('file_count 3 does not match manifest entries (2)');
+    await expect(validateAssetManifest({ files, fileCount: 1500 })).rejects.toThrow('file_count 1500 >= Supabase list cap 1500');
+    await expect(validateAssetManifest(files, { fileCount: 1500 })).rejects.toThrow('file_count 1500 >= Supabase list cap 1500');
+    await expect(validateAssetManifest({ files: manifest(1500), fileCount: 2 })).rejects.toThrow('file_count 1500 >= Supabase list cap 1500');
+    expect(() => assetManifestEntries({ files, fileCount: -1 })).toThrow(/non-negative safe integer/);
+    expect(() => assetManifestEntries({ files, fileCount: 1.5 })).toThrow(/non-negative safe integer/);
+    expect(() => assetManifestEntries({})).toThrow(/array or contain files\/assets/);
+  });
+
   it('checks all emitted non-HTML names, including unreferenced assets', async () => {
     expect(filenameHash('main.a3f9c2.js')).toBe('a3f9c2');
     expect(filenameHash('main.js')).toBeNull();

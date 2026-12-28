@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, AssetSubrequestLimitError, IMMUTABLE_CACHE_CONTROL, cacheKey, createAssetStore } from '../../storage';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, AssetSubrequestLimitError, DRAIN_CACHE_MAX, IMMUTABLE_CACHE_CONTROL, cacheKey, createAssetStore } from '../../storage';
 import { MemoryAssetCache, MemoryAssetEgress } from '../../storage/memory';
 import { ExternalFetchBudget, SupabaseAssetStore } from '../../storage/supabase';
 import type { AssetGetResult } from '../../storage/types';
@@ -98,6 +98,16 @@ describe('Phase 3 Supabase fetch backend', () => {
     const range = await store.get(key, { offset: 1, length: 2 });
     expect(range).toMatchObject({ status: 206, size: 6, transferredBytes: 6, range: { offset: 1, length: 2 } });
     expect(await body(range)).toBe('bc');
+  });
+
+  it('cancels an ignored large Range response after the selected bytes instead of draining it', async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode('ab')); }, cancel });
+    const fetcher = vi.fn().mockResolvedValue(new Response(stream, { headers: { ...headers, 'Content-Length': String(DRAIN_CACHE_MAX + 1) } }));
+    const { store } = setup(fetcher);
+    const range = await store.get(key, { offset: 0, length: 2 });
+    expect(range).toMatchObject({ status: 206, size: DRAIN_CACHE_MAX + 1, range: { offset: 0, length: 2 } });
+    expect(await body(range)).toBe('ab'); expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('falls back to GET for unsupported HEAD and reports discarded bytes to egress', async () => {

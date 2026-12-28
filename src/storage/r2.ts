@@ -1,5 +1,5 @@
 import type { AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { AssetRangeNotSatisfiable, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey } from './utils';
+import { AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, rangeApplies, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey } from './utils';
 
 export interface R2AssetObject {
   key?: string;
@@ -74,7 +74,7 @@ export class R2AssetStore implements AssetStore {
     const body = r2Body(object.body as ReadableStream<Uint8Array> | Uint8Array | ArrayBuffer);
     if (!selected) return { ...metadata, status: 200, body };
     const native = object.range && object.range.offset !== undefined && object.range.length !== undefined ? { offset: object.range.offset, length: object.range.length } : undefined;
-    return { ...metadata, status: 206, range: selected, body: native ? body : sliceBody(body, selected) };
+    return { ...metadata, status: 206, range: selected, body: native ? body : sliceBody(body, selected, metadata.size <= DRAIN_CACHE_MAX) };
   }
 
   async head(key: string, conditions: AssetReadOptions = {}): Promise<AssetMetadata | null> {

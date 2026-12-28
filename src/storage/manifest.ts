@@ -1,5 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from 'parse5';
-import { MAX_PUBLISHED_FILE_BYTES, assetKind, filenameHash, sha256 } from './utils';
+import { MAX_PUBLISHED_FILE_BYTES, MAX_PUBLISHED_FILES, SUPABASE_LIST_CAP, assetKind, filenameHash, sha256 } from './utils';
+
+export { MAX_PUBLISHED_FILES, SUPABASE_LIST_CAP } from './utils';
 
 export const MAX_ENTRY_ASSETS = 40;
 export const MAX_EXTERNAL_FETCHES = 50;
@@ -17,12 +19,20 @@ export interface AssetManifestEntry {
   contentType?: string;
 }
 
+export interface AssetManifest {
+  files?: AssetManifestEntry[];
+  assets?: AssetManifestEntry[];
+  fileCount?: number;
+}
+
 export interface AssetManifestOptions {
   entry?: string | null;
   origin?: string;
   maxEntryAssets?: number;
   maxHtmlBytes?: number;
   maxInlinePayloadBytes?: number;
+  maxFiles?: number;
+  fileCount?: number;
   verifyContentHashes?: boolean;
 }
 
@@ -30,6 +40,25 @@ export interface EntryAssetReferences { sameOrigin: string[]; external: string[]
 
 export class AssetManifestError extends Error {
   constructor(readonly issues: string[]) { super(`Invalid published asset manifest: ${issues.join('; ')}`); this.name = 'AssetManifestError'; }
+}
+
+/** The 1,000-file policy is separate from the hard 1,500-object Supabase list ceiling. */
+export function assertAssetFileCount(fileCount: number, maxFiles = MAX_PUBLISHED_FILES): void {
+  if (!Number.isSafeInteger(maxFiles) || maxFiles < 0) throw new AssetManifestError(['maximum published file count must be a non-negative safe integer']);
+  if (!Number.isSafeInteger(fileCount) || fileCount < 0) throw new AssetManifestError(['file_count must be a non-negative safe integer']);
+  if (fileCount >= SUPABASE_LIST_CAP) throw new AssetManifestError([`file_count ${fileCount} >= Supabase list cap ${SUPABASE_LIST_CAP}`]);
+  if (fileCount > maxFiles) throw new AssetManifestError([`file_count ${fileCount} exceeds maximum ${maxFiles}`]);
+}
+
+/** Validate declared and actual counts before any file I/O or publishing work. */
+export function assetManifestEntries(manifest: AssetManifestEntry[] | AssetManifest, maxFiles = MAX_PUBLISHED_FILES, declaredCount?: number): AssetManifestEntry[] {
+  const entries = Array.isArray(manifest) ? manifest : manifest?.files ?? manifest?.assets;
+  if (!Array.isArray(entries)) throw new AssetManifestError(['Asset manifest must be an array or contain files/assets']);
+  const counts = [!Array.isArray(manifest) ? manifest?.fileCount : undefined, declaredCount].filter((count): count is number => count !== undefined);
+  for (const count of counts) assertAssetFileCount(count, maxFiles);
+  assertAssetFileCount(entries.length, maxFiles);
+  for (const count of counts) if (count !== entries.length) throw new AssetManifestError([`file_count ${count} does not match manifest entries (${entries.length})`]);
+  return entries;
 }
 
 function pathValid(path: string): boolean { return Boolean(path) && !path.startsWith('/') && !path.includes('\\') && !path.includes('\0') && path.split('/').every((part) => part && part !== '.' && part !== '..'); }
@@ -155,7 +184,8 @@ function inlineIssues(html: string, limit: number): string[] {
 }
 
 /** Hard publishing gate. Unreferenced assets are checked too; HTML is the only naming exception. */
-export async function validateAssetManifest(entries: AssetManifestEntry[], options: AssetManifestOptions = {}): Promise<{ references: EntryAssetReferences | null; issues: string[] }> {
+export async function validateAssetManifest(manifest: AssetManifestEntry[] | AssetManifest, options: AssetManifestOptions = {}): Promise<{ references: EntryAssetReferences | null; issues: string[] }> {
+  const entries = assetManifestEntries(manifest, options.maxFiles, options.fileCount);
   const issues = validateAssetNames(entries);
   const verify = options.verifyContentHashes ?? true;
   for (const entry of entries) {

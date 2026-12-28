@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, CachedAssetStore, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, assetKey, assetResponse, cacheKey, createAssetStore } from '../../storage';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, CachedAssetStore, DRAIN_CACHE_MAX, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, assetKey, assetResponse, cacheKey, createAssetStore } from '../../storage';
 import { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
 import type { AssetGetResult } from '../../storage/types';
 import { sliceBody } from '../../storage/utils';
@@ -102,6 +102,67 @@ describe('Phase 3 structural cache and egress', () => {
     const source = new ReadableStream<Uint8Array>({ pull(controller) { if (pulls++ === 0) controller.enqueue(new TextEncoder().encode('abcdef')); else controller.close(); }, cancel });
     expect(await new Response(sliceBody(source, { offset: 1, length: 2 })).text()).toBe('bc');
     expect(cancel).not.toHaveBeenCalled(); expect(pulls).toBeGreaterThan(1);
+  });
+
+  it('cancels an uncached large fallback instead of draining its remaining body', async () => {
+    const cancel = vi.fn();
+    const source = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode('abcdef')); }, cancel });
+    expect(await new Response(sliceBody(source, { offset: 1, length: 2 }, false)).text()).toBe('bc');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('drains and caches a cold range at exactly 2 MiB, then serves repeat ranges without origin', async () => {
+    const { inner, cache, egress, store } = setup();
+    const data = new Uint8Array(DRAIN_CACHE_MAX); data.fill(65); await inner.put(key, data.buffer, opts);
+    const head = vi.spyOn(inner, 'head'); const get = vi.spyOn(inner, 'get'); const put = vi.spyOn(cache, 'put'); const begin = vi.spyOn(egress, 'begin');
+    expect(await text(await store.get(key, { offset: 0, length: 1024 }))).toBe('A'.repeat(1024));
+    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('AA');
+    expect(head).toHaveBeenCalledOnce(); expect(get.mock.calls).toEqual([[key, undefined, {}]]); expect(put).toHaveBeenCalledOnce(); expect(begin).toHaveBeenCalledOnce();
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: DRAIN_CACHE_MAX });
+  });
+
+  it('streams cold ranges above 2 MiB directly, without caching bodies or charging a second miss for HEAD', async () => {
+    const { inner, cache, egress, store } = setup();
+    const data = new Uint8Array(DRAIN_CACHE_MAX + 1); data.fill(65); await inner.put(key, data.buffer, opts);
+    const match = vi.spyOn(cache, 'match'); const head = vi.spyOn(inner, 'head'); const get = vi.spyOn(inner, 'get'); const put = vi.spyOn(cache, 'put'); const begin = vi.spyOn(egress, 'begin');
+    expect(await text(await store.get(key, { offset: 0, length: 1024 }))).toBe('A'.repeat(1024));
+    expect(await text(await store.get(key, { offset: 1, length: 2 }))).toBe('AA');
+    expect(match.mock.invocationCallOrder[0]).toBeLessThan(head.mock.invocationCallOrder[0]);
+    expect(head).toHaveBeenCalledTimes(2); expect(get.mock.calls).toEqual([[key, { offset: 0, length: 1024 }, {}], [key, { offset: 1, length: 2 }, {}]]);
+    expect(put).not.toHaveBeenCalled(); expect(await cache.match(cacheKey(key))).toBeUndefined(); expect(begin).toHaveBeenCalledTimes(2);
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 2, egressBytes: 1026 });
+  });
+
+  it('reuses explicit HEAD metadata for a large range and counts a HEAD fallback byte in the same lease', async () => {
+    const { inner, cache, egress, store } = setup();
+    const metadata = { etag: '"large"', size: 10 * 1024 * 1024, contentType: 'application/javascript' };
+    const head = vi.spyOn(inner, 'head').mockResolvedValue({ ...metadata, transferredBytes: 1 });
+    const get = vi.spyOn(inner, 'get').mockImplementation(async (_key, range) => ({ ...metadata, status: 206, range: { offset: range?.offset ?? 0, length: range?.length ?? 0 }, body: new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(range?.length ?? 0)); controller.close(); } }) }));
+    const put = vi.spyOn(cache, 'put'); const begin = vi.spyOn(egress, 'begin');
+    const first = await store.get(key, { offset: 0, length: 1024 }); expect(first).toMatchObject({ status: 206, size: metadata.size }); expect((await text(first))?.length).toBe(1024);
+    expect(head).toHaveBeenCalledOnce(); expect(get).toHaveBeenCalledWith(key, { offset: 0, length: 1024 }, {}); expect(put).not.toHaveBeenCalled(); expect(begin).toHaveBeenCalledOnce();
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 1025 });
+    await store.head(key); expect(head).toHaveBeenCalledTimes(2); expect(put).toHaveBeenCalledOnce();
+    expect((await text(await store.get(key, { offset: 1, length: 2 })))?.length).toBe(2); expect(head).toHaveBeenCalledTimes(2);
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 3, egressBytes: 1028 });
+  });
+
+  it('does not start a full GET when a cold range probe reveals it would exceed remaining egress', async () => {
+    const { inner, egress, store } = setup({ maxEgressBytes: 5 }); await inner.put(key, bytes('abcdef'), opts);
+    const head = vi.spyOn(inner, 'head'); const get = vi.spyOn(inner, 'get');
+    await expect(store.get(key, { offset: 0, length: 1 })).rejects.toBeInstanceOf(AssetEgressCapError);
+    expect(head).toHaveBeenCalledOnce(); expect(get).not.toHaveBeenCalled();
+    expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 0 });
+  });
+
+  it('does not cache or drain a large origin that ignores Range', async () => {
+    const { inner, cache, egress, store } = setup(); const cancel = vi.fn(); const size = DRAIN_CACHE_MAX + 1;
+    const metadata = { etag: '"large"', size, contentType: 'application/javascript' };
+    vi.spyOn(inner, 'head').mockResolvedValue(metadata);
+    vi.spyOn(inner, 'get').mockResolvedValue({ ...metadata, status: 200, transferredBytes: 2, body: new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode('ab')); }, cancel }) });
+    const put = vi.spyOn(cache, 'put');
+    expect(await text(await store.get(key, { offset: 0, length: 2 }))).toBe('ab');
+    expect(cancel).toHaveBeenCalledOnce(); expect(put).not.toHaveBeenCalled(); expect(egress.snapshot('a').egressBytes).toBe(2);
   });
 
   it('bypasses range caching only when the object is known to exceed the cache limit', async () => {

@@ -1,6 +1,8 @@
 import type { AssetBody, AssetCache, AssetEgress, AssetGetOptions, AssetGetResult, AssetMetadata, AssetPutOptions, AssetRange, AssetReadOptions, AssetStore, AssetTelemetry } from './types';
 import { MemoryAssetCache } from './memory';
-import { AssetEgressCapError, AssetRangeNotSatisfiable, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sha256, sliceBody, validateKey, validatePrefix } from './utils';
+import { AssetEgressCapError, AssetRangeNotSatisfiable, DRAIN_CACHE_MAX, MAX_PUBLISHED_FILE_BYTES, appIdForKey, assetKind, assetUrl, bodyOf, bytesOf, conditionalStatus, contentTypeForKey, etagForKey, isHashedAssetKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, readOptions, resolveRange, sha256, sliceBody, validateKey, validatePrefix } from './utils';
+
+export { DRAIN_CACHE_MAX } from './utils';
 
 // Reserved, non-tenant origin for relative object keys; URL keys retain their actual host.
 export const CACHE_ORIGIN = 'https://asset-store.invalid';
@@ -153,35 +155,59 @@ export class CachedAssetStore implements AssetStore {
       }
     }
 
-    // A cold range requests the whole object so a single origin miss can warm all later ranges/full reads.
-    // If metadata or the requested bounds already prove it is too large, request only the range and never cache it.
-    const knownSize = cached && cached.kind !== 'partial' && cached.kind !== 'html' ? cached.metadata.size : 0;
-    const knownRange = range && knownSize > 0 ? resolveRange(knownSize, range) : undefined;
-    const oversized = range && (knownSize > this.maxCacheBytes || range.offset >= this.maxCacheBytes || (range.length !== undefined && range.offset + range.length > this.maxCacheBytes));
-    const originRange = oversized ? range : undefined;
-    const requestedBytes = originRange ? knownRange?.length ?? range?.length : knownSize > 0 ? knownSize : range?.length;
-    const lease = await this.egress.begin(appIdForKey(key), assetKind(key), requestedBytes);
+    // Small cold ranges warm a full entry; large ones fetch only the range and never populate a body entry.
+    // A cold range may need one size probe, but it shares the GET's egress lease and origin-miss count.
+    let rangeMetadata = cached && cached.kind !== 'partial' && cached.kind !== 'html' ? cached.metadata : undefined;
+    let knownSize = rangeMetadata && (cached?.kind === 'head' || rangeMetadata.size > 0) ? rangeMetadata.size : undefined;
+    const drainLimit = Math.min(DRAIN_CACHE_MAX, this.maxCacheBytes);
+    const rangeSelected = () => range && knownSize !== undefined && (!rangeMetadata || rangeApplies(rangeMetadata, conditions)) ? resolveRange(knownSize, range) : undefined;
+    const oversized = () => Boolean(range && knownSize !== undefined && knownSize > drainLimit);
+    const originRange = () => oversized() && range && (!rangeMetadata || rangeApplies(rangeMetadata, conditions)) ? range : undefined;
+    const requestedBytes = () => originRange() ? rangeSelected()?.length ?? range?.length : knownSize !== undefined ? knownSize : range?.length;
+    if (knownSize !== undefined) rangeSelected(); // A known unsatisfiable range needs no origin call.
+    const lease = await this.egress.begin(appIdForKey(key), assetKind(key), requestedBytes());
     if (!lease) { this.event(key, 'get', 'blocked', range); throw new AssetEgressCapError(appIdForKey(key)); }
     this.event(key, 'get', 'miss', range);
+    let probeBytes = 0;
+    if (range && knownSize === undefined) {
+      let probe: AssetMetadata | null;
+      try { probe = await this.inner.head(key, conditions); }
+      catch (error) { await lease.finish(0); throw error; }
+      if (!probe) { await lease.finish(0); return null; }
+      rangeMetadata = metadataFor(key, probe); knownSize = rangeMetadata.size; probeBytes = probe.transferredBytes ?? 0;
+      try {
+        if (probeBytes > (lease.remainingBytes ?? Infinity)) throw new AssetEgressCapError(appIdForKey(key));
+        if (probe.status === 304 || conditionalStatus(rangeMetadata, conditions) === 304) {
+          await lease.finish(probeBytes);
+          if (rangeMetadata.size > 0) await this.store(key, rangeMetadata);
+          else if (rangeMetadata.etag !== etagForKey(key)) await this.store(key, rangeMetadata, undefined, true);
+          return { ...rangeMetadata, status: 304, body: null };
+        }
+        rangeSelected();
+      } catch (error) { await lease.finish(probeBytes); throw error; }
+    }
+    const direct = oversized(); const requested = originRange(); const planned = requestedBytes();
+    if (planned !== undefined && probeBytes + planned > (lease.remainingBytes ?? Infinity)) { await lease.finish(probeBytes); throw new AssetEgressCapError(appIdForKey(key)); }
     let result: AssetGetResult | null;
-    try { result = await this.inner.get(key, originRange, conditions); }
-    catch (error) { await lease.finish(0); throw error; }
-    if (!result) { await lease.finish(0); return null; }
+    try { result = await this.inner.get(key, requested, conditions); }
+    catch (error) { await lease.finish(probeBytes); throw error; }
+    if (!result) { await lease.finish(probeBytes); return null; }
     const metadata = metadataFor(key, result);
     if (result.status === 304 || result.body === null) {
-      await lease.finish(0);
+      await lease.finish(probeBytes + (result.transferredBytes ?? 0));
       if (metadata.size > 0) await this.store(key, metadata);
       else if (metadata.etag !== etagForKey(key)) await this.store(key, metadata, undefined, true);
       return { ...metadata, status: 304, body: null };
     }
     const transferred = result.transferredBytes ?? (result.status === 206 ? result.range?.length ?? resolveRange(metadata.size, range)?.length ?? 0 : metadata.size);
-    if (transferred > (lease.remainingBytes ?? Infinity)) { await result.body.cancel().catch(() => undefined); await lease.finish(0); throw new AssetEgressCapError(appIdForKey(key)); }
-    await lease.finish(transferred);
+    if (probeBytes + transferred > (lease.remainingBytes ?? Infinity)) { await result.body.cancel().catch(() => undefined); await lease.finish(probeBytes + (result.transferredBytes ?? 0)); throw new AssetEgressCapError(appIdForKey(key)); }
+    await lease.finish(probeBytes + transferred);
     if (result.status === 206) return { ...metadata, ...result, status: 206 }; // A partial origin response is never cached.
-    const body = await this.store(key, metadata, result.body);
+    const bypassCache = direct || Boolean(range && metadata.size > drainLimit);
+    const body = bypassCache ? result.body : await this.store(key, metadata, result.body);
     if (range && rangeApplies(metadata, conditions)) {
       const selected = resolveRange(metadata.size, range);
-      return { ...metadata, ...result, status: 206, range: selected, body: sliceBody(body ?? result.body, selected) };
+      return { ...metadata, ...result, status: 206, range: selected, body: sliceBody(body ?? result.body, selected, !bypassCache) };
     }
     return { ...metadata, ...result, status: 200, body: body ?? result.body };
   }

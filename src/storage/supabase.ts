@@ -1,5 +1,7 @@
 import type { AssetFetch, AssetGetOptions, AssetGetResult, AssetKind, AssetMetadata, AssetPutOptions, AssetReadOptions, AssetStore } from './types';
-import { AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, assetKind, bodyOf, bytesOf, conditionHeaders, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, rangeHeader, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey, validatePrefix } from './utils';
+import { AssetPreconditionFailed, AssetRangeNotSatisfiable, AssetSubrequestLimitError, DRAIN_CACHE_MAX, SUPABASE_LIST_CAP, assetKind, bodyOf, bytesOf, conditionHeaders, conditionalStatus, contentTypeForKey, etagForKey, metadataFor, normalizeEtag, normalizePutOptions, parseContentRange, parseSize, rangeApplies, rangeHeader, readOptions, resolveRange, sliceBody, storageKey, storagePrefix, validateKey, validatePrefix } from './utils';
+
+export { SUPABASE_LIST_CAP } from './utils';
 
 export interface SupabaseAssetOptions {
   url: string;
@@ -222,7 +224,7 @@ export class SupabaseAssetStore implements AssetStore {
     if (range && response.status === 200 && rangeApplies(metadata, conditions)) {
       const selected = resolveRange(metadata.size, range);
       // Supabase may ignore Range; slice for callers but retain the full transferred-byte cost.
-      return { ...metadata, status: 206, range: selected, transferredBytes: metadata.size, body: sliceBody(response.body ?? bodyOf(new Uint8Array()), selected) };
+      return { ...metadata, status: 206, range: selected, transferredBytes: metadata.size, body: sliceBody(response.body ?? bodyOf(new Uint8Array()), selected, metadata.size <= DRAIN_CACHE_MAX) };
     }
     return { ...metadata, status: 200, transferredBytes: metadata.size, body: response.body ?? bodyOf(new Uint8Array()) };
   }
@@ -255,7 +257,8 @@ export class SupabaseAssetStore implements AssetStore {
   }
 
   private async listPage(folder: string, offset: number): Promise<StorageListEntry[]> {
-    const response = await this.request('delete', `${this.origin}/storage/v1/object/list/${encodeURIComponent(this.bucket)}`, { method: 'POST', headers: this.writeHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefix: folder, limit: 100, offset, sortBy: { column: 'name', order: 'asc' } }) });
+    // Keep each request below the provider ceiling; offsets still paginate independently of the manifest limit.
+    const response = await this.request('delete', `${this.origin}/storage/v1/object/list/${encodeURIComponent(this.bucket)}`, { method: 'POST', headers: this.writeHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ prefix: folder, limit: Math.min(100, SUPABASE_LIST_CAP), offset, sortBy: { column: 'name', order: 'asc' } }) });
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new Error(`Supabase asset listing failed (${response.status})`); }
     const page = await response.json() as StorageListEntry[];
     if (!Array.isArray(page)) throw new Error('Invalid Supabase asset listing response');
