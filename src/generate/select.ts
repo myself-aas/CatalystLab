@@ -1,9 +1,9 @@
 /**
  * Stage 2 — select template (registry lookup, zero tokens).
  *
- * Selection is by subcategory. The classifier's `landing` rule emits category `static_form`, but the landing manifest
- * declares `static`. Matching on category would refuse every landing prompt, so the subcategory decides and the
- * mismatch is pinned by a test until the plan's category for landing is decided.
+ * Selection is by subcategory. The template's category is derived from its capabilities (category.ts), and the
+ * pipeline refuses when the classifier's category differs from the template's. A test checks that every manifest
+ * agrees with its capabilities, so the two can only differ through a real change, which the pipeline then refuses.
  */
 import blog from '../../templates/static.blog.v1/manifest.json';
 import landing from '../../templates/static.landing.v1/manifest.json';

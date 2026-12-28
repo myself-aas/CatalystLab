@@ -4,7 +4,7 @@ import { classify } from '../../generate/classify';
 
 describe('stage 1: classify', () => {
   it.each([
-    ['portfolio for a photographer', 'static', 'portfolio'],
+    ['portfolio for a photographer', 'static_form', 'portfolio'],
     ['a landing page for a waitlist', 'static_form', 'landing'],
     ['a blog about bread', 'static', 'blog'],
     ['an admin dashboard with charts', 'spa', 'dashboard'],
@@ -37,7 +37,7 @@ describe('stage 1: classify', () => {
   it('asks rather than guesses when two rules place the prompt in different subcategories', () => {
     const result = classify('a portfolio and a blog');
     expect(result).toMatchObject({ kind: 'clarify', reason: 'ambiguous' });
-    if (result.kind === 'clarify') expect(result.candidates).toEqual(['static/portfolio', 'static/blog']);
+    if (result.kind === 'clarify') expect(result.candidates).toEqual(['static_form/portfolio', 'static/blog']);
   });
 
   it('a distinctive term outranks a generic one: a chatbot that mentions docs is an assistant', () => {

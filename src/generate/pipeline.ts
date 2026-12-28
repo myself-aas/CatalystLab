@@ -10,7 +10,7 @@
 import { compose } from './compose';
 import { classify, type Category } from './classify';
 import { parseTokenPatch } from './intent';
-import { MANIFESTS, selectTemplate } from './select';
+import { type CatalogueEntry, MANIFESTS, selectTemplate } from './select';
 import { wireCapabilities } from './capabilities';
 import { type TokenPatch } from '../design/patch';
 import { SLOT_SCHEMAS, slotProblem } from './slots';
@@ -72,7 +72,12 @@ export async function promptKey(prompt: string): Promise<string> {
 
 const sumUsage = (...parts: ModelUsage[]) => parts.reduce((n, p) => n + p.tokensIn + p.tokensOut, 0);
 
-export async function generate(prompt: string, models: ModelStages, cache?: GenerationCache): Promise<PipelineResult> {
+export interface GenerateOptions {
+  /** Template registry. Defaults to the shipped manifests; tests pass a variant to exercise the category check. */
+  catalogue?: readonly CatalogueEntry[];
+}
+
+export async function generate(prompt: string, models: ModelStages, cache?: GenerationCache, options: GenerateOptions = {}): Promise<PipelineResult> {
   const key = await promptKey(prompt);
   const cached = cache ? await cache.get(key) : undefined;
   if (cached) return { status: 'cached', generation: cached };
@@ -80,7 +85,7 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   const classification = classify(prompt);
   if (classification.kind === 'clarify') return { status: 'clarify', question: classification.question, reason: classification.reason, candidates: classification.candidates };
 
-  const selection = selectTemplate(classification.subcategory);
+  const selection = selectTemplate(classification.subcategory, options.catalogue);
   if (selection.kind === 'refused') return { status: 'refused', stage: 'select', reason: selection.reason };
   const manifest = MANIFESTS[selection.templateId];
   if (classification.category !== selection.templateCategory) {

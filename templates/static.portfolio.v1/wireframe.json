@@ -2,9 +2,9 @@
   "root": { "layout": "stack", "gap": "section" },
   "children": [
     { "id": "hero", "component": "hero.split", "slots": { "eyebrow": "text", "headline": "text", "sub": "text", "cta": "button", "image": "media" } },
-    { "id": "projects", "component": "grid.cards", "repeat": { "source": "content.projects", "min": 3, "max": 12 } },
+    { "id": "projects", "component": "gallery.grid", "repeat": { "source": "content.projects", "min": 3, "max": 12 } },
     { "id": "about", "component": "about.portrait", "slots": { "headline": "text", "body": "text", "portrait": "media" } },
-    { "id": "contact", "component": "form.contact", "capability": "needsApi" },
+    { "id": "contact", "component": "contact.form", "capability": "needsApi" },
     { "id": "footer", "component": "footer.simple", "slots": { "links": "list", "legal": "text" } }
   ]
 }

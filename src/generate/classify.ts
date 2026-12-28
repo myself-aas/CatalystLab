@@ -16,7 +16,7 @@ const GENERIC = 1;
 interface Rule { category: Category; subcategory: string; terms: [string, number][] }
 
 export const RULES: readonly Rule[] = [
-  { category: 'static', subcategory: 'portfolio', terms: [['portfolio', DISTINCTIVE], ['resume', DISTINCTIVE], ['cv', DISTINCTIVE], ['about me', DISTINCTIVE]] },
+  { category: 'static_form', subcategory: 'portfolio', terms: [['portfolio', DISTINCTIVE], ['resume', DISTINCTIVE], ['cv', DISTINCTIVE], ['about me', DISTINCTIVE]] },
   { category: 'static_form', subcategory: 'landing', terms: [['landing', DISTINCTIVE], ['waitlist', DISTINCTIVE], ['coming soon', DISTINCTIVE], ['launch', GENERIC]] },
   { category: 'static', subcategory: 'blog', terms: [['blog', DISTINCTIVE], ['articles', GENERIC], ['posts', GENERIC], ['docs', GENERIC], ['documentation', GENERIC]] },
   { category: 'spa', subcategory: 'dashboard', terms: [['dashboard', DISTINCTIVE], ['admin', GENERIC], ['analytics', GENERIC], ['charts', GENERIC]] },

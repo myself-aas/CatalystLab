@@ -20,9 +20,25 @@ const KIND: Record<SlotKind, { maxWords: number; needsSentence: boolean }> = {
   alt: { maxWords: 20, needsSentence: false },
 };
 
+/** A repeated list in a template. Items are rendered with the fields named here; `url` fields are checked as URLs. */
+export interface ListSchema { min: number; max: number; fields: Record<string, SlotSchema | 'url'> }
+
+export const LIST_SCHEMAS: Record<string, Record<string, ListSchema>> = {
+  'static.portfolio.v1': {
+    projects: { min: 3, max: 12, fields: { src: 'url', alt: { kind: 'alt' }, caption: { kind: 'label', maxWords: 12 } } },
+    links: { min: 1, max: 8, fields: { href: 'url', label: { kind: 'label' } } },
+  },
+  'static.landing.v1': {
+    features: { min: 3, max: 6, fields: { title: { kind: 'label' }, body: { kind: 'paragraph' } } },
+  },
+  'static.blog.v1': {},
+};
+
 export const SLOT_SCHEMAS: Record<string, Record<string, SlotSchema>> = {
   'static.portfolio.v1': {
     headline: { kind: 'headline' },
+    aboutHeadline: { kind: 'headline' },
+    contactHeadline: { kind: 'headline' },
     title: { kind: 'headline' },
     eyebrow: { kind: 'label' },
     sub: { kind: 'paragraph', maxWords: 30 },
@@ -43,6 +59,10 @@ export const SLOT_SCHEMAS: Record<string, Record<string, SlotSchema>> = {
     body: { kind: 'paragraph' },
     cta: { kind: 'cta' },
     legal: { kind: 'paragraph', maxWords: 30 },
+    ctaHeadline: { kind: 'headline' },
+    waitlistHeadline: { kind: 'headline' },
+    label: { kind: 'label' },
+    submit: { kind: 'cta', maxWords: 3 },
   },
   'static.blog.v1': {
     title: { kind: 'headline' },
@@ -55,8 +75,8 @@ export const SLOT_SCHEMAS: Record<string, Record<string, SlotSchema>> = {
 
 /** Placeholders that are filled by something other than model text. They are reviewed in the template, not generated. */
 export const NON_MODEL_PLACEHOLDERS: Record<string, string[]> = {
-  'static.portfolio.v1': ['endpoint', 'href', 'src', 'image', 'portrait'],
-  'static.landing.v1': [],
+  'static.portfolio.v1': ['endpoint', 'pagePath', 'href', 'src', 'image', 'portrait'],
+  'static.landing.v1': ['endpoint', 'pagePath'],
   'static.blog.v1': ['href', 'date', 'iso'],
 };
 

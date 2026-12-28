@@ -48,10 +48,21 @@ describe('pipeline: end to end on recorded model outputs', () => {
     if (result.status === 'generated') expect(Array.isArray(result.generation.tokens.adjustments)).toBe(true);
   });
 
-  it('a landing prompt is refused at the category check: classified static_form, template is static', async () => {
-    const { models, calls } = recorded();
+  it('a landing prompt generates: its classified category matches the template derived from its capabilities', async () => {
+    const { models } = recorded();
     const result = await generate('a landing page for a waitlist', models);
-    expect(result).toMatchObject({ status: 'refused', stage: 'category', reason: expect.stringContaining('static.landing.v1') });
+    expect(result).toMatchObject({ status: 'generated', generation: { templateId: 'static.landing.v1', category: 'static_form' } });
+  });
+
+  it('refuses before any model call when the classified category differs from the template category', async () => {
+    const { models, calls } = recorded();
+    const catalogue = [
+      { id: 'static.portfolio.v1', category: 'static', subcategory: 'portfolio' },
+      { id: 'static.landing.v1', category: 'static_form', subcategory: 'landing' },
+      { id: 'static.blog.v1', category: 'static', subcategory: 'blog' },
+    ];
+    const result = await generate('portfolio for a photographer', models, undefined, { catalogue: catalogue.map((e) => (e.id === 'static.portfolio.v1' ? { ...e, category: 'spa' } : e)) });
+    expect(result).toMatchObject({ status: 'refused', stage: 'category', reason: expect.stringContaining('static.portfolio.v1') });
     expect(calls.intent).toBe(0);
   });
 

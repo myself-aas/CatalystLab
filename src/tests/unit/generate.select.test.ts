@@ -16,8 +16,7 @@ describe('stage 2: select template', () => {
     expect(selectTemplate('portfolio', dup)).toMatchObject({ kind: 'refused' });
   });
 
-  it('pins the landing mismatch: the classifier says static_form, the manifest says static, selection still succeeds', () => {
-    const selected = selectTemplate('landing');
-    expect(selected).toMatchObject({ kind: 'selected', templateCategory: 'static' });
+  it('selects the landing template with the category its capabilities give it', () => {
+    expect(selectTemplate('landing')).toMatchObject({ kind: 'selected', templateCategory: 'static_form' });
   });
 });
