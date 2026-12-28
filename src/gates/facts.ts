@@ -2,8 +2,8 @@
  * Per-file gate facts. They are measured from a file's bytes once, at upload, and stored. Activation then decides from
  * the stored facts alone, so it reads nothing from storage. Every gate in static.ts is a function of these facts.
  *
- * Budgets sum per-chunk gzip sizes (each file, and each inline script or style block, is compressed on its own). That
- * matches the earlier joined-tree gate, which also summed per-chunk sizes.
+ * Budgets sum per-file gzip sizes. The sum is exact, not an estimate: gzip is applied per response, so each file's
+ * compressed size is what the browser receives for that file.
  */
 import { MAX_ENTRY_ASSETS } from '../storage/limits';
 

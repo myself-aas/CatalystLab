@@ -1,0 +1,672 @@
+{
+  "cases": [
+    {
+      "name": "copy text with brand and person names",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme Corp",
+        "Sarah"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero\"><h1>Acme Corp — Book a demo with Sarah</h1></section>"
+      },
+      "absent": [
+        "Acme",
+        "Sarah",
+        "Book a demo",
+        "Corp"
+      ],
+      "keep": [
+        "section.hero"
+      ]
+    },
+    {
+      "name": "brand word inside a class name",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "acme-hero",
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"acme-hero hero\"></section>"
+      },
+      "absent": [
+        "acme"
+      ],
+      "keep": [
+        "hero"
+      ]
+    },
+    {
+      "name": "one word of a multi-word brand, alone, in a class",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Brightline Studio"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "studio-hero",
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"studio-hero hero\"></section>"
+      },
+      "absent": [
+        "studio"
+      ],
+      "keep": [
+        "hero"
+      ]
+    },
+    {
+      "name": "dotless address in a tree name",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>sarah@acme",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero\"></section>"
+      },
+      "absent": [
+        "sarah",
+        "@acme"
+      ],
+      "keep": [
+        "section"
+      ]
+    },
+    {
+      "name": "email in href and in text",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<a href=\"mailto:sarah@acme-corp.com\" class=\"cta\">Email sarah@acme-corp.com</a>"
+      },
+      "absent": [
+        "sarah@",
+        "@acme",
+        "mailto"
+      ],
+      "keep": []
+    },
+    {
+      "name": "bangladeshi phone numbers",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<p class=\"contact\">Call +880 1712-345678 or (02) 9123-4567</p>"
+      },
+      "absent": [
+        "1712",
+        "9123",
+        "+880"
+      ],
+      "keep": []
+    },
+    {
+      "name": "street and house address",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<p class=\"addr\">House 12, Road 5, Dhanmondi</p><p class=\"addr\">221B Baker Street</p>"
+      },
+      "absent": [
+        "Dhanmondi",
+        "House 12",
+        "Baker Street"
+      ],
+      "keep": []
+    },
+    {
+      "name": "urls with query strings",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {
+          "href": "https://acme-corp.com/demo?ref=abc"
+        },
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<a href=\"https://acme-corp.com\" class=\"x\">go</a>"
+      },
+      "absent": [
+        "acme-corp.com",
+        "https",
+        "ref=abc"
+      ],
+      "keep": []
+    },
+    {
+      "name": "connector uuid in tree and props",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2>123e4567-e89b-12d3-a456-426614174000",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {
+          "connector": "123e4567-e89b-12d3-a456-426614174000"
+        },
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": ""
+      },
+      "absent": [
+        "123e4567",
+        "426614174000"
+      ],
+      "keep": []
+    },
+    {
+      "name": "supabase project ref in a data attribute",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<div data-ref=\"kkmexaevkpwdobxbzbff\" class=\"a\">x</div>"
+      },
+      "absent": [
+        "kkmexaevkpwdobxbzbff"
+      ],
+      "keep": []
+    },
+    {
+      "name": "environment values and tokens",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {
+          "key": "sk_live_51Habcdefghijklmnop"
+        },
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<code class=\"env\">SUPABASE_SERVICE_ROLE=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdefghijk</code>"
+      },
+      "absent": [
+        "SUPABASE_SERVICE_ROLE",
+        "eyJhbGci",
+        "sk_live_51Habc"
+      ],
+      "keep": []
+    },
+    {
+      "name": "raw colours in css body and props",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {
+          "tint": "#e11d48"
+        },
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": ".hero{color:#e11d48;background:rgb(10,20,30)}"
+      },
+      "absent": [
+        "e11d48",
+        "rgb(10",
+        "#e11d48"
+      ],
+      "keep": [
+        "var(--color-scrubbed)"
+      ]
+    },
+    {
+      "name": "logo image and svg text",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<img src=\"/logo-acme.png\" alt=\"Acme logo\"><svg><text>Acme</text></svg><p class=\"x\">Acme</p>"
+      },
+      "absent": [
+        "logo",
+        "Acme",
+        "svg",
+        "img"
+      ],
+      "keep": []
+    },
+    {
+      "name": "prop values carry copy",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme Corp"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {
+          "headline": "Acme Corp is hiring",
+          "count": "3",
+          "enabled": "true"
+        },
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<h2 class=\"x\">{headline}</h2>"
+      },
+      "absent": [
+        "Acme",
+        "hiring",
+        "Corp"
+      ],
+      "keep": [
+        "<number>",
+        "<boolean>"
+      ]
+    },
+    {
+      "name": "css content string",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": ".hero::before{content:\"Call Sarah now\"}"
+      },
+      "absent": [
+        "Sarah",
+        "Call"
+      ],
+      "keep": []
+    },
+    {
+      "name": "aria-label and id carry copy",
+      "expect": "scrubbed",
+      "tenantStrings": [],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<button id=\"sarah-cta\" aria-label=\"Book Sarah\" class=\"btn\">x</button>"
+      },
+      "absent": [
+        "Sarah",
+        "Book",
+        "sarah-cta"
+      ],
+      "keep": []
+    },
+    {
+      "name": "tags that carry the brand",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [
+          "acme",
+          "landing"
+        ],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero\"></section>"
+      },
+      "absent": [
+        "acme"
+      ],
+      "keep": [
+        "landing"
+      ]
+    },
+    {
+      "name": "lowercase copy with the brief phrase",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Book a demo"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<p class=\"x\">book a demo today</p>"
+      },
+      "absent": [
+        "book",
+        "demo"
+      ],
+      "keep": []
+    },
+    {
+      "name": "tree that carries a brand",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>acme>div",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero\"></section>"
+      },
+      "absent": [
+        "Acme",
+        "acme"
+      ],
+      "keep": []
+    },
+    {
+      "name": "clean structure passes and keeps its vocabulary",
+      "expect": "scrubbed",
+      "tenantStrings": [
+        "Acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero",
+          "stack"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero stack\"><h2 class=\"title\">{headline}</h2></section>"
+      },
+      "absent": [],
+      "keep": [
+        "hero",
+        "stack",
+        "--space-4",
+        "section.hero"
+      ]
+    },
+    {
+      "name": "identifier that carries the brand is refused",
+      "expect": "refused",
+      "tenantStrings": [
+        "acme"
+      ],
+      "source": {
+        "id": "acme.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": null,
+        "body": "<section class=\"hero\"></section>"
+      },
+      "absent": [],
+      "keep": []
+    },
+    {
+      "name": "variantOf that carries the brand is refused",
+      "expect": "refused",
+      "tenantStrings": [
+        "acme"
+      ],
+      "source": {
+        "id": "section.hero",
+        "kind": "section",
+        "tags": [],
+        "tree": "section>div>h2",
+        "classes": [
+          "hero"
+        ],
+        "tokensUsed": [
+          "--space-4"
+        ],
+        "props": {},
+        "loc": 10,
+        "weightKb": 1,
+        "variantOf": "acme.base",
+        "body": "<section class=\"hero\"></section>"
+      },
+      "absent": [],
+      "keep": []
+    }
+  ],
+  "detectorFixtures": {
+    "email": "a@b.co",
+    "url": "https://x.io/a",
+    "domain": "acme.com",
+    "ipv4": "10.0.0.1",
+    "phone": "+880 1712-345678",
+    "uuid": "123e4567-e89b-12d3-a456-426614174000",
+    "opaque-id": "kkmexaevkpwdobxbzbff",
+    "secret": "sk_live_51Habcdefghij",
+    "env-value": "DATABASE_URL=postgres",
+    "colour-literal": "#e11d48",
+    "address": "House 12, Road 5"
+  },
+  "colourBody": ".hero{color:#e11d48}"
+}
