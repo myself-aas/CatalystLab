@@ -42,7 +42,19 @@ jobs:
         run: npm run check:21st
 
       - name: Coverage ratchet
-        run: npm run test:coverage
+        # Keep the full run in a file, so a failure can be read from the artifact when GitHub's log storage is unavailable.
+        run: |
+          set -o pipefail
+          npm run test:coverage 2>&1 | tee coverage-run.log
+
+      - name: Upload coverage run log on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-run-log
+          path: coverage-run.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Dependency vulnerability gate
         run: npm audit --audit-level=low

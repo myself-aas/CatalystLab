@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { Log, LogLevel, Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { D1Database } from '../../api/apps';
-import { FORM_DAILY_CAP, FORM_ROUTE, MAX_FIELD_CHARS, MAX_FORM_BYTES, MAX_FORM_FIELDS, handleFormSubmit } from '../../forms/submit';
+import { DEFAULT_FORM_DAILY_CAP, FORM_ROUTE, MAX_FIELD_BYTES, MAX_FORM_BYTES, MAX_FORM_FIELDS, handleFormSubmit, safeNext, secondsUntilNextUtcDay } from '../../forms/submit';
 import { MemoryAssetCache, MemoryAssetStore } from '../../storage/memory';
 import { createTenantRouter } from '../../workers/tenant-router';
 
@@ -39,7 +39,7 @@ beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB');
   db = raw as unknown as D1Database;
-  for (const file of ['migrations/0001_init.sql', 'migrations/0006_publish.sql', 'migrations/0007_app_flags.sql', 'migrations/0008_version_template.sql', 'migrations/0009_gate_facts.sql', 'migrations/0010_form_submissions.sql']) await migration(file);
+  for (const file of ['migrations/0001_init.sql', 'migrations/0006_publish.sql', 'migrations/0007_app_flags.sql', 'migrations/0008_version_template.sql', 'migrations/0009_gate_facts.sql', 'migrations/0010_form_submissions.sql', 'migrations/0011_app_form_cap.sql']) await migration(file);
 }, 30_000);
 
 beforeEach(async () => {
@@ -123,9 +123,16 @@ describe('form endpoint: refusals before any write', () => {
     expect((await handleFormSubmit(form('Name=Ana'), 'portfolio', 'contact', deps())).status).toBe(400);
   });
 
-  it('400 for a value over the character limit', async () => {
+  it('400 for a value over the byte limit, and the limit counts bytes not characters (501 accented letters = 1002 bytes)', async () => {
     await seedApp('portfolio');
-    expect((await handleFormSubmit(form(`msg=${'x'.repeat(MAX_FIELD_CHARS + 1)}`), 'portfolio', 'contact', deps())).status).toBe(400);
+    expect((await handleFormSubmit(form(`msg=${'x'.repeat(MAX_FIELD_BYTES + 1)}`), 'portfolio', 'contact', deps())).status).toBe(400);
+    expect((await handleFormSubmit(form(`msg=${encodeURIComponent('é'.repeat(501))}`), 'portfolio', 'contact', deps())).status).toBe(400);
+  });
+
+  it('400 for a ninth field', async () => {
+    await seedApp('portfolio');
+    const body = Array.from({ length: MAX_FORM_FIELDS + 1 }, (_, i) => `f${i}=x`).join('&');
+    expect((await handleFormSubmit(form(body), 'portfolio', 'contact', deps())).status).toBe(400);
   });
 
   it('400 for a nested JSON value, and for JSON that is not an object', async () => {
@@ -144,13 +151,49 @@ describe('form endpoint: refusals before any write', () => {
 });
 
 describe('form endpoint: bounded writes', () => {
-  it('refuses with 429 once the app reaches its daily cap, and the next UTC day is open again', async () => {
+  it('refuses with 429 once the app reaches its default daily cap, and the next UTC day is open again', async () => {
     const appId = await seedApp('portfolio');
     const stmt = raw.prepare('INSERT INTO form_submissions (id, app_id, form, payload, received_at) VALUES (?, ?, ?, ?, ?)');
-    await raw.batch(Array.from({ length: FORM_DAILY_CAP }, (_, i) => stmt.bind(`s${i}`, appId, 'contact', '{}', now)));
+    await raw.batch(Array.from({ length: DEFAULT_FORM_DAILY_CAP }, (_, i) => stmt.bind(`s${i}`, appId, 'contact', '{}', now)));
     expect((await handleFormSubmit(form('a=1'), 'portfolio', 'contact', deps())).status).toBe(429);
     now += DAY;
     expect((await handleFormSubmit(form('a=1'), 'portfolio', 'contact', deps())).status).toBe(303);
+  });
+
+  it('the cap is per app: a stored value changes one app and not another', async () => {
+    const small = await seedApp('small');
+    const large = await seedApp('large');
+    await raw.prepare('UPDATE apps SET form_daily_cap = 2 WHERE id = ?').bind(small).run();
+    for (let i = 0; i < 2; i++) expect((await handleFormSubmit(form('a=1'), 'small', 'contact', deps())).status).toBe(303);
+    expect((await handleFormSubmit(form('a=1'), 'small', 'contact', deps())).status).toBe(429);
+    for (let i = 0; i < 3; i++) expect((await handleFormSubmit(form('a=1'), 'large', 'contact', deps())).status).toBe(303);
+    expect(await count(large)).toBe(3);
+  });
+
+  it('a real user at the cap gets a visible 429 with an accurate Retry-After, while a honeypot hit is still a silent 303', async () => {
+    const appId = await seedApp('portfolio');
+    await raw.prepare('UPDATE apps SET form_daily_cap = 1 WHERE id = ?').bind(appId).run();
+    expect((await handleFormSubmit(form('a=1'), 'portfolio', 'contact', deps())).status).toBe(303);
+    const real = await handleFormSubmit(form('a=2'), 'portfolio', 'contact', deps());
+    expect(real.status).toBe(429);
+    expect(await real.text()).toContain('daily limit');
+    const retry = Number(real.headers.get('Retry-After'));
+    expect(retry).toBe(Math.ceil(((Math.floor(now / DAY) + 1) * DAY - now) / 1000));
+    const bot = await handleFormSubmit(form('a=3&_gotcha=x'), 'portfolio', 'contact', deps());
+    expect(bot.status).toBe(303);
+    expect(await count(appId)).toBe(1);
+  });
+
+  it('the stored cap cannot exceed the ceiling of 10,000 or go negative', async () => {
+    const appId = await seedApp('portfolio');
+    await expect(raw.prepare('UPDATE apps SET form_daily_cap = 10001 WHERE id = ?').bind(appId).run()).rejects.toThrow();
+    await expect(raw.prepare('UPDATE apps SET form_daily_cap = -1 WHERE id = ?').bind(appId).run()).rejects.toThrow();
+  });
+
+  it('Retry-After is the seconds until the next UTC day', () => {
+    const midnight = 1_800_000_000_000 - (1_800_000_000_000 % DAY);
+    expect(secondsUntilNextUtcDay(midnight)).toBe(86_400);
+    expect(secondsUntilNextUtcDay(midnight + DAY - 30_000)).toBe(30);
   });
 
   it('a D1 failure returns 503 without the database message', async () => {
@@ -159,6 +202,59 @@ describe('form endpoint: bounded writes', () => {
     const response = await handleFormSubmit(form('a=1'), 'portfolio', 'contact', { db: broken, now: () => now });
     expect(response.status).toBe(503);
     expect(await response.text()).not.toContain('no such table');
+  });
+});
+
+describe('form endpoint: limits are coherent', () => {
+  it('the body cap is derived from the field limits, so a submission inside every field limit fits it', async () => {
+    const appId = await seedApp('portfolio');
+    // Worst case: every value byte is '!' (percent-encoded to 3 bytes), eight fields at the byte limit.
+    const worst = Array.from({ length: MAX_FORM_FIELDS }, (_, i) => `field${i}=${encodeURIComponent('!'.repeat(MAX_FIELD_BYTES))}`).join('&');
+    expect(worst.length).toBeLessThanOrEqual(MAX_FORM_BYTES);
+    expect((await handleFormSubmit(form(worst), 'portfolio', 'contact', deps())).status).toBe(303);
+    expect(await count(appId)).toBe(1);
+  });
+
+  it('a Bengali message near the byte limit is accepted, which a 4 KB cap would have refused', async () => {
+    const appId = await seedApp('portfolio');
+    const bengali = 'ধন্যবাদ'.repeat(40).slice(0, 300);
+    const body = `message=${encodeURIComponent(bengali)}`;
+    expect(new TextEncoder().encode(bengali).byteLength).toBeLessThanOrEqual(MAX_FIELD_BYTES);
+    expect((await handleFormSubmit(form(body), 'portfolio', 'contact', deps())).status).toBe(303);
+    expect(await count(appId)).toBe(1);
+  });
+});
+
+describe('form endpoint: redirect target', () => {
+  it.each([
+    [undefined, '/?sent=1'],
+    ['/contact', '/contact?sent=1'],
+    ['/work/print?tab=2', '/work/print?tab=2&sent=1'],
+    ['//evil.example', '/?sent=1'],
+    ['/\\evil.example', '/?sent=1'],
+    ['https://evil.example/', '/?sent=1'],
+    ['contact', '/?sent=1'],
+    [`/${'a'.repeat(300)}`, '/?sent=1'],
+  ])('next=%s redirects to %s', async (next, location) => {
+    await seedApp('portfolio');
+    const body = next === undefined ? 'name=Ana' : `name=Ana&next=${encodeURIComponent(next)}`;
+    const response = await handleFormSubmit(form(body), 'portfolio', 'contact', deps());
+    expect(response.headers.get('Location')).toBe(location);
+  });
+
+  it('next is never stored in the payload', async () => {
+    const appId = await seedApp('portfolio');
+    await handleFormSubmit(form('name=Ana&next=%2Fcontact'), 'portfolio', 'contact', deps());
+    const [row] = await rows(appId);
+    expect(JSON.parse(row.payload)).toEqual({ name: 'Ana' });
+  });
+
+  it('safeNext accepts only a same-origin path', () => {
+    expect(safeNext('/a/b')).toBe('/a/b');
+    expect(safeNext('//a')).toBe('/');
+    expect(safeNext('/\\a')).toBe('/');
+    expect(safeNext('http://a')).toBe('/');
+    expect(safeNext('/a\u0007')).toBe('/');
   });
 });
 
