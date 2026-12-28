@@ -147,6 +147,27 @@ function renderList(ctx: SectionContext, listName: string, inner: string): strin
     .join('\n');
 }
 
+/**
+ * The top-level text slots each section holds: simple placeholders outside repeated lists, minus the computed and URL
+ * names. rewrite_ratio is measured against this map, so it must agree with what the renderer fills.
+ */
+export function slotsBySection(template: RenderTemplate): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const id of [...template.sections, ...template.optionalSections]) {
+    const source = template.sectionHtml[id];
+    if (source === undefined) continue;
+    const outsideLists = source.replace(/\{\{#each [A-Za-z][A-Za-z0-9]*\}\}[\s\S]*?\{\{\/each\}\}/g, '');
+    const names = new Set<string>();
+    for (const match of outsideLists.matchAll(/\{\{([A-Za-z][A-Za-z0-9]*)\}\}/g)) {
+      const name = match[1];
+      if (name === 'endpoint' || name === 'pagePath' || URL_NAMES.has(name)) continue;
+      names.add(name);
+    }
+    out[id] = [...names];
+  }
+  return out;
+}
+
 async function digestHex(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);
   const digest = await crypto.subtle.digest('SHA-256', bytes);

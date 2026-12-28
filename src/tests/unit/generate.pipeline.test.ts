@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import recordings from '../fixtures/model-recordings.json';
 import { type GenerationCache, type Generation, type ModelStages, generate, normalizePrompt } from '../../generate/pipeline';
 
-type Rec = { intent: { raw: unknown; tokensIn: number; tokensOut: number }; content: { slots: Record<string, string>; tokensIn: number; tokensOut: number }; polish: { replacements: Record<string, string>; tokensIn: number; tokensOut: number } };
+type Rec = { intent: { raw: unknown; tokensIn: number; tokensOut: number }; content: { slots: Record<string, string>; lists?: Record<string, Record<string, string>[]>; tokensIn: number; tokensOut: number }; polish: { replacements: Record<string, string>; tokensIn: number; tokensOut: number } };
 
 /** Recorded model outputs, keyed by normalised prompt. A prompt with no recording throws: nothing is invented. */
 function recorded() {
@@ -16,7 +16,7 @@ function recorded() {
   let current = '';
   const models: ModelStages = {
     intent: async (input) => { calls.intent++; current = input.prompt; const r = lookup(input.prompt).intent; return { raw: r.raw, tokensIn: r.tokensIn, tokensOut: r.tokensOut }; },
-    content: async () => { calls.content++; const r = lookup(current).content; return { slots: r.slots, tokensIn: r.tokensIn, tokensOut: r.tokensOut }; },
+    content: async () => { calls.content++; const r = lookup(current).content; return { slots: r.slots, lists: r.lists, tokensIn: r.tokensIn, tokensOut: r.tokensOut }; },
     polish: async () => { calls.polish++; const r = lookup(current).polish; return { replacements: r.replacements, tokensIn: r.tokensIn, tokensOut: r.tokensOut }; },
   };
   return { models, calls };
@@ -125,7 +125,7 @@ describe('pipeline: model outputs are validated before use', () => {
     const base = recordings['portfolio for a photographer'] as Rec;
     return {
       intent: async () => ({ raw: base.intent.raw, tokensIn: 1, tokensOut: 1 }),
-      content: async () => ({ slots: over.content ?? base.content.slots, tokensIn: 1, tokensOut: 1 }),
+      content: async () => ({ slots: over.content ?? base.content.slots, lists: base.content.lists, tokensIn: 1, tokensOut: 1 }),
       polish: async () => ({ replacements: over.replacements ?? {}, tokensIn: 1, tokensOut: 1 }),
     };
   };
@@ -146,7 +146,7 @@ describe('pipeline: model outputs are validated before use', () => {
   });
 
   it('a slot the template schema does not name is refused', async () => {
-    const result = await generate('portfolio for a photographer', stub({ content: { 'footer.legal': 'Legal text.' } }));
+    const result = await generate('portfolio for a photographer', stub({ content: { footerLegal: 'Legal text.' } }));
     expect(result).toMatchObject({ status: 'refused', stage: 'content', reason: expect.stringContaining('not in the schema') });
   });
 
@@ -167,7 +167,7 @@ describe('pipeline: model outputs are validated before use', () => {
   });
 
   it('polish may not add a slot that the content stage did not produce', async () => {
-    const result = await generate('portfolio for a photographer', stub({ replacements: { 'footer.legal': 'x' } }));
+    const result = await generate('portfolio for a photographer', stub({ replacements: { footerLegal: 'x' } }));
     expect(result).toMatchObject({ status: 'refused', stage: 'polish', reason: expect.stringContaining('does not exist') });
   });
 

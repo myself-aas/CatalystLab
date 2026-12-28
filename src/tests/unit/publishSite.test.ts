@@ -1,0 +1,125 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest';
+import recordings from '../fixtures/model-recordings.json';
+import { type D1Database, type D1Statement } from '../../api/apps';
+import { normalizePrompt, generate, type Generation, type ModelStages } from '../../generate/pipeline';
+import { buildRenderInput, publishGeneration, type SiteAssets } from '../../publish/site';
+import { readTemplate } from '../helpers/templates';
+
+const SITE_ASSETS: SiteAssets = {
+  urls: { image: 'https://images.example/hero.jpg', portrait: 'https://images.example/ana.jpg' },
+  listUrls: {
+    projects: [1, 2, 3].map((n) => ({ src: `https://images.example/work-${n}.jpg` })),
+    links: [{ href: '#projects' }, { href: '#contact' }],
+  },
+};
+
+async function generation(prompt: string): Promise<Generation> {
+  const rec = (recordings as any)[normalizePrompt(prompt)];
+  const models: ModelStages = {
+    intent: async () => ({ raw: rec.intent.raw, tokensIn: 10, tokensOut: 5 }),
+    content: async () => ({ slots: rec.content.slots, lists: rec.content.lists, tokensIn: 20, tokensOut: 8 }),
+    polish: async () => ({ replacements: rec.polish.replacements, tokensIn: 3, tokensOut: 2 }),
+  };
+  const result = await generate(prompt, models);
+  if (result.status !== 'generated') throw new Error(`expected a generation for ${prompt}, got ${result.status}`);
+  return result.generation;
+}
+
+/** A D1 stand-in that records every statement and its bound values. */
+function fakeDb(): { db: D1Database; writes: { sql: string; values: unknown[] }[] } {
+  const writes: { sql: string; values: unknown[] }[] = [];
+  const db: D1Database = {
+    prepare(sql: string): D1Statement {
+      const statement = {
+        values: [] as unknown[],
+        bind(...values: unknown[]) { statement.values = values; return statement; },
+        async run() { writes.push({ sql, values: statement.values }); return {}; },
+        async first() { return null; },
+        async all() { return { results: [] }; },
+      };
+      return statement as unknown as D1Statement;
+    },
+    async batch() { return []; },
+  };
+  return { db, writes };
+}
+
+const base = async (overrides: Partial<Parameters<typeof publishGeneration>[0]> = {}) => ({
+  ownerId: 'supabase:owner',
+  token: 'user-owner',
+  subdomain: 'ana-site',
+  template: readTemplate('static.portfolio.v1').render,
+  generation: await generation('portfolio for a photographer'),
+  assets: SITE_ASSETS,
+  ...overrides,
+});
+
+describe('site input: text from the model, URLs from the site', () => {
+  it('joins text and URLs into the renderer input, with list URLs by index', async () => {
+    const gen = await generation('portfolio for a photographer');
+    const input = buildRenderInput(gen, readTemplate('static.portfolio.v1').render, SITE_ASSETS);
+    expect(input.content.slots.image).toBe('https://images.example/hero.jpg');
+    expect(input.content.slots.headline).toBe(gen.slots.headline);
+    expect(input.content.pageTitle).toBe(gen.slots.headline);
+    expect(input.content.lists.projects[2]).toMatchObject({ src: 'https://images.example/work-3.jpg', caption: expect.any(String) });
+  });
+
+  it('refuses a name supplied as both model text and a URL, instead of letting one win', async () => {
+    const gen = await generation('portfolio for a photographer');
+    const clash = { ...SITE_ASSETS, urls: { ...SITE_ASSETS.urls, headline: 'https://images.example/x.jpg' } };
+    expect(() => buildRenderInput(gen, readTemplate('static.portfolio.v1').render, clash)).toThrow(/both text and a URL/);
+  });
+
+  it('refuses a URL set whose length does not match the list it belongs to', async () => {
+    const gen = await generation('portfolio for a photographer');
+    const short = { ...SITE_ASSETS, listUrls: { ...SITE_ASSETS.listUrls, projects: [{ src: 'https://images.example/x.jpg' }] } };
+    expect(() => buildRenderInput(gen, readTemplate('static.portfolio.v1').render, short)).toThrow(/3 items but 1 URL sets/);
+  });
+});
+
+describe('publishGeneration: refusals and blocks happen before any write', () => {
+  it('refuses at render when a URL the template needs is missing, and makes no network call', async () => {
+    const fetch = vi.fn();
+    const { db, writes } = fakeDb();
+    const noImage = { ...SITE_ASSETS, urls: { portrait: SITE_ASSETS.urls.portrait } };
+    const outcome = await publishGeneration(await base({ assets: noImage, fetch: fetch as unknown as typeof globalThis.fetch, db }));
+    expect(outcome).toMatchObject({ status: 'refused', stage: 'render', reason: expect.stringContaining('{{image}}') });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(writes.at(-1)?.values).toContain('refused:render');
+  });
+
+  it('refuses a blog generation at render, because its body is raw HTML until a markdown slot exists', async () => {
+    const fetch = vi.fn();
+    // The recorded blog intent is a deliberate invalid fixture, so a blog generation is built from a valid one here.
+    const base0 = await generation('portfolio for a photographer');
+    const blog: Generation = { ...base0, templateId: 'static.blog.v1', sections: ['section.masthead.blog', 'section.post.list', 'section.post.article', 'section.footer.blog'], slots: { headline: 'Bread', body: '<p>raw</p>' } as Generation['slots'], lists: {}, polished: [] };
+    const outcome = await publishGeneration({
+      ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'bread', template: readTemplate('static.blog.v1').render,
+      generation: blog, assets: { urls: {}, listUrls: {} }, fetch: fetch as unknown as typeof globalThis.fetch,
+    });
+    expect(outcome).toMatchObject({ status: 'refused', stage: 'render', reason: expect.stringContaining('raw HTML') });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('blocks when a gate fails, names the gate, persists the block, and never calls the API', async () => {
+    const fetch = vi.fn();
+    const { db, writes } = fakeDb();
+    const tight = { budgets: { jsKb: 40, cssKb: 0.001 }, contrast: true };
+    const outcome = await publishGeneration(await base({ policy: tight, fetch: fetch as unknown as typeof globalThis.fetch, db }));
+    expect(outcome.status).toBe('blocked');
+    if (outcome.status === 'blocked') expect(outcome.gates.map((gate) => gate.gate)).toContain('css-budget');
+    expect(fetch).not.toHaveBeenCalled();
+    const row = writes.find((write) => write.sql.startsWith('INSERT INTO generations'));
+    expect(row?.values).toContain('blocked');
+  });
+
+  it('records the rewrite ratio on the generation row, computed from the polish replacements', async () => {
+    const fetch = vi.fn();
+    const { db, writes } = fakeDb();
+    await publishGeneration(await base({ policy: { budgets: { jsKb: 40, cssKb: 0.001 }, contrast: true }, fetch: fetch as unknown as typeof globalThis.fetch, db }));
+    const row = writes.find((write) => write.sql.startsWith('INSERT INTO generations'));
+    expect(row?.values).toContain(0);
+    expect(row?.values).toContain('supabase:owner');
+  });
+});

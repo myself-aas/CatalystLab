@@ -137,7 +137,15 @@ export async function collectFiles(source: string): Promise<CollectedFile[]> {
 function compressible(type: string): boolean { return /^(?:text\/|application\/(?:javascript|json|xml|wasm)|image\/svg\+xml)/i.test(type); }
 
 export async function buildManifest(source: string, options: BuildManifestOptions = {}): Promise<BuiltManifest> {
-  const entry = publishEntry(options.entry); const files = await collectFiles(source);
+  return buildManifestFromFiles(await collectFiles(source), options);
+}
+
+/** Builds and validates the manifest for files already in memory. The directory path and the in-process publisher share this. */
+export async function buildManifestFromFiles(input: CollectedFile[], options: BuildManifestOptions = {}): Promise<BuiltManifest> {
+  const entry = publishEntry(options.entry);
+  const files = [...input].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  if (new Set(files.map((file) => file.path)).size !== files.length) throw new Error('duplicate path in the files to publish');
+  checkCount(files.length);
   if (!files.some((file) => file.path === entry)) throw new Error(`entry HTML is missing: ${entry}`);
   const compression: BuiltManifest['compression'] = {};
   const manifestFiles: PublishFile[] = [];

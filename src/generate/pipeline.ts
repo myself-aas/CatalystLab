@@ -13,12 +13,12 @@ import { parseTokenPatch } from './intent';
 import { type CatalogueEntry, MANIFESTS, selectTemplate } from './select';
 import { wireCapabilities } from './capabilities';
 import { type TokenPatch } from '../design/patch';
-import { SLOT_SCHEMAS, slotProblem } from './slots';
+import { LIST_SCHEMAS, SLOT_SCHEMAS, slotProblem } from './slots';
 import { type CompileResult } from '../design/compile';
 
 export interface ModelUsage { tokensIn: number; tokensOut: number }
 export interface IntentOutput extends ModelUsage { raw: unknown }
-export interface ContentOutput extends ModelUsage { slots: Record<string, string> }
+export interface ContentOutput extends ModelUsage { slots: Record<string, string>; lists?: Record<string, Record<string, string>[]> }
 export interface PolishOutput extends ModelUsage { replacements: Record<string, string> }
 
 /** The three model stages. Implementations may call a model; tests use recorded outputs. */
@@ -46,6 +46,10 @@ export interface Generation {
   modules: string[];
   requiresReview: boolean;
   slots: Record<string, string>;
+  /** Repeated content (projects, features, links). Text fields only; URLs come from the site, never from a model. */
+  lists: Record<string, Record<string, string>[]>;
+  /** Slot names the polish stage replaced. Input to rewrite_ratio. */
+  polished: string[];
   usage: { intent: ModelUsage; content: ModelUsage; polish: ModelUsage; total: number };
 }
 
@@ -55,7 +59,7 @@ export type PipelineResult =
   | { status: 'clarify'; question: string; reason: string; candidates: string[] }
   | { status: 'refused'; stage: string; reason: string };
 
-const SLOT_KEY = /^[a-z][a-z0-9.-]{0,63}$/;
+const SLOT_KEY = /^[a-z][A-Za-z0-9]{0,63}$/; // camelCase, matching the renderer and the schemas
 const MAX_SLOTS = 40;
 const MAX_SLOT_CHARS = 500;
 
@@ -105,6 +109,8 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   const contentOut = await models.content({ templateId: manifest.id, sections: composed.sections });
   const slots = validateSlots(manifest.id, contentOut.slots);
   if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason };
+  const lists = validateLists(manifest.id, contentOut.lists ?? {});
+  if (!lists.ok) return { status: 'refused', stage: 'content', reason: lists.reason };
 
   const polishOut = await models.polish({ changes: Object.entries(slots.slots).map(([slot, text]) => ({ slot, text })) });
   const polished = applyPolish(manifest.id, slots.slots, polishOut.replacements);
@@ -124,10 +130,36 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
     modules: wiring.modules,
     requiresReview: wiring.requiresReview,
     slots: polished.slots,
+    lists: lists.lists,
+    polished: Object.keys(polishOut.replacements),
     usage: { intent: { tokensIn: intentOut.tokensIn, tokensOut: intentOut.tokensOut }, content: { tokensIn: contentOut.tokensIn, tokensOut: contentOut.tokensOut }, polish: { tokensIn: polishOut.tokensIn, tokensOut: polishOut.tokensOut }, total: sumUsage(usage.intent, usage.content, usage.polish) },
   };
   if (cache) await cache.set(key, generation);
   return { status: 'generated', generation };
+}
+
+/** Every list must be declared by the template, hold a count within its bounds, and carry only text fields that fit their schema. */
+function validateLists(templateId: string, lists: Record<string, Record<string, string>[]>): { ok: true; lists: Record<string, Record<string, string>[]> } | { ok: false; reason: string } {
+  const schemas = LIST_SCHEMAS[templateId];
+  if (!schemas) return { ok: false, reason: `no list schema for ${templateId}` };
+  for (const name of Object.keys(lists)) if (!Object.prototype.hasOwnProperty.call(schemas, name)) return { ok: false, reason: `list "${name}" is not in the schema for ${templateId}` };
+  for (const [name, schema] of Object.entries(schemas)) {
+    const items = lists[name];
+    if (!items) return { ok: false, reason: `list "${name}" is missing` };
+    if (items.length < schema.min || items.length > schema.max) return { ok: false, reason: `list "${name}" has ${items.length} items; it needs ${schema.min} to ${schema.max}` };
+    for (const [index, item] of items.entries()) {
+      for (const [field, value] of Object.entries(item)) {
+        const fieldSchema = schema.fields[field];
+        if (fieldSchema === undefined) return { ok: false, reason: `list "${name}" item ${index} has an unknown field "${field}"` };
+        if (fieldSchema === 'url') return { ok: false, reason: `list "${name}" field "${field}" is a URL; URLs come from the site, not from a model` };
+        if (typeof value !== 'string' || value.length > MAX_SLOT_CHARS) return { ok: false, reason: `list "${name}" item ${index} field "${field}" is not acceptable text` };
+        const problem = slotProblem(fieldSchema, value);
+        if (problem) return { ok: false, reason: `list "${name}" item ${index} field "${field}" ${problem}` };
+      }
+      for (const field of Object.keys(schema.fields)) if (schema.fields[field] !== 'url' && item[field] === undefined) return { ok: false, reason: `list "${name}" item ${index} is missing "${field}"` };
+    }
+  }
+  return { ok: true, lists };
 }
 
 /** Every slot must be named by the template's schema, and every value must fit its kind. */

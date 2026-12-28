@@ -18,6 +18,10 @@ import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE } from '../../storage/publishMa
 import { processPostdeploy, purgeHostname, rootCacheKey, routeCacheKey, type PostdeployMessage } from '../../queue/postdeploy';
 import { deploy } from '../../../packages/cli/src/deploy';
 import palettes from '../../../design-system/palettes.json';
+import recordings from '../fixtures/model-recordings.json';
+import { generate, normalizePrompt, type ModelStages } from '../../generate/pipeline';
+import { publishGeneration } from '../../publish/site';
+import { readTemplate } from '../helpers/templates';
 
 let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; 
 let now = 1_800_000_000_000; const cache = new MemoryAssetCache(); const messages: PostdeployMessage[] = [];
@@ -55,11 +59,11 @@ async function migration(file: string) {
 beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
-  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql');
+  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql'); await migration('migrations/0004_library.sql'); await migration('migrations/0010_form_submissions.sql'); await migration('migrations/0011_app_form_cap.sql');
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
-  await raw.batch(['postdeploy_jobs', 'version_manifest', 'manifest_chunks', 'deploy_attempts', 'versions', 'reservations', 'apps'].map((table) => raw.prepare(`DELETE FROM ${table}`)));
+  await raw.batch(['postdeploy_jobs', 'version_manifest', 'manifest_chunks', 'deploy_attempts', 'versions', 'reservations', 'form_submissions', 'generations', 'apps'].map((table) => raw.prepare(`DELETE FROM ${table}`)));
 });
 afterAll(async () => { await mf?.dispose(); });
 
@@ -514,4 +518,53 @@ describe('Phase 13 publish gate at activation', () => {
     const second = await worker.fetch(jsonRequest(`/api/apps/${appId}/versions`, { versionId: id, entry: 'index.html', ...totals([html]), templateId: 'static.landing.v1', files: [html.meta] }), { DB: db });
     expect(second.status).toBe(409);
   });
+});
+
+describe('Generated site: generate, render, gate, publish, serve, form', () => {
+  it('publishes a recorded portfolio through the real API and serves it, and the contact form stores one submission', async () => {
+    const rec = (recordings as any)[normalizePrompt('portfolio for a photographer')];
+    const models: ModelStages = {
+      intent: async () => ({ raw: rec.intent.raw, tokensIn: 10, tokensOut: 5 }),
+      content: async () => ({ slots: rec.content.slots, lists: rec.content.lists, tokensIn: 20, tokensOut: 8 }),
+      polish: async () => ({ replacements: rec.polish.replacements, tokensIn: 3, tokensOut: 2 }),
+    };
+    const generated = await generate('portfolio for a photographer', models);
+    if (generated.status !== 'generated') throw new Error(`expected a generation, got ${generated.status}`);
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      return worker.fetch(request, { DB: db });
+    });
+    const outcome = await publishGeneration({
+      generation: generated.generation,
+      template: readTemplate('static.portfolio.v1').render,
+      assets: {
+        urls: { image: 'https://images.example/hero.jpg', portrait: 'https://images.example/ana.jpg' },
+        listUrls: { projects: [1, 2, 3].map((n) => ({ src: `https://images.example/work-${n}.jpg` })), links: [{ href: '#projects' }, { href: '#contact' }] },
+      },
+      ownerId: 'supabase:owner', token: 'user-owner', subdomain: 'ana-e2e', fetch: fetcher as unknown as typeof globalThis.fetch,
+      db: raw as unknown as D1Database,
+    });
+    expect(outcome).toMatchObject({ status: 'published' });
+    if (outcome.status !== 'published') throw new Error(JSON.stringify(outcome));
+    expect(outcome.ratio).toEqual({ touched: 1, rewritten: 0, ratio: 0 });
+    expect(await state(outcome.versionId)).toMatchObject({ status: 'active' });
+    expect(await raw.prepare('SELECT template_id FROM versions WHERE id = ?').bind(outcome.versionId).first()).toEqual({ template_id: 'static.portfolio.v1' });
+    expect(await raw.prepare('SELECT status, rewrite_ratio FROM generations ORDER BY created_at DESC LIMIT 1').first()).toEqual({ status: 'published', rewrite_ratio: 0 });
+
+    const page = await tenant.fetch(new Request('https://ana-e2e.catalystlab.tech/'), { DB: db });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('action="/__forms/contact"');
+    expect(html).toContain('https://images.example/hero.jpg');
+
+    const token = `e2e-${randomUUID()}`;
+    const post = await tenant.fetch(new Request('https://ana-e2e.catalystlab.tech/__forms/contact', {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ name: 'Rafi', email: 'rafi@example.com', message: token, next: '/#contact' }),
+    }), { DB: db });
+    expect(post.status).toBe(303);
+    expect(post.headers.get('Location')).toBe('/#contact?sent=1');
+    const stored = await raw.prepare('SELECT COUNT(*) AS n FROM form_submissions WHERE payload LIKE ?').bind(`%${token}%`).first<{ n: number }>();
+    expect(stored?.n).toBe(1);
+  }, 60_000);
 });

@@ -19,10 +19,42 @@
         "headline": "Ana Ruiz, photographer",
         "sub": "Weddings and portraits in Dhaka.",
         "body": "Twelve years behind the lens.",
-        "cta": "Book a session"
+        "cta": "Book a session",
+        "eyebrow": "Photographer",
+        "title": "Selected work",
+        "aboutHeadline": "About Ana",
+        "contactHeadline": "Start a project",
+        "submit": "Send",
+        "legal": "Ana Ruiz, Dhaka.",
+        "imageAlt": "Ana Ruiz at work",
+        "portraitAlt": "Ana Ruiz smiling"
       },
       "tokensIn": 520,
-      "tokensOut": 280
+      "tokensOut": 280,
+      "lists": {
+        "projects": [
+          {
+            "alt": "Wedding couple at dusk",
+            "caption": "Wedding in Dhaka"
+          },
+          {
+            "alt": "Portrait in window light",
+            "caption": "Portrait session"
+          },
+          {
+            "alt": "Street scene in the rain",
+            "caption": "Natural light study"
+          }
+        ],
+        "links": [
+          {
+            "label": "Work"
+          },
+          {
+            "label": "Contact"
+          }
+        ]
+      }
     },
     "polish": {
       "replacements": {
@@ -46,10 +78,32 @@
     },
     "content": {
       "slots": {
-        "headline": "Join the waitlist"
+        "headline": "Join the waitlist",
+        "sub": "Plan launches for your team in one place.",
+        "ctaHeadline": "Be first to launch",
+        "waitlistHeadline": "Get early access",
+        "label": "Email",
+        "submit": "Join",
+        "legal": "Catalyst Lab, Dhaka."
       },
       "tokensIn": 300,
-      "tokensOut": 40
+      "tokensOut": 40,
+      "lists": {
+        "features": [
+          {
+            "title": "Shared plans",
+            "body": "One plan that everyone can read."
+          },
+          {
+            "title": "Clear owners",
+            "body": "Every task has one person responsible."
+          },
+          {
+            "title": "Calm updates",
+            "body": "Changes reach the team without a meeting."
+          }
+        ]
+      }
     },
     "polish": {
       "replacements": {},
