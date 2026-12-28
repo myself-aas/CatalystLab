@@ -16,17 +16,17 @@
     },
     "content": {
       "slots": {
-        "hero.title": "Ana Ruiz, photographer",
-        "hero.subtitle": "Weddings and portraits in Dhaka",
-        "about.body": "Twelve years behind the lens.",
-        "contact.cta": "Book a session"
+        "headline": "Ana Ruiz, photographer",
+        "sub": "Weddings and portraits in Dhaka.",
+        "body": "Twelve years behind the lens.",
+        "cta": "Book a session"
       },
       "tokensIn": 520,
       "tokensOut": 280
     },
     "polish": {
       "replacements": {
-        "about.body": "Twelve years behind the lens, mostly in natural light."
+        "body": "Twelve years behind the lens, mostly in natural light."
       },
       "tokensIn": 380,
       "tokensOut": 220
@@ -46,7 +46,7 @@
     },
     "content": {
       "slots": {
-        "hero.title": "Join the waitlist"
+        "headline": "Join the waitlist"
       },
       "tokensIn": 300,
       "tokensOut": 40

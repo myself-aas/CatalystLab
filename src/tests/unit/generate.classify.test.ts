@@ -40,8 +40,18 @@ describe('stage 1: classify', () => {
     if (result.kind === 'clarify') expect(result.candidates).toEqual(['static/portfolio', 'static/blog']);
   });
 
-  it('a chatbot that also mentions docs is ambiguous between ai and blog, so it asks', () => {
-    expect(classify('a chatbot that answers from my docs')).toMatchObject({ kind: 'clarify', reason: 'ambiguous' });
+  it('a distinctive term outranks a generic one: a chatbot that mentions docs is an assistant', () => {
+    expect(classify('a chatbot that answers from my docs')).toMatchObject({ kind: 'classified', subcategory: 'assistant', score: 2 });
+  });
+
+  it('a generic term alone still places the prompt', () => {
+    expect(classify('help docs for my tool')).toMatchObject({ kind: 'classified', subcategory: 'blog' });
+  });
+
+  it('asks only when two rules tie on specificity', () => {
+    const result = classify('a blog and a dashboard');
+    expect(result).toMatchObject({ kind: 'clarify', reason: 'ambiguous' });
+    if (result.kind === 'clarify') expect(result.candidates).toEqual(['static/blog', 'spa/dashboard']);
   });
 
   it('treats two rules that agree on the same category and subcategory as one answer', () => {

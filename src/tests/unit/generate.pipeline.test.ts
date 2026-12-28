@@ -36,7 +36,7 @@ describe('pipeline: end to end on recorded model outputs', () => {
     const g = result.generation;
     expect(g.templateId).toBe('static.portfolio.v1');
     expect(g.sections).toEqual(['section.hero.split', 'section.gallery.grid', 'section.about.portrait', 'section.contact.form', 'section.footer.simple']);
-    expect(g.slots['about.body']).toBe('Twelve years behind the lens, mostly in natural light.');
+    expect(g.slots.body).toBe('Twelve years behind the lens, mostly in natural light.');
     expect(g.usage.intent).toEqual({ tokensIn: 240, tokensOut: 60 });
     expect(g.usage.total).toBe(240 + 60 + 520 + 280 + 380 + 220);
     expect(calls).toEqual({ intent: 1, content: 1, polish: 1 });
@@ -46,6 +46,13 @@ describe('pipeline: end to end on recorded model outputs', () => {
     const { models } = recorded();
     const result = await generate('portfolio for a photographer', models);
     if (result.status === 'generated') expect(Array.isArray(result.generation.tokens.adjustments)).toBe(true);
+  });
+
+  it('a landing prompt is refused at the category check: classified static_form, template is static', async () => {
+    const { models, calls } = recorded();
+    const result = await generate('a landing page for a waitlist', models);
+    expect(result).toMatchObject({ status: 'refused', stage: 'category', reason: expect.stringContaining('static.landing.v1') });
+    expect(calls.intent).toBe(0);
   });
 
   it('a clarifying question spends zero model tokens', async () => {
@@ -113,8 +120,23 @@ describe('pipeline: model outputs are validated before use', () => {
   };
 
   it('content containing markup is refused at the content stage', async () => {
-    const result = await generate('portfolio for a photographer', stub({ content: { 'hero.title': '<img src=x onerror=alert(1)>' } }));
+    const result = await generate('portfolio for a photographer', stub({ content: { headline: '<img src=x onerror=alert(1)>' } }));
     expect(result).toMatchObject({ status: 'refused', stage: 'content', reason: expect.stringContaining('markup') });
+  });
+
+  it('a 13-word headline is refused on word count', async () => {
+    const result = await generate('portfolio for a photographer', stub({ content: { headline: Array.from({ length: 13 }, () => 'word').join(' ') } }));
+    expect(result).toMatchObject({ status: 'refused', stage: 'content', reason: expect.stringContaining('13 words') });
+  });
+
+  it('a 500-word essay in a headline slot is refused (the character cap is the first gate)', async () => {
+    const result = await generate('portfolio for a photographer', stub({ content: { headline: Array.from({ length: 500 }, () => 'word').join(' ') } }));
+    expect(result).toMatchObject({ status: 'refused', stage: 'content' });
+  });
+
+  it('a slot the template schema does not name is refused', async () => {
+    const result = await generate('portfolio for a photographer', stub({ content: { 'footer.legal': 'Legal text.' } }));
+    expect(result).toMatchObject({ status: 'refused', stage: 'content', reason: expect.stringContaining('not in the schema') });
   });
 
   it('a slot name that is not a plain identifier is refused', async () => {
@@ -123,7 +145,7 @@ describe('pipeline: model outputs are validated before use', () => {
   });
 
   it('a slot longer than the limit is refused', async () => {
-    const result = await generate('portfolio for a photographer', stub({ content: { 'hero.title': 'x'.repeat(501) } }));
+    const result = await generate('portfolio for a photographer', stub({ content: { headline: 'x'.repeat(501) } }));
     expect(result).toMatchObject({ status: 'refused', stage: 'content' });
   });
 
@@ -139,7 +161,7 @@ describe('pipeline: model outputs are validated before use', () => {
   });
 
   it('polish output containing markup is refused', async () => {
-    const result = await generate('portfolio for a photographer', stub({ replacements: { 'hero.title': '<b>x</b>' } }));
+    const result = await generate('portfolio for a photographer', stub({ replacements: { headline: '<b>x</b>' } }));
     expect(result).toMatchObject({ status: 'refused', stage: 'polish' });
   });
 });

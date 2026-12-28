@@ -13,6 +13,7 @@ import { parseTokenPatch } from './intent';
 import { MANIFESTS, selectTemplate } from './select';
 import { wireCapabilities } from './capabilities';
 import { type TokenPatch } from '../design/patch';
+import { SLOT_SCHEMAS, slotProblem } from './slots';
 import { type CompileResult } from '../design/compile';
 
 export interface ModelUsage { tokensIn: number; tokensOut: number }
@@ -82,6 +83,9 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   const selection = selectTemplate(classification.subcategory);
   if (selection.kind === 'refused') return { status: 'refused', stage: 'select', reason: selection.reason };
   const manifest = MANIFESTS[selection.templateId];
+  if (classification.category !== selection.templateCategory) {
+    return { status: 'refused', stage: 'category', reason: `classified as ${classification.category} but ${manifest.id} is ${selection.templateCategory}` };
+  }
 
   const intentOut = await models.intent({ prompt, templateId: manifest.id, sections: manifest.sections });
   const intent = parseTokenPatch(intentOut.raw, prompt.split(/\s+/));
@@ -94,11 +98,11 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   if (!wiring.ok) return { status: 'refused', stage: 'capabilities', reason: wiring.reason };
 
   const contentOut = await models.content({ templateId: manifest.id, sections: composed.sections });
-  const slots = validateSlots(contentOut.slots);
+  const slots = validateSlots(manifest.id, contentOut.slots);
   if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason };
 
   const polishOut = await models.polish({ changes: Object.entries(slots.slots).map(([slot, text]) => ({ slot, text })) });
-  const polished = applyPolish(slots.slots, polishOut.replacements);
+  const polished = applyPolish(manifest.id, slots.slots, polishOut.replacements);
   if (!polished.ok) return { status: 'refused', stage: 'polish', reason: polished.reason };
 
   const usage = { intent: intentOut, content: contentOut, polish: polishOut };
@@ -121,23 +125,28 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
   return { status: 'generated', generation };
 }
 
-function validateSlots(slots: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
+/** Every slot must be named by the template's schema, and every value must fit its kind. */
+function validateSlots(templateId: string, slots: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
+  const schema = SLOT_SCHEMAS[templateId];
+  if (!schema) return { ok: false, reason: `no slot schema for ${templateId}` };
   const entries = Object.entries(slots);
   if (entries.length > MAX_SLOTS) return { ok: false, reason: `more than ${MAX_SLOTS} slots` };
   for (const [key, value] of entries) {
     if (!SLOT_KEY.test(key)) return { ok: false, reason: 'a slot name is not a plain identifier' };
-    if (typeof value !== 'string' || value.length > MAX_SLOT_CHARS) return { ok: false, reason: `slot "${key}" is not text within ${MAX_SLOT_CHARS} characters` };
-    if (/[<>]/.test(value)) return { ok: false, reason: `slot "${key}" contains markup` };
+    if (!Object.prototype.hasOwnProperty.call(schema, key)) return { ok: false, reason: `slot "${key}" is not in the schema for ${templateId}` };
+    if (value.length > MAX_SLOT_CHARS) return { ok: false, reason: `slot "${key}" is longer than ${MAX_SLOT_CHARS} characters` };
+    const problem = slotProblem(schema[key], value);
+    if (problem) return { ok: false, reason: `slot "${key}" ${problem}` };
   }
   return { ok: true, slots };
 }
 
-/** Polish may only replace slots that exist. It cannot add content. */
-function applyPolish(slots: Record<string, string>, replacements: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
+/** Polish may only replace slots that exist, and each replacement must still fit its schema. It cannot add content. */
+function applyPolish(templateId: string, slots: Record<string, string>, replacements: Record<string, string>): { ok: true; slots: Record<string, string> } | { ok: false; reason: string } {
   const out = { ...slots };
   for (const [key, value] of Object.entries(replacements)) {
     if (!(key in slots)) return { ok: false, reason: `polish named a slot that does not exist: "${key}"` };
-    const checked = validateSlots({ [key]: value });
+    const checked = validateSlots(templateId, { [key]: value });
     if (!checked.ok) return checked;
     out[key] = value;
   }
