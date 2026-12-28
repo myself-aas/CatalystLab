@@ -6,12 +6,14 @@ import { auditCredential, credentialHygienePassed, EXPECTED_CI_TOKEN_NAME, inspe
 const CI = 'ci-token-fixture';
 const NOW = new Date('2026-12-27T12:00:00Z');
 const FUTURE = '2027-03-27T00:00:00.000Z';
-const scopes = ['Workers Routes Write', 'DNS Write', 'Workers Scripts Write', 'Zone Read', 'SSL and Certificates Read'];
+const scopes = ['Workers Routes Write', 'DNS Write', 'Workers Scripts Write', 'D1 Write', 'Zone Read', 'SSL and Certificates Read'];
+// Account-scoped grants (D1 is account-wide in Cloudflare, so it shares the account policy with Workers Scripts).
+const ACCOUNT_GRANTS = ['Workers Scripts Write', 'D1 Write'];
 const accountResource = `com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`;
 const zoneResource = `com.cloudflare.api.account.zone.${PHASE1_ZONE_ID}`;
 const policy = (names = scopes) => {
   const groups = names.map((name, index) => ({ id: `permission-${index}`, name }));
-  const isAccount = (name: string) => name === 'Workers Scripts Write' || name === 'Workers Scripts Edit' || name.startsWith('Account:') || name.startsWith('Account API Tokens');
+  const isAccount = (name: string) => ACCOUNT_GRANTS.includes(name) || name === 'Workers Scripts Edit' || name === 'D1 Edit' || name.startsWith('Account:') || name.startsWith('Account API Tokens');
   return [
     { effect: 'allow', id: 'account-policy-fixture', permission_groups: groups.filter((group) => isAccount(group.name)), resources: { [accountResource]: '*' } },
     { effect: 'allow', id: 'zone-policy-fixture', permission_groups: groups.filter((group) => !isAccount(group.name)), resources: { [zoneResource]: '*' } },
@@ -24,8 +26,8 @@ const V2_EXPIRY = '2027-03-27T00:00:00Z';
 const V2_NOW = new Date('2026-12-27T12:00:00Z');
 const REJECTED = 'd21afde8d5a60491142f3307a1db1b25';
 const v2Policies = () => [
-  { effect: 'allow', permission_groups: policy().flatMap((item) => item.permission_groups).filter((group) => group.name === 'Workers Scripts Write'), resources: { [accountResource]: '*' } },
-  { effect: 'allow', permission_groups: policy().flatMap((item) => item.permission_groups).filter((group) => group.name !== 'Workers Scripts Write'), resources: { [accountResource]: { [zoneResource]: '*' } } },
+  { effect: 'allow', permission_groups: policy().flatMap((item) => item.permission_groups).filter((group) => ACCOUNT_GRANTS.includes(group.name)), resources: { [accountResource]: '*' } },
+  { effect: 'allow', permission_groups: policy().flatMap((item) => item.permission_groups).filter((group) => !ACCOUNT_GRANTS.includes(group.name)), resources: { [accountResource]: { [zoneResource]: '*' } } },
 ];
 const v2 = (extras: Record<string, unknown> = {}) => ci({ name: V2_NAME, issued_on: V2_NOW.toISOString(), expires_on: V2_EXPIRY, last_used_on: '2026-12-28T12:42:00Z', policies: v2Policies(), ...extras });
 const rejected = (extras: Record<string, unknown> = {}) => ({ id: REJECTED, name: 'clab-ops-ci', status: 'active', ...extras });
@@ -80,16 +82,16 @@ describe('Phase 1 CI credential hygiene', () => {
     const target = 'candidate-fixture';
     const groups = scopes.map((name, index) => ({ id: `permission-${index}`, name }));
     const detail = { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', issued_on: NOW.toISOString(), expires_on: V2_EXPIRY, policies: [
-      { effect: 'allow', permission_groups: [groups[2]], resources: { [accountResource]: '*' } },
-      { effect: 'allow', permission_groups: [groups[0], groups[1], groups[3], groups[4]], resources: { [zoneResource]: '*' } },
+      { effect: 'allow', permission_groups: [groups[2], groups[3]], resources: { [accountResource]: '*' } },
+      { effect: 'allow', permission_groups: [groups[0], groups[1], groups[4], groups[5]], resources: { [zoneResource]: '*' } },
     ] };
     const catalog = [...groups, ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog only ${index}` }))];
     const fixture = fake({ detail: { [target]: detail }, permissionNames: catalog });
     const result = await inspectTokenDetail({ token: 'fixture-routing', readToken: 'fixture-read', tokenId: target, includeCatalog: true, fetchImpl: fixture.fetcher });
-    expect(result).toMatchObject({ status: 'passed', endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${target}`, credential: 'separate-read', token: { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', expiryField: 'present', policyCount: 2, groupCount: 5 }, catalog: { endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/permission_groups?per_page=1000`, status: 'passed', groupCount: 397 } });
+    expect(result).toMatchObject({ status: 'passed', endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${target}`, credential: 'separate-read', token: { id: target, name: EXPECTED_CI_TOKEN_NAME, status: 'active', expiryField: 'present', policyCount: 2, groupCount: 6 }, catalog: { endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/permission_groups?per_page=1000`, status: 'passed', groupCount: 398 } });
     expect(result.token?.policies).toEqual([
-      { effect: 'allow', groupCount: 1, groups: [groups[2]], resourcesType: 'object', resources: { [accountResource]: '*' } },
-      { effect: 'allow', groupCount: 4, groups: [groups[0], groups[1], groups[3], groups[4]], resourcesType: 'object', resources: { [zoneResource]: '*' } },
+      { effect: 'allow', groupCount: 2, groups: [groups[2], groups[3]], resourcesType: 'object', resources: { [accountResource]: '*' } },
+      { effect: 'allow', groupCount: 4, groups: [groups[0], groups[1], groups[4], groups[5]], resourcesType: 'object', resources: { [zoneResource]: '*' } },
     ]);
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
     expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${target}`))).toMatchObject({ authorization: 'Bearer fixture-read' });
@@ -97,14 +99,14 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(JSON.stringify(result)).not.toMatch(/fixture-routing|fixture-read|Catalog only/);
   });
 
-  it('resolves unnamed exact-detail IDs from the catalog without adding catalog entries to the five grants', async () => {
+  it('resolves unnamed exact-detail IDs from the catalog without adding catalog entries to the six grants', async () => {
     const unnamed = v2Policies().map((item) => ({ ...item, permission_groups: item.permission_groups.map(({ id }) => ({ id })) }));
     const catalog = [...scopes.map((name, index) => ({ id: `permission-${index}`, name })), ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog ${index}` }))];
     const fixture = fake({ detail: { [CI]: v2({ policies: unnamed }) }, permissionNames: catalog });
     const result = await inspectTokenDetail({ token: 'fixture-routing', readToken: 'fixture-read', tokenId: CI, includeCatalog: true, fetchImpl: fixture.fetcher });
     expect(result.status).toBe('passed');
-    expect(result.token).toMatchObject({ groupCount: 5, uniqueGroupIdCount: 5, uniqueGroupNameCount: 0 });
-    expect(result.catalog).toMatchObject({ groupCount: 397, namesResolved: 5 });
+    expect(result.token).toMatchObject({ groupCount: 6, uniqueGroupIdCount: 6, uniqueGroupNameCount: 0 });
+    expect(result.catalog).toMatchObject({ groupCount: 398, namesResolved: 6 });
     expect(result.replacement).toMatchObject({ ready: true });
   });
 
@@ -119,15 +121,23 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
   });
 
-  it('accepts only the API-created v2 with two policies, exactly five grants, exact resources and the requested expiry', async () => {
+  it('accepts only the API-created v2 with two policies, exactly six grants, exact resources and the requested expiry', async () => {
     const fixture = fake({ tokens: [v2()] });
     const result = await v2Audit(fixture);
     expect(result.status).toBe('passed');
     expect(result.ci).toMatchObject({ name: V2_NAME, expiresOn: '2027-03-27T00:00:00.000Z' });
     expect(result.replacement).toMatchObject({ name: true, policies: true, scopes: true, resources: true, expiry: true, ready: true });
     expect(credentialHygienePassed(result, V2_NOW)).toBe(true);
-    expect(result.detail).toMatchObject({ policyCount: 2, groupCount: 5 });
+    expect(result.detail).toMatchObject({ policyCount: 2, groupCount: 6 });
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
+  });
+
+  it('blocks the current five-grant clab-ops-ci-v2 until Account → D1 → Edit is added, and names D1 as the missing scope', async () => {
+    const fiveGrants = v2({ policies: policy(scopes.filter((name) => name !== 'D1 Write')).map((item) => ({ ...item, permission_groups: item.permission_groups })) });
+    const result = await v2Audit(fake({ tokens: [fiveGrants] }));
+    expect(result.status).not.toBe('passed');
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringMatching(/expected exactly 6/), expect.stringContaining('1 missing')]));
+    expect(result.scopeComparison?.missing).toEqual(['Account → D1 → Edit']);
   });
 
   it('rejects the live-shaped 404-grant v2 as an upstream failure, not as a scoped token or catalog count', async () => {
@@ -140,14 +150,15 @@ describe('Phase 1 CI credential hygiene', () => {
     const fixture = fake({ tokens: [detail], permissionNames: [...groups.slice(0, 397), ...Array.from({ length: 47 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog ${index}` }))] });
     const diagnostic = await inspectTokenDetail({ token: 'fixture-routing', readToken: 'fixture-read', tokenId: CI, includeCatalog: true, fetchImpl: fixture.fetcher });
     expect(diagnostic).toMatchObject({ status: 'blocked', token: { policyCount: 2, groupCount: 404, uniqueGroupIdCount: 404, uniqueGroupNameCount: 397 }, catalog: { status: 'passed', groupCount: 444 }, replacement: { ready: false } });
-    expect(diagnostic.issues).toEqual(expect.arrayContaining([expect.stringMatching(/404.*5.*upstream/i)]));
+    expect(diagnostic.issues).toEqual(expect.arrayContaining([expect.stringMatching(/404.*6.*upstream/i)]));
     expect(diagnostic.token?.policies[1].resources).toEqual({ [accountResource]: { 'com.cloudflare.api.account.zone.*': '*' } });
     const result = await v2Audit(fixture);
     expect(result.status).toBe('open');
     expect(result.replacement).toMatchObject({ scopes: false, resources: false, ready: false });
-    expect(result.scopeComparison).toMatchObject({ missing: [], extra: expect.any(Array) });
+    // The historical live token had no D1 grant, so D1 is the one intended permission it lacks.
+    expect(result.scopeComparison).toMatchObject({ missing: ['Account → D1 → Edit'], extra: expect.any(Array) });
     expect(result.scopeComparison?.extra).toHaveLength(392);
-    expect(result.issues).toEqual(expect.arrayContaining([expect.stringMatching(/404.*5.*upstream/i)]));
+    expect(result.issues).toEqual(expect.arrayContaining([expect.stringMatching(/404.*6.*upstream/i)]));
     expect(result.detail).toMatchObject({ policyCount: 2, groupCount: 404, uniqueGroupIdCount: 404, uniqueGroupNameCount: 397, catalogUsed: false });
     expect(credentialHygienePassed(result, V2_NOW)).toBe(false);
     expect(fixture.calls.every((call) => call.method === 'GET')).toBe(true);
@@ -276,7 +287,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.token?.policies[0]).toMatchObject({ resourcesType: 'object', resources });
   });
 
-  it('identifies CI from its verified ID, enumerates the five permissions and records explicit expiry', async () => {
+  it('identifies CI from its verified ID, enumerates the six permissions and records explicit expiry', async () => {
     const fixture = fake();
     const result = await audit(fixture);
     expect(result.status).toBe('passed');
@@ -364,7 +375,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.listing).toMatchObject({ attempted: false, status: 'not-attempted', reason: expect.stringContaining('separate CLOUDFLARE_TOKEN_READ_API_TOKEN') });
     expect(result.verification.id).toBe(CI);
     expect(result.ci?.name).toBe(EXPECTED_CI_TOKEN_NAME);
-    expect(result.detail).toEqual({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'ci-self', policyCount: 2, groupCount: 5, uniqueGroupIdCount: 5, uniqueGroupNameCount: 5, catalogUsed: false });
+    expect(result.detail).toEqual({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'ci-self', policyCount: 2, groupCount: 6, uniqueGroupIdCount: 6, uniqueGroupNameCount: 6, catalogUsed: false });
     expect(result.status).toBe('passed');
     expect(fixture.calls.some((call) => call.url.includes('/tokens?'))).toBe(false);
     expect(fixture.calls.find((call) => call.url.endsWith(`/tokens/${CI}`))).toMatchObject({ authorization: 'Bearer fixture-routing' });
@@ -454,7 +465,7 @@ describe('Phase 1 CI credential hygiene', () => {
     expect(result.throwaway).toEqual({ attempted: true, created: true, revoked: true, id: 'temporary-token', name: 'clab-phase1-read-fixture-run' });
     expect(result.referenceMatches).toEqual([{ id: LEGACY_TOKEN_ID, name: 'raspy-wildflower-87d1', lastUsedOn: '2026-12-27T12:42:00.000Z' }]);
     expect(JSON.stringify(result)).not.toContain('fixture-temporary-value');
-    expect(fixture.calls.find((call) => call.method === 'POST')).toMatchObject({ authorization: 'Bearer fixture-routing', body: { policies: [{ effect: 'allow', permission_groups: [{ id: 'permission-5' }], resources: { [`com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`]: '*' } }] } });
+    expect(fixture.calls.find((call) => call.method === 'POST')).toMatchObject({ authorization: 'Bearer fixture-routing', body: { policies: [{ effect: 'allow', permission_groups: [{ id: 'permission-6' }], resources: { [`com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`]: '*' } }] } });
     expect(fixture.calls.find((call) => call.url.includes('/tokens?'))).toMatchObject({ authorization: 'Bearer fixture-temporary-value' });
     expect(fixture.calls.find((call) => call.method === 'DELETE')).toMatchObject({ authorization: 'Bearer fixture-routing', url: expect.stringContaining('temporary-token') });
   });
@@ -469,17 +480,17 @@ describe('Phase 1 CI credential hygiene', () => {
 
   it('resolves permission IDs from the catalog without adding its unrelated 392 groups to token grants', async () => {
     const unnamed = policy().map((item) => ({ ...item, permission_groups: item.permission_groups.map(({ id }) => ({ id })) }));
-    const catalog = [...scopes.map((name, index) => ({ id: `permission-${index}`, name, scopes: [name === 'Workers Scripts Write' ? 'com.cloudflare.api.account' : 'com.cloudflare.api.account.zone'] })), ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog only ${index}` }))];
+    const catalog = [...scopes.map((name, index) => ({ id: `permission-${index}`, name, scopes: [ACCOUNT_GRANTS.includes(name) ? 'com.cloudflare.api.account' : 'com.cloudflare.api.account.zone'] })), ...Array.from({ length: 392 }, (_value, index) => ({ id: `catalog-${index}`, name: `Catalog only ${index}` }))];
     const fixture = fake({ tokens: [ci({ expires_on: FUTURE, policies: unnamed })], permissionNames: catalog });
     const result = await audit(fixture);
     expect(result.status).toBe('passed');
     expect(result.scopeComparison?.actual).toEqual(scopes.toSorted());
-    expect(result.detail).toMatchObject({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'separate-read', policyCount: 2, groupCount: 5, catalogUsed: true });
+    expect(result.detail).toMatchObject({ endpoint: `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${CI}`, credential: 'separate-read', policyCount: 2, groupCount: 6, catalogUsed: true });
   });
 
   it('rejects a same-name catalog ID at the wrong scope instead of silently treating it as a zone grant', async () => {
     const unnamed = policy().map((item) => ({ ...item, permission_groups: item.permission_groups.map(({ id }) => ({ id })) }));
-    const catalog = scopes.map((name, index) => ({ id: `permission-${index}`, name, scopes: [name === 'Workers Scripts Write' || name === 'SSL and Certificates Read' ? 'com.cloudflare.api.account' : 'com.cloudflare.api.account.zone'] }));
+    const catalog = scopes.map((name, index) => ({ id: `permission-${index}`, name, scopes: [ACCOUNT_GRANTS.includes(name) || name === 'SSL and Certificates Read' ? 'com.cloudflare.api.account' : 'com.cloudflare.api.account.zone'] }));
     const result = await audit(fake({ tokens: [ci({ expires_on: FUTURE, policies: unnamed })], permissionNames: catalog }));
     expect(result.scopeComparison?.missing).toEqual(['Zone → SSL and Certificates → Read']);
     expect(result.scopeComparison?.extra).toEqual(['SSL and Certificates Read']);
@@ -511,7 +522,7 @@ describe('Phase 1 CI credential hygiene', () => {
     const result = await audit(wrong);
     expect(result.scopeComparison?.extra).toEqual(['Account: SSL and Certificates Read']);
     expect(result.replacement?.scopes).toBe(false);
-    const explicit = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy(['Zone: Workers Routes Edit', 'Zone: DNS Edit', 'Account: Workers Scripts Edit', 'Zone: Zone Read', 'Zone: SSL and Certificates Read']) })] });
+    const explicit = fake({ tokens: [ci({ expires_on: FUTURE, policies: policy(['Zone: Workers Routes Edit', 'Zone: DNS Edit', 'Account: Workers Scripts Edit', 'Account: D1 Edit', 'Zone: Zone Read', 'Zone: SSL and Certificates Read']) })] });
     expect((await audit(explicit)).status).toBe('passed');
   });
 

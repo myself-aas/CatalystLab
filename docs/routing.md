@@ -6,7 +6,7 @@
 Status: LOCALLY-COMPLETE / LIVE-VERIFIED (historical routing); replacement security gate OPEN
 Live criteria 1–7: green — anything/__health 200; wildcard certificate; apex and www unchanged after header normalization; deeper hostname has no HTTP response; 12 DNS records; four routes (wildcard plus api/hooks/auth).
 Criterion 8 (historical): green — GitHub Production CI secret self-verified as raspy-wildflower-87d1 (ID ff2422c5443d66ab0d0c68e4ed3d25c7); 386 permission groups enumerated (all five intended present, 381 extra); explicit expiry set to 2027-03-27T14:05:28Z. No scopes were changed and the CI token was not revoked. Named owner: Ashif Ahmed Shuvo / myself-aas (Cloudflare account owner).
-Replacement: clab-ops-ci-v2 is required; an authorized operator must create it via the API with two policies, exactly five grants, exact account/zone resources and explicit expires_on 2027-03-27T00:00:00Z. Both old tokens stay active until v2 is installed, the credential workflow passes and Phase 1 routing is rerun 7/7. No v2 ID or expiry has been observed yet.
+Replacement: clab-ops-ci-v2 is required; an authorized operator must create it via the API with two policies, exactly **six** grants (the five below plus `Account → D1 → Edit`), exact account/zone resources and explicit expires_on 2027-03-27T00:00:00Z. Both old tokens stay active until v2 is installed, the credential workflow passes and Phase 1 routing is rerun 7/7. No v2 ID or expiry has been observed yet.
 R2: unverified; highest-value retry in the same authorized operator dashboard session. If checkout requires a card, stop and keep Supabase.
 ISO time: 2026-12-24T02:38:07Z (session date normalized; sandbox clock reported 2026-12-27T02:38:07Z; the discrepancy is recorded, not hidden).
 ```
@@ -123,16 +123,19 @@ The intended replacement scope set is listed below. The **historical** CI token 
 
 ```text
 Account → Workers Scripts → Edit
+Account → D1 → Edit
 Zone → Workers Routes → Edit
 Zone → DNS → Edit
 Zone → Zone → Read
 Zone → SSL and Certificates → Read
 ```
 
+**`Account → D1 → Edit` is account-wide, not limited to `clab-control-plane`.** Cloudflare D1 permissions have no per-database resource selector, so this grant reaches every D1 database in account `74d241df16b8aaa80914e3dbb6e16758`, including any database unrelated to CatalystLab. It is needed only for the pipeline's remote migration step (`npm run db:migrate:control -- --remote`). It was added to the single CI token on purpose: a separate D1 token would have the same blast radius and only narrow exposure to the migrate step. The Phase 1 credential audit expects six grants and blocks the current five-grant token until D1 Edit is added.
+
 | Replacement field | Required value / current evidence |
 |---|---|
 | Name | `clab-ops-ci-v2` (not `clab-ops` or `clab-ops-ci`; exact name and ID exclusion are checked) |
-| Account policy | Exactly one policy: Account → Workers Scripts → Edit on `com.cloudflare.api.account.74d241df16b8aaa80914e3dbb6e16758` only; Cloudflare does not support a zone resource for this account-scoped permission |
+| Account policy | Exactly one policy: Account → Workers Scripts → Edit and Account → D1 → Edit on `com.cloudflare.api.account.74d241df16b8aaa80914e3dbb6e16758` only; Cloudflare does not support a zone resource for these account-scoped permissions. D1 Edit is account-wide (see above) |
 | Zone policy | Exactly one policy: Workers Routes Edit, DNS Edit, Zone Read, SSL and Certificates Read on `com.cloudflare.api.account.zone.b7891f7284db0f965348db77264f43de` only; no `*` zone selector or additional zones |
 | Expiry | Explicit `expires_on: "2027-03-27T00:00:00Z"` in the API POST body; dashboard expiry selection failed on both prior tokens, so exact detail must return it (milliseconds are equivalent). Never infer an expiry or repair v2 in place |
 | GitHub secret | An authorized operator must install v2 as `CLOUDFLARE_API_TOKEN` in exact `Production` only after exact detail passes; the current integration cannot set that secret (HTTP 403). Do not put the value in Git/chat |

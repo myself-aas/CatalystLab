@@ -10,7 +10,13 @@ export const REJECTED_TOKEN_ID = 'd21afde8d5a60491142f3307a1db1b25';
 export const OLD_TOKEN_IDS = [LEGACY_TOKEN_ID, REJECTED_TOKEN_ID] as const;
 export const EXPECTED_CI_TOKEN_NAME = 'clab-ops-ci-v2';
 export const EXPECTED_CI_TOKEN_EXPIRY = '2027-03-27T00:00:00Z';
-export const INTENDED_PERMISSIONS = ['Zone → Workers Routes → Edit', 'Zone → DNS → Edit', 'Account → Workers Scripts → Edit', 'Zone → Zone → Read', 'Zone → SSL and Certificates → Read'] as const;
+/**
+ * Exact replacement scopes. D1 Edit is ACCOUNT-scoped in Cloudflare: there is no per-database selector, so it
+ * reaches every D1 database in the account. It sits in the account policy with Workers Scripts Edit.
+ */
+export const INTENDED_PERMISSIONS = ['Zone → Workers Routes → Edit', 'Zone → DNS → Edit', 'Account → Workers Scripts → Edit', 'Account → D1 → Edit', 'Zone → Zone → Read', 'Zone → SSL and Certificates → Read'] as const;
+/** Derived, never a literal: adding or removing a scope must change the count everywhere it is checked. */
+export const EXPECTED_GRANT_COUNT = INTENDED_PERMISSIONS.length;
 const DAY = 24 * 60 * 60 * 1000;
 const ACCOUNT_RESOURCE = `com.cloudflare.api.account.${PHASE1_ACCOUNT_ID}`;
 const ZONE_RESOURCE = `com.cloudflare.api.account.zone.${PHASE1_ZONE_ID}`;
@@ -217,7 +223,7 @@ function resourceIssues(value: CredentialToken): string[] {
     if (accountGroups.length && zoneGroups.length) issues.push('Workers Scripts Edit and zone permissions must use separate policies.');
     if (accountGroups.length) {
       account = true;
-      if (!selectors.account || selectors.zone) issues.push(`Workers Scripts Edit must target only account ${PHASE1_ACCOUNT_ID}; it cannot be zone-scoped in Cloudflare.`);
+      if (!selectors.account || selectors.zone) issues.push(`Workers Scripts Edit must target only account ${PHASE1_ACCOUNT_ID}; it cannot be zone-scoped in Cloudflare. D1 Edit is account-scoped in the same way and must not be zone-scoped either.`);
     }
     if (zoneGroups.length) {
       zone = true;
@@ -245,11 +251,11 @@ function policyCountMatches(value: CredentialToken): boolean { return value.poli
 function exactScopes(value: CredentialToken): boolean {
   const groups = (value.policies ?? []).flatMap((policy) => policy.permissionGroups);
   const comparison = scopeComparison(value);
-  return groups.length === 5 && new Set(groups.map((group) => group.id)).size === 5 && comparison.actual.length === 5 && !comparison.missing.length && !comparison.extra.length;
+  return groups.length === EXPECTED_GRANT_COUNT && new Set(groups.map((group) => group.id)).size === EXPECTED_GRANT_COUNT && comparison.actual.length === EXPECTED_GRANT_COUNT && !comparison.missing.length && !comparison.extra.length;
 }
 
 function grantCountIssue(count: number): string {
-  return `Cloudflare API returned ${count} permission groups for ${EXPECTED_CI_TOKEN_NAME}; expected exactly 5. This is an upstream token-grant failure, not a scoped token. The separate catalog is not a grant source.`;
+  return `Cloudflare API returned ${count} permission groups for ${EXPECTED_CI_TOKEN_NAME}; expected exactly ${EXPECTED_GRANT_COUNT}. This is an upstream token-grant failure, not a scoped token. The separate catalog is not a grant source.`;
 }
 
 function replacementIssues(value: CredentialToken): string[] {
@@ -262,9 +268,9 @@ function replacementIssues(value: CredentialToken): string[] {
   else {
     const comparison = scopeComparison(value);
     const count = value.policies.flatMap((policy) => policy.permissionGroups).length;
-    if (count !== 5) issues.push(value.name === EXPECTED_CI_TOKEN_NAME ? grantCountIssue(count) : `CI token must have exactly five permission groups; found ${count}.`);
-    if (comparison.missing.length || comparison.extra.length) issues.push(`CI token must have exactly the five intended permissions; ${comparison.missing.length} missing, ${comparison.extra.length} extra.`);
-    if (count === 5 && !exactScopes(value)) issues.push('CI token permission IDs must be distinct and match exactly the five intended permissions.');
+    if (count !== EXPECTED_GRANT_COUNT) issues.push(value.name === EXPECTED_CI_TOKEN_NAME ? grantCountIssue(count) : `CI token must have exactly ${EXPECTED_GRANT_COUNT} permission groups; found ${count}.`);
+    if (comparison.missing.length || comparison.extra.length) issues.push(`CI token must have exactly the ${EXPECTED_GRANT_COUNT} intended permissions; ${comparison.missing.length} missing, ${comparison.extra.length} extra.`);
+    if (count === EXPECTED_GRANT_COUNT && !exactScopes(value)) issues.push(`CI token permission IDs must be distinct and match exactly the ${EXPECTED_GRANT_COUNT} intended permissions.`);
   }
   if (value.policies !== undefined && !policyCountMatches(value)) issues.push(`CI token must have exactly two policies (account and zone); found ${value.policies.length}.`);
   issues.push(...resourceIssues(value));
@@ -431,7 +437,7 @@ export async function inspectTokenDetail(options: { token: string; readToken?: s
   const replacementIssuesFound = replacementIssues(parsed);
   result.replacement = { ...replacementState(parsed), issues: replacementIssuesFound };
   if (parsed.name === EXPECTED_CI_TOKEN_NAME) {
-    if (result.token.groupCount !== 5) result.issues.push(grantCountIssue(result.token.groupCount));
+    if (result.token.groupCount !== EXPECTED_GRANT_COUNT) result.issues.push(grantCountIssue(result.token.groupCount));
     result.issues.push(...replacementIssuesFound);
   }
   result.issues = [...new Set(result.issues)];
@@ -557,7 +563,7 @@ export async function auditCredential(options: { token: string; readToken?: stri
     if (audit.ci.policies?.some((policy) => policy.permissionGroups.length)) {
       const comparison = scopeComparison(audit.ci);
       audit.scopeComparison = comparison;
-      if (comparison.missing.length || comparison.extra.length) audit.warnings.push(`CI token permissions differ from the intended five: ${comparison.missing.length} missing; ${comparison.extra.length} extra. The actual permission set is enumerated in evidence; no scopes were changed.`);
+      if (comparison.missing.length || comparison.extra.length) audit.warnings.push(`CI token permissions differ from the intended ${EXPECTED_GRANT_COUNT}: ${comparison.missing.length} missing; ${comparison.extra.length} extra. The actual permission set is enumerated in evidence; no scopes were changed.`);
     }
     audit.replacement = replacementState(audit.ci);
     if (audit.ci.expiresOn && new Date(audit.ci.expiresOn).valueOf() <= (options.now ?? new Date()).valueOf()) audit.issues.push('The CI token expiry is not in the future.');
@@ -673,5 +679,5 @@ export function credentialHygienePassed(value: unknown, now = new Date()): boole
   });
   if (typeof ci.id !== 'string' || typeof ci.name !== 'string') return false;
   const parsed: CredentialToken = { id: ci.id, name: ci.name, ...(typeof ci.status === 'string' ? { status: ci.status } : {}), ...(typeof ci.issuedOn === 'string' ? { issuedOn: ci.issuedOn } : {}), ...(expiry ? { expiresOn: expiry } : {}), expiryState: ci.expiryState === 'explicit' ? 'explicit' : 'none', expiryField: ci.expiryField === 'present' ? 'present' : ci.expiryField === 'null' ? 'null' : 'absent', policies };
-  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && identity.id === ci.id && identity.method === 'verify' && !identity.conflict && record(audit.verification).id === ci.id && detail.endpoint === `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${ci.id}` && detail.policyCount === 2 && detail.groupCount === 5 && detail.uniqueGroupIdCount === 5 && (ci.status === undefined || ci.status === 'active') && Array.isArray(comparison.actual) && comparison.actual.length === 5 && Array.isArray(comparison.missing) && comparison.missing.length === 0 && Array.isArray(comparison.extra) && comparison.extra.length === 0 && policies.length === 2 && exactScopes(parsed) && !replacementIssues(parsed).length && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && Array.isArray(audit.issues) && audit.issues.length === 0;
+  return audit.status === 'passed' && audit.accountId === PHASE1_ACCOUNT_ID && record(audit.referenceRun).id === PHASE1_REFERENCE_RUN.id && identity.id === ci.id && identity.method === 'verify' && !identity.conflict && record(audit.verification).id === ci.id && detail.endpoint === `/accounts/${PHASE1_ACCOUNT_ID}/tokens/${ci.id}` && detail.policyCount === 2 && detail.groupCount === EXPECTED_GRANT_COUNT && detail.uniqueGroupIdCount === EXPECTED_GRANT_COUNT && (ci.status === undefined || ci.status === 'active') && Array.isArray(comparison.actual) && comparison.actual.length === EXPECTED_GRANT_COUNT && Array.isArray(comparison.missing) && comparison.missing.length === 0 && Array.isArray(comparison.extra) && comparison.extra.length === 0 && policies.length === 2 && exactScopes(parsed) && !replacementIssues(parsed).length && Boolean(expiry && new Date(expiry).valueOf() > now.valueOf()) && Array.isArray(audit.issues) && audit.issues.length === 0;
 }

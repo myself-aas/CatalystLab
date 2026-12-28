@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { D1Database } from '../../api/apps';
 import { shouldFallback } from '../../router/published';
 import { CSP_PROFILES, cspHeaders } from '../../security/csp';
-import { MemoryAssetCache, MemoryAssetStore } from '../../storage/memory';
+import { CachedAssetStore } from '../../storage/cache';
+import { MemoryAssetCache, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
 import { assetKey } from '../../storage/utils';
 import { FALLBACK_TENANT_LIMIT_PER_MINUTE, createTenantRouter } from '../../workers/tenant-router';
 
@@ -231,6 +232,84 @@ describe('tenant-route HTTP semantics: Range, conditional GET, HEAD, OPTIONS', (
     expect(options.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
     const post = await get(JS, { method: 'POST' });
     expect(post.status).toBe(405);
+  });
+});
+
+describe('cache-hit path: Range and 304 served from the asset cache, not origin', () => {
+  // The cache decorator is where both past defects lived, so these tests run the real CachedAssetStore
+  // in front of an origin whose get/head calls are counted. A cache hit must not reach the origin.
+  // Only hashed asset keys are cached (a stable URL cannot go stale). The fixture is a hashed copy of app.js.
+  const JS = 'https://alice.catalystlab.tech/assets/app.a3f9c2.js';
+  async function warmed() {
+    const origin = new MemoryAssetStore(); await seed(origin);
+    await origin.put(assetKey('app-1', 'ver-1', 'assets/app.a3f9c2.js'), new TextEncoder().encode('console.log(1)').buffer, { contentType: 'text/javascript', cacheControl: 'public, max-age=31536000, immutable' } as never);
+    const getSpy = vi.spyOn(origin, 'get'); const headSpy = vi.spyOn(origin, 'head');
+    const store = new CachedAssetStore(origin, { cache: new MemoryAssetCache(), egress: NOOP_ASSET_EGRESS });
+    const router = createTenantRouter({ store, cache: new MemoryAssetCache() });
+    const env = { DB: fakeDb(LIVE).db };
+    // Warm the full entry and read the body to completion so the cache write has finished.
+    const warm = await router.fetch(new Request(JS), env);
+    expect(warm.status).toBe(200);
+    const etag = warm.headers.get('etag');
+    expect(await warm.text()).toBe('console.log(1)');
+    const originCalls = () => getSpy.mock.calls.length + headSpy.mock.calls.length;
+    const baseline = originCalls();
+    return { router, env, etag, originCalls, baseline };
+  }
+
+  it('serves a Range request from the cached full object as 206 with the correct Content-Range, without origin', async () => {
+    const { router, env, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { headers: { Range: 'bytes=0-6' } }), env);
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 0-6/14');
+    expect(response.headers.get('content-length')).toBe('7');
+    expect(await response.text()).toBe('console');
+    expect(response.headers.get('content-security-policy')).toBeTruthy();
+    expect(originCalls()).toBe(baseline);
+  });
+
+  it('serves a suffix range from the cache with the correct window', async () => {
+    const { router, env, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { headers: { Range: 'bytes=-3' } }), env);
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 11-13/14');
+    expect(await response.text()).toBe('(1)');
+    expect(originCalls()).toBe(baseline);
+  });
+
+  it('returns 416 from the cache for an unsatisfiable range without origin', async () => {
+    const { router, env, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { headers: { Range: 'bytes=100-' } }), env);
+    expect(response.status).toBe(416);
+    expect(response.headers.get('content-range')).toBe('bytes */14');
+    expect(originCalls()).toBe(baseline);
+  });
+
+  it('answers a matching If-None-Match with 304 and the ETag from the cache, without origin', async () => {
+    const { router, env, etag, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { headers: { 'If-None-Match': etag! } }), env);
+    expect(response.status).toBe(304);
+    expect(response.headers.get('etag')).toBe(etag);
+    expect(await response.text()).toBe('');
+    expect(response.headers.get('content-security-policy')).toBeTruthy();
+    expect(originCalls()).toBe(baseline);
+  });
+
+  it('ignores the cached Range when If-Range names a different validator, returning the full cached body', async () => {
+    const { router, env, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { headers: { Range: 'bytes=0-6', 'If-Range': '"stale"' } }), env);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('console.log(1)');
+    expect(originCalls()).toBe(baseline);
+  });
+
+  it('answers HEAD with a cached 206 window and no body, without origin', async () => {
+    const { router, env, baseline, originCalls } = await warmed();
+    const response = await router.fetch(new Request(JS, { method: 'HEAD', headers: { Range: 'bytes=0-6' } }), env);
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 0-6/14');
+    expect(await response.text()).toBe('');
+    expect(originCalls()).toBe(baseline);
   });
 });
 
