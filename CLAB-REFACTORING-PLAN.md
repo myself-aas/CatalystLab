@@ -840,11 +840,15 @@ const RULES: Array<[RegExp, Category, Subcategory]> = [
 
 **Budget:** Gate runs are CI, not Workers.
 
-**Status (2026-12-28):** the four static gates are built (`src/gates/static.ts`, runner `src/gates/index.ts`, CLI `npm run gates:static -- <dir>`). Contrast (computed from the page's declared colours), JS and CSS bundle budgets (gzip, 40 and 25 KiB from the plan's manifest example), asset count (40, `MAX_ENTRY_ASSETS`), and prefers-reduced-motion. Step 1's threshold table is not complete. Still open:
+**Status (2026-12-28):** the five static gates are built (`src/gates/static.ts`, runner and `assertPublishable` in `src/gates/index.ts`, CLI `npm run gates:static -- <dir> <templateId>`). Contrast (computed from the page's declared colours), JS and CSS bundle budgets (gzip), asset count (40, `MAX_ENTRY_ASSETS`), and prefers-reduced-motion. The budgets come from the template's own manifest (`src/gates/templates.ts`); there are no fixed defaults. Lighthouse below 90 makes a template invalid, so it is never used. Step 1's threshold table is not complete.
+
+**Publish wiring (done):** activation (`src/api/files.ts`) runs `assertPublishable` before the atomic flip for versions registered with a `templateId` (migration `0008_version_template.sql`). A failing gate returns 422 with the failing gate names and never flips the version live. Versions with no `templateId` are **not gated**: the contrast gate needs design tokens that arbitrary uploads do not declare, so applying it to them would block every such upload. Gating those is a separate decision. Reads are capped at 2 MiB per activation. Mutation checks: removing the call, using loose budgets, and dropping the template conflict check each fail the publish tests.
+
+Still open:
 - **Browser gates** (Lighthouse, LCP, CLS, axe, visual regression): not built. They go in a separate, initially non-blocking CI job, so a flaky gate is not disabled.
-- **Publish wiring:** `assertPublishable` exists, but the Phase 4 publish path does not call it yet. The acceptance "a generation failing contrast never publishes" is not met end to end until it does.
+- **Untemplated uploads are not gated.** The acceptance "a generation failing contrast never publishes" holds for template-built versions only.
 - **Steps 2–8** (capture, scrubber, similarity, usage decay, demotion, provenance): not started. `src/library/scrub.ts`, `promote.ts`, `similarity.ts` do not exist.
-- **Budget values** are the plan's manifest example (`jsKb: 40, cssKb: 25`); the plan's table references `budgets.*` without defining them. The plan's Phase 11 example also uses `lighthouse: 95`, which conflicts with the gate table's ≥ 90. Resolve before the browser job is built.
+- **Budget values** are per template (the shipped manifests declare `jsKb: 40, cssKb: 25, lighthouse: 95, lcpMs: 1800`). Lighthouse floor ≥ 90 is enforced for every template. Browser gates still need to read `lcpMs` and `lighthouse` from the same manifests.
 
 ---
 

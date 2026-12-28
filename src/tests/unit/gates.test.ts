@@ -4,7 +4,9 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compileTokenPatch } from '../../design/compile';
-import { assertPublishable, PublishBlocked, runStaticGates } from '../../gates';
+import { LIGHTHOUSE_FLOOR, assertPublishable, PublishBlocked, runStaticGates, templateBudgets } from '../../gates';
+
+const BLOG = templateBudgets('static.blog.v1')!;
 import { assetCountGate, contrastGate, cssBudgetGate, jsBudgetGate, mediaBodies, reducedMotionGate, type Tree } from '../../gates/static';
 import { loadTemplates, resolveTokens, type TemplateFs } from '../../library/templates';
 import palettes from '../../../design-system/palettes.json';
@@ -34,7 +36,7 @@ describe('composed pages from the real templates pass every static gate', () => 
       const { css } = compileTokenPatch({ preset: 'minimal', color: { brand: tokens['--color-brand'] }, type: {} });
       const sections = template.sources.map((s) => s.body).join('\n');
       const html = page(`<style>${primitives}\n${css}\n:root{${nonPalette(tokens)}}</style>`, sections);
-      const results = runStaticGates(tree({ 'index.html': html }));
+      const results = runStaticGates(tree({ 'index.html': html }), BLOG);
       for (const result of results) expect(result.pass, `${result.gate}: ${result.detail} (${result.value})`).toBe(true);
     });
   }
@@ -64,7 +66,7 @@ describe('contrast gate', () => {
 
   it('blocks publish with PublishBlocked, not a silent pass', () => {
     const bad = page(`<style>${root(G.paper, G.faint, G.muted, G.navy)}</style>`);
-    expect(() => assertPublishable(tree({ 'index.html': bad }))).toThrow(PublishBlocked);
+    expect(() => assertPublishable(tree({ 'index.html': bad }), BLOG)).toThrow(PublishBlocked);
   });
 });
 
@@ -128,5 +130,38 @@ describe('prefers-reduced-motion gate', () => {
 
   it('extracts media bodies with nested braces intact', () => {
     expect(mediaBodies('@media (x){.a{b:c}} .z{}', /@media\s*\(x\)/)).toEqual(['.a{b:c}']);
+  });
+});
+
+describe('template budgets drive the gates', () => {
+  const noise = (bytes: number) => {
+    const out = new Uint8Array(bytes);
+    for (let block = 0; block * 32 < bytes; block += 1) out.set(createHash('sha256').update(String(block)).digest().subarray(0, Math.min(32, bytes - block * 32)), block * 32);
+    return out;
+  };
+
+  it('reads each shipped template budgets from its manifest', () => {
+    expect(templateBudgets('static.blog.v1')).toEqual({ jsKb: 40, cssKb: 25, lighthouse: 95, lcpMs: 1800 });
+    expect(templateBudgets('static.portfolio.v1')).not.toBeNull();
+    expect(templateBudgets('static.landing.v1')).not.toBeNull();
+  });
+
+  it('returns null for an unknown template id, so the caller cannot fall back to defaults', () => {
+    expect(templateBudgets('static.nope.v1')).toBeNull();
+    expect(templateBudgets('__proto__')).toBeNull();
+  });
+
+  it('applies the declared jsKb: the same 60 KiB script passes a looser budget and fails the 40 KiB blog', () => {
+    const files = { 'index.html': page(`<style>${GOOD_COLOURS}</style>`), 'app.js': noise(60 * 1024) };
+    expect(assertPublishable(tree(files), { jsKb: 200, cssKb: 25 })).toBeDefined();
+    let thrown: unknown = null;
+    try { assertPublishable(tree(files), BLOG); } catch (error) { thrown = error; }
+    expect(thrown).toBeInstanceOf(PublishBlocked);
+    expect((thrown as PublishBlocked).failing.map((g) => g.gate)).toEqual(['js-budget']);
+  });
+
+  it('every shipped template clears the Lighthouse floor of 90', () => {
+    for (const id of ['static.blog.v1', 'static.landing.v1', 'static.portfolio.v1']) expect(templateBudgets(id)!.lighthouse).toBeGreaterThanOrEqual(LIGHTHOUSE_FLOOR);
+    expect(LIGHTHOUSE_FLOOR).toBe(90);
   });
 });

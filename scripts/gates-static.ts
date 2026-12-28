@@ -1,10 +1,11 @@
 /**
  * Runs the static quality gates against a generated output directory. Exit code 1 if any gate fails.
- *   npm run gates:static -- <dir>
+ *   npm run gates:static -- <dir> <templateId>
+ *   The budgets are the template's declared manifest budgets; an unknown template id exits 2.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { runStaticGates, type Tree } from '../src/gates';
+import { runStaticGates, templateBudgets, type Tree } from '../src/gates';
 
 function load(root: string): Tree {
   const files = new Map<string, Uint8Array>();
@@ -19,12 +20,17 @@ function load(root: string): Tree {
   return files;
 }
 
-const dir = process.argv[2];
-if (!dir) {
-  console.error('Usage: npm run gates:static -- <dir>');
+const [dir, templateId] = process.argv.slice(2);
+if (!dir || !templateId) {
+  console.error('Usage: npm run gates:static -- <dir> <templateId>');
   process.exit(2);
 }
-const results = runStaticGates(load(path.resolve(dir)));
+const budgets = templateBudgets(templateId);
+if (!budgets) {
+  console.error(`Unknown template or invalid budgets: ${templateId}`);
+  process.exit(2);
+}
+const results = runStaticGates(load(path.resolve(dir)), budgets);
 for (const result of results) {
   console.log(`${result.pass ? 'PASS' : 'FAIL'}  ${result.gate.padEnd(14)} ${String(result.value).padStart(8)} / ${result.limit}  ${result.detail}`);
 }

@@ -1,7 +1,8 @@
 import type { AssetCache, AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
-import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, countStoredObjects, sha256 } from '../storage/utils';
+import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, bytesOf, countStoredObjects, sha256 } from '../storage/utils';
+import { PublishBlocked, assertPublishable, templateBudgets, type Tree } from '../gates';
 import { cacheKey } from '../storage/cache';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
@@ -12,13 +13,14 @@ import { bodyText, databaseQuotaError, json, uniqueConstraint, type D1Database, 
 export interface VersionRecord {
   id: string; app_id: string; asset_prefix: string; entry: string; file_count: number; size_bytes: number;
   status: string; created_at: number; manifest_count: number; manifest_size: number; uploaded_count: number; activated_at: number | null;
+  template_id: string | null;
 }
 interface AppRow { id: string; subdomain: string; owner_id: string; status: string; current_version: string | null }
 interface ManifestRow { path: string; sha256: string; size_bytes: number; content_type: string; chunk_index: number; uploaded_at: number | null }
 export interface PublishDependencies { db?: D1Database; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache; ownerId: string; now?: () => number; id?: () => string }
 interface ChunkInput { index: number; files: PublishFile[]; digest: string }
 
-const VERSION_COLUMNS = 'id, app_id, asset_prefix, entry, file_count, size_bytes, status, created_at, manifest_count, manifest_size, uploaded_count, activated_at';
+const VERSION_COLUMNS = 'id, app_id, asset_prefix, entry, file_count, size_bytes, status, created_at, manifest_count, manifest_size, uploaded_count, activated_at, template_id';
 
 function quotaDay(now: number): string { return new Date(now).toISOString().slice(0, 10); }
 function nextUtc(now: number): number { const date = new Date(now); return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + 1); }
@@ -52,7 +54,7 @@ async function object(request: Request): Promise<Record<string, unknown> | Respo
 }
 
 function publicVersion(version: VersionRecord) {
-  return { id: version.id, appId: version.app_id, assetPrefix: version.asset_prefix, entry: version.entry, fileCount: version.file_count, sizeBytes: version.size_bytes, status: version.status, manifestCount: version.manifest_count, manifestSize: version.manifest_size, uploadedCount: version.uploaded_count, createdAt: version.created_at, activatedAt: version.activated_at };
+  return { id: version.id, appId: version.app_id, assetPrefix: version.asset_prefix, entry: version.entry, fileCount: version.file_count, sizeBytes: version.size_bytes, status: version.status, manifestCount: version.manifest_count, manifestSize: version.manifest_size, uploadedCount: version.uploaded_count, createdAt: version.created_at, activatedAt: version.activated_at, templateId: version.template_id };
 }
 
 async function app(db: D1Database, appId: string, ownerId: string): Promise<AppRow | null> {
@@ -75,7 +77,9 @@ async function registration(request: Request, appId: string, dependencies: Publi
   if (!ownerApp) return fail(404, 'App not found.');
   const body = await object(request); if (body instanceof Response) return body;
   try {
-    if (Object.keys(body).some((key) => !['versionId', 'entry', 'fileCount', 'sizeBytes', 'files', 'chunkIndex'].includes(key))) return fail(400, 'Version request contains unsupported fields.');
+    if (Object.keys(body).some((key) => !['versionId', 'entry', 'fileCount', 'sizeBytes', 'files', 'chunkIndex', 'templateId'].includes(key))) return fail(400, 'Version request contains unsupported fields.');
+    if (body.templateId !== undefined && (typeof body.templateId !== 'string' || !templateBudgets(body.templateId))) return fail(400, 'templateId is not a known template with valid budgets.');
+    const templateId: string | null = typeof body.templateId === 'string' ? body.templateId : null;
     const { fileCount, sizeBytes } = publishTotals(body.fileCount, body.sizeBytes);
     const entry = publishEntry(body.entry);
     const requestedId = body.versionId === undefined ? dependencies.id?.() ?? crypto.randomUUID() : body.versionId;
@@ -94,6 +98,7 @@ async function registration(request: Request, appId: string, dependencies: Publi
     const existing = await getVersion(db, appId, id);
     if (existing) {
       if (existing.entry !== entry || existing.file_count !== fileCount || existing.size_bytes !== sizeBytes) return fail(409, 'Version ID already exists with different manifest totals.');
+      if (existing.template_id !== templateId) return fail(409, 'Version ID already exists with a different template.');
       if (chunk) {
         const same = await db.prepare('SELECT digest FROM manifest_chunks WHERE version_id = ? AND chunk_index = ?').bind(id, 0).first<{ digest: string }>();
         if (same && same.digest !== chunk.digest) return fail(409, 'Manifest chunk index was already used with different contents.');
@@ -106,7 +111,7 @@ async function registration(request: Request, appId: string, dependencies: Publi
     const global = await db.prepare('SELECT id FROM versions WHERE id = ?').bind(id).first<{ id: string }>();
     if (global) return fail(409, 'Version ID is already in use.');
     const statements = [
-      db.prepare("INSERT INTO versions (id, app_id, asset_prefix, entry, file_count, size_bytes, status, created_at) SELECT ?, ?, ?, ?, ?, ?, 'uploaded', ? WHERE NOT EXISTS (SELECT 1 FROM versions WHERE id = ?) AND EXISTS (SELECT 1 FROM apps WHERE id = ? AND owner_id = ?) AND (SELECT COUNT(*) FROM deploy_attempts WHERE owner_id = ? AND day = ?) < ?").bind(id, appId, prefix, entry, fileCount, sizeBytes, now, id, appId, dependencies.ownerId, dependencies.ownerId, day, DAILY_DEPLOY_LIMIT),
+      db.prepare("INSERT INTO versions (id, app_id, asset_prefix, entry, file_count, size_bytes, template_id, status, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, 'uploaded', ? WHERE NOT EXISTS (SELECT 1 FROM versions WHERE id = ?) AND EXISTS (SELECT 1 FROM apps WHERE id = ? AND owner_id = ?) AND (SELECT COUNT(*) FROM deploy_attempts WHERE owner_id = ? AND day = ?) < ?").bind(id, appId, prefix, entry, fileCount, sizeBytes, templateId, now, id, appId, dependencies.ownerId, dependencies.ownerId, day, DAILY_DEPLOY_LIMIT),
       db.prepare('INSERT INTO deploy_attempts (version_id, owner_id, day) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM versions WHERE id = ? AND app_id = ?) AND NOT EXISTS (SELECT 1 FROM deploy_attempts WHERE version_id = ?)').bind(id, dependencies.ownerId, day, id, appId, id),
     ];
     if (chunk) statements.push(...chunkStatements(db, id, chunk));
@@ -181,6 +186,30 @@ async function postdeploy(version: VersionRecord, dependencies: PublishDependenc
   catch { return 'pending'; }
 }
 
+/** Only the text types the static gates read are loaded at activation. */
+const GATED_TEXT = /\.(?:html?|css|m?js)$/i;
+/** Bound on bytes read per gated activation: each read is storage egress, the first budget ceiling. Oversize is refused, never partly gated. */
+export const MAX_GATED_BYTES = 2 * 1024 * 1024;
+
+async function gateTree(store: AssetStore | undefined, appId: string, versionId: string, paths: string[]): Promise<{ ok: true; tree: Tree } | { ok: false; response: Response }> {
+  if (!store) return { ok: false, response: fail(503, 'Service misconfigured: the asset store binding is not configured.') };
+  const tree = new Map<string, Uint8Array>();
+  let total = 0;
+  try {
+    for (const path of paths.filter((item) => GATED_TEXT.test(item))) {
+      const got = await store.get(assetKey(appId, versionId, path));
+      if (!got || got.body === null || !('body' in got)) return { ok: false, response: fail(502, 'Asset storage could not read the version for quality gating.') };
+      const bytes = await bytesOf(got.body);
+      total += bytes.byteLength;
+      if (total > MAX_GATED_BYTES) return { ok: false, response: json(422, { ok: false, error: 'Version is too large to quality-gate.', limitBytes: MAX_GATED_BYTES }) };
+      tree.set(path, bytes);
+    }
+  } catch {
+    return { ok: false, response: fail(502, 'Asset storage could not read the version for quality gating.') };
+  }
+  return { ok: true, tree };
+}
+
 async function activation(request: Request, appId: string, id: string, dependencies: PublishDependencies): Promise<Response> {
   if (!dependencies.db) return fail(503, 'Service misconfigured: DB is not bound (the control-plane database).');
   const ownerApp = await app(dependencies.db, appId, dependencies.ownerId); if (!ownerApp) return fail(404, 'App not found.');
@@ -201,6 +230,19 @@ async function activation(request: Request, appId: string, id: string, dependenc
     if (error instanceof AssetObjectMismatchError) return fail(409, 'Stored objects do not match the registered manifest.');
     if (error instanceof AssetSubrequestLimitError) return fail(503, 'Asset storage listing allowance exceeded.', { 'Retry-After': '60' });
     return fail(502, 'Asset storage could not verify version completeness.');
+  }
+  // Phase 13 publish gate. Applies only to versions built from a template; their declared budgets are the thresholds.
+  if (current.template_id !== null) {
+    const budgets = templateBudgets(current.template_id);
+    if (!budgets) return fail(409, 'The version template is no longer valid; the version cannot be gated.');
+    const loaded = await gateTree(dependencies.store, appId, id, files.map((file) => file.path));
+    if (!loaded.ok) return loaded.response;
+    try {
+      assertPublishable(loaded.tree, budgets);
+    } catch (error) {
+      if (error instanceof PublishBlocked) return json(422, { ok: false, error: 'Publish blocked by quality gates.', gates: error.failing.map((g) => ({ gate: g.gate, value: g.value, limit: g.limit, detail: g.detail })) });
+      throw error;
+    }
   }
   try {
     // Capture the outgoing live version first: its cached entry document must be purged along with the new one.
