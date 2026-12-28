@@ -383,3 +383,11 @@ These are historical sandbox observations, not evidence that live DNS or TLS is 
 ## Rollback
 
 Delete only the wildcard record and `*.catalystlab.tech/*` route; retain the independent explicit `api`, `hooks`, and `auth` records/routes. Keep apex/www Custom Domains and the marketing Worker untouched. The `tenant-router` fallback to marketing is defensive, not a replacement for those Custom Domains. The guarded workflow performs rollback only for a wildcard DNS record it created in that run; no rollback was reported by the historical successful Apply steps.
+
+## Phase 5 runtime serving
+
+- **Route lookup is cache-first.** A live route is cached under `routeCacheKey(<label>.catalystlab.tech)` for at most 60 seconds. D1 is read only on a miss. Explicit activation and the postdeploy job both delete that key, so a new version is visible at once. The 60-second bound only matters if the purge itself fails.
+- **D1 degradation.** A D1 error serves the cached route when one exists. Otherwise the router returns a static `503 Temporarily unavailable` with `Retry-After: 60`. The raw error is never returned.
+- **SPA fallback.** A path with a file extension always 404s. Only extensionless navigations (`Accept` absent or containing `text/html`) can receive the entry shell. Fallback is off by default: there is no per-app flag in D1 yet, and adding one needs a migration.
+- **Reserved labels.** `www` is forwarded to the marketing Worker. `api`, `hooks`, `auth` and `staging` 404 in the router even when a D1 row exists. Punycode (`xn--`) labels are rejected by the parser, so homoglyph names cannot register or route.
+- **Not in this phase.** Per-subdomain rate limiting, per-profile CSP, and the `X-Robots-Tag` header on non-production remain open. Live CPU and edge-cache behavior still need the batched operator session.

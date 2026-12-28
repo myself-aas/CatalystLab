@@ -1,10 +1,10 @@
-import type { AssetStore } from '../storage/types';
+import type { AssetCache, AssetStore } from '../storage/types';
 import { AssetManifestError, MAX_HTML_BYTES } from '../storage/limits';
 import { validateEntryHtml } from './html';
 import { AssetObjectMismatchError, AssetSubrequestLimitError, MAX_PUBLISHED_FILE_BYTES, assetKey, assetKind, countStoredObjects, sha256 } from '../storage/utils';
 import { DAILY_DEPLOY_LIMIT, MANIFEST_CHUNK_SIZE, MAX_MANIFEST_BODY_BYTES, chunkDigest, manifestError, publishChunk, publishChunkIndex, publishEntry, publishPath, publishTotals, validAppId, versionId } from '../storage/publishManifest';
 import type { PublishFile } from '../storage/publishManifest';
-import { dispatchPostdeploy, type PostdeployQueue } from '../queue/postdeploy';
+import { dispatchPostdeploy, purgeHostname, type PostdeployQueue } from '../queue/postdeploy';
 import { ZONE } from '../workers/routes';
 import { bodyText, databaseQuotaError, json, uniqueConstraint, type D1Database, type D1Statement } from './apps';
 
@@ -14,7 +14,7 @@ export interface VersionRecord {
 }
 interface AppRow { id: string; subdomain: string; owner_id: string; status: string; current_version: string | null }
 interface ManifestRow { path: string; sha256: string; size_bytes: number; content_type: string; chunk_index: number; uploaded_at: number | null }
-export interface PublishDependencies { db?: D1Database; store?: AssetStore; queue?: PostdeployQueue; ownerId: string; now?: () => number; id?: () => string }
+export interface PublishDependencies { db?: D1Database; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache; ownerId: string; now?: () => number; id?: () => string }
 interface ChunkInput { index: number; files: PublishFile[]; digest: string }
 
 const VERSION_COLUMNS = 'id, app_id, asset_prefix, entry, file_count, size_bytes, status, created_at, manifest_count, manifest_size, uploaded_count, activated_at';
@@ -202,8 +202,18 @@ async function activation(request: Request, appId: string, id: string, dependenc
     const version = await activate(dependencies.db, appId, id, dependencies.now?.() ?? Date.now());
     if (version.status === 'superseded') return fail(409, 'A newer version is already active.');
     if (version.status !== 'active') return fail(409, 'Version is not ready: declared file_count, size_bytes, manifest entries and verified uploads must all match.');
+    await purgeRouteAfterActivation(dependencies, appId);
     return json(200, { ok: true, version: publicVersion(version), postdeploy: await postdeploy(version, dependencies) });
   } catch (error) { return databaseFailure(error); }
+}
+
+/** Activation must be visible at once: the route cache is dropped here, not only by the async postdeploy job. Best effort; the 60 s bound still applies. */
+async function purgeRouteAfterActivation(dependencies: PublishDependencies, appId: string): Promise<void> {
+  if (!dependencies.cache?.delete || !dependencies.db) return;
+  try {
+    const row = await dependencies.db.prepare('SELECT subdomain FROM apps WHERE id = ?').bind(appId).first<{ subdomain: string }>();
+    if (row?.subdomain) await purgeHostname(dependencies.cache, `${row.subdomain}.${ZONE}`);
+  } catch { /* the route cache expires within 60 seconds */ }
 }
 
 function filePath(request: Request): string | null {

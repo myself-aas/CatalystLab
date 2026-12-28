@@ -9,7 +9,7 @@ interface TenantEnv extends HealthEnv, AssetStoreEnv {
   MARKETING?: { fetch(request: Request): Promise<Response> };
   DB?: D1Database;
 }
-interface TenantDependencies { store?: AssetStore; cache?: AssetCache; fetch?: typeof fetch }
+interface TenantDependencies { store?: AssetStore; cache?: AssetCache; fetch?: typeof fetch; spaFallback?: boolean }
 
 function configuredStore(env: TenantEnv, dependencies: TenantDependencies): boolean {
   if (dependencies.store) return true;
@@ -39,7 +39,7 @@ export function createTenantRouter(dependencies: TenantDependencies = {}) {
       });
       if (health) return health;
       if (!label) return notFound();
-      return servePublishedTenant(request, label, env.DB, assetStore(env, dependencies));
+      return servePublishedTenant(request, label, env.DB, assetStore(env, dependencies), { cache: dependencies.cache, spaFallback: dependencies.spaFallback === true });
     },
   };
 }
