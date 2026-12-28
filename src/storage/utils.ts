@@ -258,15 +258,17 @@ export function assetResponse(key: string, value: AssetReadMetadata & { body?: R
   return new Response(method === 'HEAD' || value.status === 304 ? null : value.body ?? null, { status: value.status ?? 200, headers: assetHeaders(key, value, method) });
 }
 
-/** Slices a stream without buffering the full object; stops when the requested range ends. */
+/** Slices without buffering; drains the bounded remainder instead of canceling proxy/cache writers. */
 export function sliceBody(body: ReadableStream<Uint8Array>, range: { offset: number; length: number }): ReadableStream<Uint8Array> {
   const reader = body.getReader();
-  let position = 0; let remaining = range.length;
+  let position = 0; let remaining = range.length; let cancelled = false; let draining: Promise<void> | undefined;
+  const drain = () => draining ??= (async () => { try { while (!(await reader.read()).done) { /* discard bounded remainder */ } } catch { /* upstream already failed */ } })();
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
-        while (remaining > 0) {
+        while (remaining > 0 && !cancelled) {
           const chunk = await reader.read();
+          if (cancelled) return;
           if (chunk.done) { controller.close(); return; }
           const bytes = chunk.value;
           if (position + bytes.byteLength <= range.offset) { position += bytes.byteLength; continue; }
@@ -274,11 +276,12 @@ export function sliceBody(body: ReadableStream<Uint8Array>, range: { offset: num
           const end = Math.min(bytes.byteLength, start + remaining);
           if (end > start) { controller.enqueue(bytes.slice(start, end)); remaining -= end - start; }
           position += bytes.byteLength;
-          if (remaining === 0) { controller.close(); await reader.cancel().catch(() => undefined); return; }
+          if (remaining === 0) { await drain(); if (!cancelled) controller.close(); return; }
         }
-      } catch (error) { controller.error(error); }
+        if (remaining === 0 && !cancelled) { await drain(); controller.close(); }
+      } catch (error) { if (!cancelled) controller.error(error); }
     },
-    cancel(reason) { return reader.cancel(reason); },
+    cancel() { cancelled = true; return drain(); },
   });
 }
 

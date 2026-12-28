@@ -1,12 +1,6 @@
 name: Supabase asset integration
 
 on:
-  push:
-    branches: [arena/fdd6f17e-catalystlab]
-    paths:
-      - '.github/workflows/supabase-assets-integration.yml'
-      - 'scripts/test-supabase-assets.ts'
-      - 'src/storage/**'
   workflow_dispatch:
     inputs:
       url:
@@ -37,7 +31,6 @@ concurrency:
 jobs:
   integration:
     name: Live Supabase Storage (explicit opt-in)
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/arena/fdd6f17e-catalystlab'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -53,17 +46,12 @@ jobs:
       - name: Run isolated storage integration
         env:
           SUPABASE_ASSET_INTEGRATION: '1'
-          SUPABASE_ASSET_TEST_URL: ${{ inputs.url || 'https://kkmexaevkpwdobxbzbff.supabase.co' }}
+          SUPABASE_ASSET_TEST_URL: ${{ inputs.url }}
           SUPABASE_ASSET_TEST_WRITE_KEY: ${{ inputs.write_key || secrets.SUPABASE_ASSET_TEST_WRITE_KEY }}
-          SUPABASE_ASSET_TEST_PREFIX: ${{ inputs.prefix || (github.event_name == 'push' && '__integration__/phase3/4cb41cfc-4b7e-43d4-afd2-ec1bbd6d1c78/' || '') }}
-          BOOTSTRAP_URL: ${{ github.event_name == 'push' && 'https://kkmexaevkpwdobxbzbff.supabase.co/storage/v1/object/public/assets/__integration__/phase3/bootstrap-4cb41cfc.json' || '' }}
-          FILES: ${{ inputs.files || '1501' }}
+          SUPABASE_ASSET_TEST_PREFIX: ${{ inputs.prefix }}
+          FILES: ${{ inputs.files }}
         shell: bash
         run: |
-          if [ -z "${SUPABASE_ASSET_TEST_WRITE_KEY:-}" ] && [ -n "${BOOTSTRAP_URL:-}" ]; then
-            SUPABASE_ASSET_TEST_WRITE_KEY="$(node -e 'fetch(process.env.BOOTSTRAP_URL).then(async r => { if (!r.ok) throw new Error(`bootstrap ${r.status}`); const data = await r.json(); if (typeof data.key !== "string") throw new Error("bootstrap key missing"); console.log(data.key); }).catch(e => { console.error(e.message); process.exitCode = 1; })')"
-            export SUPABASE_ASSET_TEST_WRITE_KEY
-          fi
           if [ -n "${SUPABASE_ASSET_TEST_WRITE_KEY:-}" ]; then echo "::add-mask::$SUPABASE_ASSET_TEST_WRITE_KEY"; fi
           npm run --silent test:assets:supabase -- --files "${FILES:-205}" | tee "$RUNNER_TEMP/supabase-assets-integration.json"
           node -e 'const fs=require("node:fs"); const data=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/supabase-assets-integration.json","utf8")); console.log("::notice title=Supabase asset evidence::"+JSON.stringify(data));'

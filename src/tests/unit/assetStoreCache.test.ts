@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AssetEgressCapError, AssetRangeNotSatisfiable, CachedAssetStore, HTML_CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL, assetHeaders, assetKey, assetResponse, cacheKey, createAssetStore } from '../../storage';
 import { MemoryAssetCache, MemoryAssetEgress, MemoryAssetStore, NOOP_ASSET_EGRESS } from '../../storage/memory';
 import type { AssetGetResult } from '../../storage/types';
+import { sliceBody } from '../../storage/utils';
 
 const key = assetKey('a', 'v1', 'main.abcdef12.js');
 const other = assetKey('a', 'v1', 'other.12345678.css');
@@ -94,6 +95,13 @@ describe('Phase 3 structural cache and egress', () => {
     expect(await text(range)).toBe('abcdefghij');
     expect(get).toHaveBeenCalledOnce(); expect(match.mock.calls).toEqual([[cacheKey(key)], [cacheKey(key)]]);
     expect(egress.snapshot('a')).toMatchObject({ originMisses: 1, egressBytes: 26 });
+  });
+
+  it('drains a sliced stream instead of canceling a cache proxy writer', async () => {
+    const cancel = vi.fn(); let pulls = 0;
+    const source = new ReadableStream<Uint8Array>({ pull(controller) { if (pulls++ === 0) controller.enqueue(new TextEncoder().encode('abcdef')); else controller.close(); }, cancel });
+    expect(await new Response(sliceBody(source, { offset: 1, length: 2 })).text()).toBe('bc');
+    expect(cancel).not.toHaveBeenCalled(); expect(pulls).toBeGreaterThan(1);
   });
 
   it('bypasses range caching only when the object is known to exceed the cache limit', async () => {

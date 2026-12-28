@@ -9,6 +9,7 @@ interface Check { name: string; status: 'pass' | 'skip'; details?: Record<string
 const usage = `Supabase Storage integration (explicit live opt-in)
 
   SUPABASE_ASSET_INTEGRATION=1 npm run test:assets:supabase
+  SUPABASE_ASSET_INTEGRATION=1 npm run test:assets:supabase -- --files 1501
   SUPABASE_ASSET_INTEGRATION=1 npm run test:assets:supabase -- --read-only
   npm run test:assets:supabase -- --dry-run
 
