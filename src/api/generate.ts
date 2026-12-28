@@ -10,8 +10,9 @@ import type { AssetStore } from '../storage/types';
 import { json, type D1Database } from './apps';
 import { type Embedder } from '../library/embed';
 import { d1IngestStore } from '../library/d1Ingest';
-import { generate, type ModelStages } from '../generate/pipeline';
-import { type RenderTemplate } from '../render/render';
+import { generate, promptKey, type ModelStages } from '../generate/pipeline';
+import { type TemplateRegistry } from '../templates/registry';
+import { randomUUID } from 'node:crypto';
 import { publishGeneration, type PublishOutcome, type SiteAssets } from '../publish/site';
 import { type deployTree } from '../../packages/cli/src/deploy';
 
@@ -23,7 +24,8 @@ export interface GenerateDependencies {
   /** The caller's own bearer token: publish runs as the user, so the API authorises it the same way it would a CLI deploy. */
   token: string;
   models: ModelStages | null;
-  templateFor: ((id: string) => RenderTemplate | null) | null;
+  /** The bundled template registry. Null, or an empty one, answers 503: the deployment has no templates. */
+  registry: TemplateRegistry | null;
   db: D1Database | undefined;
   store: AssetStore | undefined;
   /** Capture is opt-in per deployment: null means the library is not written, and the response says so. */
@@ -77,17 +79,27 @@ function siteUrl(subdomain: string): string {
 export async function generateRequest(request: Request, dependencies: GenerateDependencies): Promise<Response> {
   if (request.method !== 'POST') return json(405, { ok: false, error: 'Use POST to generate a site.' }, { Allow: 'POST' });
   if (!dependencies.models) return fault('the generation model binding');
-  if (!dependencies.templateFor) return fault('the template registry');
+  if (!dependencies.registry) return fault('the template registry');
+  if (dependencies.registry.ids.length === 0) return json(503, { ok: false, error: 'Service misconfigured: the template registry is empty; no templates are bundled.' }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
   if (!dependencies.db) return fault('DB');
   const parsed = await readBody(request);
   if (parsed instanceof Response) return parsed;
 
   const generated = await generate(parsed.prompt, dependencies.models);
-  if (generated.status === 'clarify') return json(422, { ok: false, status: 'clarify', question: generated.question, candidates: generated.candidates });
-  if (generated.status === 'refused') return json(422, { ok: false, status: 'refused', stage: generated.stage, reason: generated.reason });
+  if (generated.status === 'clarify' || generated.status === 'refused') {
+    // A refusal is a demand signal: it says which request the platform cannot serve yet. Record it, then answer.
+    const status = generated.status === 'clarify' ? 'clarify' : 'refused';
+    const stage = generated.status === 'clarify' ? 'classify' : generated.stage;
+    const reason = generated.status === 'clarify' ? generated.reason : generated.reason;
+    await dependencies.db.prepare(
+      'INSERT INTO generations (id, owner_id, prompt_hash, status, refusal_stage, refusal_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).bind(randomUUID(), dependencies.ownerId, await promptKey(parsed.prompt), status, stage, reason.slice(0, 300), (dependencies.now ?? Date.now)()).run();
+    if (generated.status === 'clarify') return json(422, { ok: false, status: 'clarify', question: generated.question, candidates: generated.candidates });
+    return json(422, { ok: false, status: 'refused', stage: generated.stage, reason: generated.reason });
+  }
 
-  const template = dependencies.templateFor(generated.generation.templateId);
-  if (!template) return fault(`the template ${generated.generation.templateId}`);
+  const template = dependencies.registry.get(generated.generation.templateId);
+  if (!template) return json(503, { ok: false, error: `Service misconfigured: the template ${generated.generation.templateId} is not bundled.` }, { 'Retry-After': '60', 'Cache-Control': 'no-store' });
 
   const library = dependencies.embedder && dependencies.store
     ? { store: d1IngestStore(dependencies.db, dependencies.store, dependencies.now), embedder: dependencies.embedder, brief: parsed.prompt, projectName: parsed.name ?? parsed.subdomain }

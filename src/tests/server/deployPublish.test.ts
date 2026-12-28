@@ -23,6 +23,7 @@ import { generate, normalizePrompt, type ModelStages } from '../../generate/pipe
 import { publishGeneration, type PublishOutcome } from '../../publish/site';
 import { d1IngestStore, bodyKey } from '../../library/d1Ingest';
 import { hashingEmbedder } from '../../library/embed';
+import { productionRegistry } from '../../templates/registry';
 import { readTemplate } from '../helpers/templates';
 
 let mf: Miniflare; let raw: Awaited<ReturnType<Miniflare['getD1Database']>>; let db: D1Database; 
@@ -61,7 +62,7 @@ async function migration(file: string) {
 beforeAll(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response("ok"); } }', compatibilityDate: '2026-12-08', d1Databases: ['DB'], log: new Log(LogLevel.NONE), telemetry: { enabled: false } }));
   raw = await mf.getD1Database('DB'); db = raw as unknown as D1Database;
-  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql'); await migration('migrations/0004_library.sql'); await migration('migrations/0010_form_submissions.sql'); await migration('migrations/0011_app_form_cap.sql'); await migration('migrations/0012_asset_prefix.sql');
+  await migration('migrations/0001_init.sql'); await migration('migrations/0006_publish.sql'); await migration('migrations/0007_app_flags.sql'); await migration('migrations/0008_version_template.sql'); await migration('migrations/0009_gate_facts.sql'); await migration('migrations/0004_library.sql'); await migration('migrations/0010_form_submissions.sql'); await migration('migrations/0011_app_form_cap.sql'); await migration('migrations/0012_asset_prefix.sql'); await migration('migrations/0013_refusals.sql');
 }, 30_000);
 beforeEach(async () => {
   now = 1_800_000_000_000; messages.length = 0; queue.send.mockClear(); cache.clear();
@@ -635,7 +636,7 @@ describe('POST /api/generate through the worker: the whole flow', () => {
   };
   const generator = (models: ModelStages | null) => createDeployApi({
     verifyToken: verifier, now: () => now, store: memory, queue, cache, models,
-    templateFor: (id) => (id === 'static.portfolio.v1' ? readTemplate(id).render : null),
+    registry: productionRegistry,
     embedder: hashingEmbedder(256),
   });
   const generateRequestFor = (subdomain: string, token = 'user-owner') => new Request('https://api.catalystlab.tech/api/generate', {
@@ -648,6 +649,21 @@ describe('POST /api/generate through the worker: the whole flow', () => {
     expect(response.status).toBe(503);
     expect(await response.text()).toContain('the generation model binding is not bound');
     expect(await raw.prepare('SELECT COUNT(*) AS n FROM apps WHERE subdomain = ?').bind('ana-unmodelled').first()).toEqual({ n: 0 });
+  });
+
+  it('a prompt no template can serve is refused with 422 and recorded with its stage, not discarded', async () => {
+    const request = new Request('https://api.catalystlab.tech/api/generate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer user-owner' },
+      body: JSON.stringify({ prompt: 'a single page app with login and a database', subdomain: 'ana-refused' }),
+    });
+    const models = { intent: vi.fn(), content: vi.fn(), polish: vi.fn() } as unknown as ModelStages;
+    const response = await generator(models).fetch(request, { DB: db });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ status: 'refused', stage: 'select' });
+    const row = await raw.prepare("SELECT status, refusal_stage, refusal_reason, owner_id, prompt_hash FROM generations WHERE owner_id = 'supabase:owner' AND status = 'refused'").first<{ status: string; refusal_stage: string; refusal_reason: string; owner_id: string; prompt_hash: string }>();
+    expect(row).toMatchObject({ status: 'refused', refusal_stage: 'select', owner_id: 'supabase:owner' });
+    expect(row?.prompt_hash).not.toContain('single page');
+    expect(row?.refusal_reason).toBeTruthy();
   });
 
   it('answers 401 without a token, before any model is called', async () => {

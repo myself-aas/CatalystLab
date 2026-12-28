@@ -1,5 +1,7 @@
 # CLAB — MASTER REFACTORING PLAN
 
+> **Historical snapshot.** This plan records what was decided, and it is not edited to match the code. The schema has evolved since (for example, `artifacts.r2_prefix` is now `asset_prefix`, migration 0012). The live source of truth is `migrations/`, read in order.
+
 ## Multi-tenant webapp publishing platform on `catalystlab.tech`
 
 ### Target: zero-cost stack · template-first generation · retrieval-driven token economy

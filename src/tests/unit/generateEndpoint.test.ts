@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { generateRequest, MAX_GENERATE_BODY_BYTES, type GenerateDependencies } from '../../api/generate';
-import { readTemplate } from '../helpers/templates';
+import { productionRegistry, registryFrom } from '../../templates/registry';
+import { TEMPLATE_SOURCES } from '../../templates/registry';
 import recordings from '../fixtures/model-recordings.json';
 import { normalizePrompt, type ModelStages } from '../../generate/pipeline';
 
@@ -14,12 +15,24 @@ function recordedModels(prompt: string): ModelStages {
   };
 }
 
+/** A D1 stand-in that records every statement and its bound values. */
+function recordingDb() {
+  const writes: { sql: string; values: unknown[] }[] = [];
+  const db = {
+    prepare(sql: string) {
+      const statement = { values: [] as unknown[], bind(...values: unknown[]) { statement.values = values; return statement; }, async run() { writes.push({ sql, values: statement.values }); return {}; } };
+      return statement;
+    },
+  };
+  return { db: db as never, writes };
+}
+
 const base = (over: Partial<GenerateDependencies> = {}): GenerateDependencies => ({
   ownerId: 'supabase:owner',
   token: 'user-owner',
   models: recordedModels('portfolio for a photographer'),
-  templateFor: (id) => (id === 'static.portfolio.v1' ? readTemplate(id).render : null),
-  db: {} as never,
+  registry: productionRegistry,
+  db: recordingDb().db,
   store: undefined,
   embedder: null,
   fetch: vi.fn() as unknown as typeof fetch,
@@ -41,9 +54,22 @@ describe('POST /api/generate: fails loudly when something is not bound', () => {
   });
 
   it('answers 503 naming the template registry when no registry is bound', async () => {
-    const response = await generateRequest(post({ prompt: 'portfolio', subdomain: 'ana' }), base({ templateFor: null }));
+    const response = await generateRequest(post({ prompt: 'portfolio', subdomain: 'ana' }), base({ registry: null }));
     expect(response.status).toBe(503);
     expect(await response.text()).toContain('the template registry is not bound');
+  });
+
+  it('answers 503 saying the registry is empty, not a confusing refusal, when no templates are bundled', async () => {
+    const response = await generateRequest(post({ prompt: 'portfolio', subdomain: 'ana' }), base({ registry: registryFrom([]) }));
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('the template registry is empty');
+  });
+
+  it('answers 503 naming the template when the generated template is not in the registry', async () => {
+    const landingOnly = registryFrom(TEMPLATE_SOURCES.filter((source) => source.id === 'static.landing.v1'));
+    const response = await generateRequest(post({ prompt: 'portfolio for a photographer', subdomain: 'ana' }), base({ registry: landingOnly }));
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('the template static.portfolio.v1 is not bundled');
   });
 
   it('answers 503 naming DB when there is no database', async () => {
@@ -83,10 +109,17 @@ describe('POST /api/generate: request handling', () => {
 
   it('answers 422 with the refusing stage for a prompt no template can serve, and publishes nothing', async () => {
     const fetch = vi.fn();
-    const response = await generateRequest(post({ prompt: 'a single page app with login and a database', subdomain: 'ana' }), base({ models: { intent: vi.fn(), content: vi.fn(), polish: vi.fn() }, fetch: fetch as never }));
+    const { db, writes } = recordingDb();
+    const response = await generateRequest(post({ prompt: 'a single page app with login and a database', subdomain: 'ana' }), base({ db, models: { intent: vi.fn(), content: vi.fn(), polish: vi.fn() }, fetch: fetch as never }));
     expect(response.status).toBe(422);
     const body = await response.json() as { status: string; stage: string };
     expect(body).toMatchObject({ status: 'refused', stage: 'select' });
     expect(fetch).not.toHaveBeenCalled();
+    // The refusal is a demand signal, so it is recorded: the stage and a hash of the prompt, never the prompt itself.
+    expect(writes).toHaveLength(1);
+    expect(writes[0].sql).toContain('refusal_stage');
+    expect(writes[0].values).toContain('refused');
+    expect(writes[0].values).toContain('select');
+    expect(writes[0].values.some((value) => typeof value === 'string' && value.includes('single page app'))).toBe(false);
   });
 });

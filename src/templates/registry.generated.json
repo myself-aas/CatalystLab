@@ -1,0 +1,642 @@
+{
+  "generatedBy": "scripts/build-registry.ts",
+  "note": "Do not edit: run npm run registry:build",
+  "templates": [
+    {
+      "id": "static.blog.v1",
+      "manifest": {
+        "id": "static.blog.v1",
+        "category": "static",
+        "subcategory": "blog",
+        "variants": [
+          "minimal",
+          "editorial",
+          "brutalist"
+        ],
+        "capabilities": {
+          "spa": false,
+          "needsApi": false,
+          "needsDb": false,
+          "needsAuth": false
+        },
+        "sections": [
+          "section.masthead.blog",
+          "section.post.list",
+          "section.post.article",
+          "section.footer.blog"
+        ],
+        "optionalSections": [],
+        "components": [
+          "nav",
+          "card",
+          "footer"
+        ],
+        "motion": {
+          "runtime": "css",
+          "preset": "fade-up",
+          "reducedMotion": "respect"
+        },
+        "budgets": {
+          "jsKb": 40,
+          "cssKb": 25,
+          "lighthouse": 95,
+          "lcpMs": 1800
+        },
+        "a11y": {
+          "wcag": "AA",
+          "focusVisible": true,
+          "contrastMin": 4.5
+        },
+        "opsProfile": "static-basic",
+        "cspProfile": "web"
+      },
+      "index": {
+        "section.masthead.blog": {
+          "file": "masthead.blog.html",
+          "kind": "section",
+          "tags": [
+            "masthead",
+            "blog",
+            "title",
+            "tagline",
+            "writing"
+          ],
+          "tree": "stack > [h1, p]",
+          "props": {},
+          "variantOf": null
+        },
+        "section.post.list": {
+          "file": "post.list.html",
+          "kind": "section",
+          "tags": [
+            "posts",
+            "list",
+            "blog",
+            "writing",
+            "articles"
+          ],
+          "tree": "stack > [article*]",
+          "props": {
+            "items": "3-20"
+          },
+          "variantOf": null
+        },
+        "section.post.article": {
+          "file": "post.article.html",
+          "kind": "section",
+          "tags": [
+            "article",
+            "blog",
+            "reading",
+            "prose",
+            "writing"
+          ],
+          "tree": "stack > [h1, time, prose]",
+          "props": {
+            "width": "narrow"
+          },
+          "variantOf": null
+        },
+        "section.footer.blog": {
+          "file": "footer.blog.html",
+          "kind": "section",
+          "tags": [
+            "footer",
+            "blog",
+            "legal",
+            "writing"
+          ],
+          "tree": "stack > [p]",
+          "props": {},
+          "variantOf": null
+        }
+      },
+      "base": {
+        "--color-brand": "#1d3b5a",
+        "--color-bg": "#ffffff",
+        "--color-text": "#1a1a1a",
+        "--color-muted": "#4a4a4a",
+        "--radius-md": "8px",
+        "--space-section": "5rem",
+        "--space-gutter": "1.5rem",
+        "--space-gap": "2rem",
+        "--font-display": "Georgia, serif",
+        "--font-body": "system-ui, sans-serif",
+        "--line-height-prose": "1.7",
+        "--border-width": "1px",
+        "--measure-prose": "42rem"
+      },
+      "variants": {
+        "minimal": {
+          "--radius-md": "4px",
+          "--font-display": "system-ui, sans-serif"
+        },
+        "editorial": {
+          "--color-brand": "#7a2e1f",
+          "--color-bg": "#fbf8f3",
+          "--radius-md": "0px"
+        },
+        "brutalist": {
+          "--color-brand": "#000000",
+          "--color-text": "#000000",
+          "--radius-md": "0px",
+          "--font-display": "Courier New, monospace"
+        }
+      },
+      "sectionHtml": {
+        "section.masthead.blog": "<header class=\"masthead\" data-section=\"section.masthead.blog\">\n  <style>.masthead{padding:var(--space-section) var(--space-gutter) var(--space-8);background:var(--color-bg);color:var(--color-text);border-bottom:var(--border-width) solid var(--color-muted)}.masthead h1{font-family:var(--font-display);color:var(--color-brand);margin:0}.masthead p{color:var(--color-muted);margin:var(--space-2) 0 0}</style>\n  <h1>{{title}}</h1>\n  <p>{{tagline}}</p>\n</header>\n",
+        "section.post.list": "<section class=\"posts\" data-section=\"section.post.list\">\n  <style>.posts{padding:var(--space-8) var(--space-gutter);background:var(--color-bg);display:grid;gap:var(--space-gap)}.post h2{font-family:var(--font-display);color:var(--color-brand);margin:0 0 var(--space-1)}.post p{color:var(--color-muted);margin:0}.post a{color:var(--color-text)}</style>\n  {{#each posts}}\n  <article class=\"post\"><h2><a href=\"{{href}}\">{{title}}</a></h2><time datetime=\"{{iso}}\">{{date}}</time><p>{{excerpt}}</p></article>\n  {{/each}}\n</section>\n",
+        "section.post.article": "<article class=\"article\" data-section=\"section.post.article\">\n  <style>.article{max-width:var(--measure-prose);margin:0 auto;padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text);line-height:var(--line-height-prose)}.article h1{font-family:var(--font-display);color:var(--color-brand)}.article time{color:var(--color-muted)}</style>\n  <h1>{{title}}</h1>\n  <time datetime=\"{{iso}}\">{{date}}</time>\n  <div class=\"prose\">{{{body}}}</div>\n</article>\n",
+        "section.footer.blog": "<footer class=\"footer\" data-section=\"section.footer.blog\">\n  <style>.footer{padding:var(--space-8) var(--space-gutter);color:var(--color-muted);font-size:var(--font-size-sm);background:var(--color-bg);border-top:var(--border-width) solid var(--color-muted)}</style>\n  <p>{{legal}}</p>\n</footer>\n"
+      },
+      "wireframe": {
+        "root": {
+          "layout": "stack",
+          "gap": "section"
+        },
+        "children": [
+          {
+            "id": "masthead",
+            "component": "masthead.blog",
+            "slots": {
+              "title": "text",
+              "tagline": "text"
+            }
+          },
+          {
+            "id": "posts",
+            "component": "post.list",
+            "repeat": {
+              "source": "content.posts",
+              "min": 3,
+              "max": 20
+            }
+          },
+          {
+            "id": "article",
+            "component": "post.article",
+            "slots": {
+              "title": "text",
+              "body": "richtext"
+            }
+          },
+          {
+            "id": "footer",
+            "component": "footer.blog",
+            "slots": {
+              "legal": "text"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "static.landing.v1",
+      "manifest": {
+        "id": "static.landing.v1",
+        "category": "static_form",
+        "subcategory": "landing",
+        "variants": [
+          "minimal",
+          "editorial",
+          "brutalist"
+        ],
+        "capabilities": {
+          "spa": false,
+          "needsApi": true,
+          "needsDb": false,
+          "needsAuth": false
+        },
+        "sections": [
+          "section.hero.centered",
+          "section.features.cards",
+          "section.cta.banner",
+          "section.waitlist.form",
+          "section.footer.centered"
+        ],
+        "optionalSections": [],
+        "components": [
+          "nav",
+          "button",
+          "card",
+          "footer"
+        ],
+        "motion": {
+          "runtime": "css",
+          "preset": "fade-up",
+          "reducedMotion": "respect"
+        },
+        "budgets": {
+          "jsKb": 40,
+          "cssKb": 25,
+          "lighthouse": 95,
+          "lcpMs": 1800
+        },
+        "a11y": {
+          "wcag": "AA",
+          "focusVisible": true,
+          "contrastMin": 4.5
+        },
+        "opsProfile": "static-basic",
+        "cspProfile": "web"
+      },
+      "index": {
+        "section.hero.centered": {
+          "file": "hero.centered.html",
+          "kind": "section",
+          "tags": [
+            "hero",
+            "centered",
+            "cta",
+            "landing",
+            "product"
+          ],
+          "tree": "stack > [h1, p, button]",
+          "props": {
+            "align": "center"
+          },
+          "variantOf": null
+        },
+        "section.features.cards": {
+          "file": "features.cards.html",
+          "kind": "section",
+          "tags": [
+            "features",
+            "cards",
+            "grid",
+            "landing",
+            "product"
+          ],
+          "tree": "grid > [card*]",
+          "props": {
+            "columns": "3"
+          },
+          "variantOf": null
+        },
+        "section.cta.banner": {
+          "file": "cta.banner.html",
+          "kind": "section",
+          "tags": [
+            "cta",
+            "banner",
+            "button",
+            "landing"
+          ],
+          "tree": "stack > [h2, button]",
+          "props": {},
+          "variantOf": null
+        },
+        "section.waitlist.form": {
+          "file": "waitlist.form.html",
+          "kind": "section",
+          "tags": [
+            "waitlist",
+            "form",
+            "email",
+            "signup",
+            "landing"
+          ],
+          "tree": "stack > [h2, form > [input, button]]",
+          "props": {},
+          "variantOf": null
+        },
+        "section.footer.centered": {
+          "file": "footer.centered.html",
+          "kind": "section",
+          "tags": [
+            "footer",
+            "centered",
+            "legal",
+            "landing"
+          ],
+          "tree": "stack > [p]",
+          "props": {},
+          "variantOf": null
+        }
+      },
+      "base": {
+        "--color-brand": "#1d3b5a",
+        "--color-bg": "#ffffff",
+        "--color-text": "#1a1a1a",
+        "--color-muted": "#4a4a4a",
+        "--radius-md": "8px",
+        "--space-section": "5rem",
+        "--space-gutter": "1.5rem",
+        "--space-gap": "2rem",
+        "--font-display": "Georgia, serif",
+        "--font-body": "system-ui, sans-serif",
+        "--font-size-display": "clamp(2rem,5vw,4rem)",
+        "--border-width": "1px",
+        "--split-min": "18rem",
+        "--card-min": "16rem",
+        "--measure-narrow": "34rem",
+        "--measure-hero": "36rem",
+        "--measure-prose": "42rem",
+        "--line-height-body": "1.6",
+        "--line-height-prose": "1.7"
+      },
+      "variants": {
+        "minimal": {
+          "--radius-md": "4px",
+          "--font-display": "system-ui, sans-serif"
+        },
+        "editorial": {
+          "--color-brand": "#7a2e1f",
+          "--color-bg": "#fbf8f3",
+          "--radius-md": "0px"
+        },
+        "brutalist": {
+          "--color-brand": "#000000",
+          "--color-text": "#000000",
+          "--radius-md": "0px",
+          "--font-display": "Courier New, monospace"
+        }
+      },
+      "sectionHtml": {
+        "section.hero.centered": "<section class=\"hero\" data-section=\"section.hero.centered\">\n  <style>.hero{padding:var(--space-section) var(--space-gutter);text-align:center;background:var(--color-bg);color:var(--color-text);font-family:var(--font-body)}.hero h1{font-family:var(--font-display);color:var(--color-brand);font-size:var(--font-size-display);margin:0 0 var(--space-4)}.hero p{color:var(--color-muted);max-width:var(--measure-hero);margin:0 auto var(--space-8)}.button{display:inline-block;padding:var(--space-3) var(--space-6);background:var(--color-brand);color:var(--color-bg);border-radius:var(--radius-md);text-decoration:none}</style>\n  <h1>{{headline}}</h1>\n  <p>{{sub}}</p>\n  <a class=\"button\" href=\"#waitlist\">{{cta}}</a>\n</section>\n",
+        "section.features.cards": "<section class=\"features\" data-section=\"section.features.cards\">\n  <style>.features{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--card-min)),1fr))}.feature{border:var(--border-width) solid var(--color-muted);border-radius:var(--radius-md);padding:var(--space-6);color:var(--color-text)}.feature h3{font-family:var(--font-display);color:var(--color-brand);margin-top:0}</style>\n  {{#each features}}\n  <article class=\"feature\"><h3>{{title}}</h3><p>{{body}}</p></article>\n  {{/each}}\n</section>\n",
+        "section.cta.banner": "<section class=\"cta\" id=\"signup\" data-section=\"section.cta.banner\">\n  <style>.cta{padding:var(--space-section) var(--space-gutter);background:var(--color-brand);color:var(--color-bg);text-align:center}.cta h2{font-family:var(--font-display);margin:0 0 var(--space-6)}.cta a{display:inline-block;padding:var(--space-3) var(--space-6);background:var(--color-bg);color:var(--color-brand);border-radius:var(--radius-md);text-decoration:none}</style>\n  <h2>{{ctaHeadline}}</h2>\n  <a href=\"#waitlist\">{{cta}}</a>\n</section>\n",
+        "section.waitlist.form": "<section class=\"waitlist\" id=\"waitlist\" data-section=\"section.waitlist.form\" data-form=\"waitlist\">\n  <style>.waitlist{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text);text-align:center}.waitlist h2{font-family:var(--font-display);color:var(--color-brand);margin:0 0 var(--space-6)}.waitlist form{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-3);max-width:var(--measure-narrow);margin:0 auto}.waitlist input{font:inherit;padding:var(--space-3);border:var(--border-width) solid var(--color-muted);border-radius:var(--radius-md);min-width:0;flex:1 1 var(--card-min)}.waitlist button{padding:var(--space-3) var(--space-6);background:var(--color-brand);color:var(--color-bg);border:0;border-radius:var(--radius-md)}</style>\n  <h2>{{waitlistHeadline}}</h2>\n  <form action=\"{{endpoint}}\" method=\"post\">\n    <input type=\"hidden\" name=\"next\" value=\"{{pagePath}}\">\n    <p hidden><label>Leave this field empty <input name=\"_gotcha\" tabindex=\"-1\" autocomplete=\"off\"></label></p>\n    <label>{{label}} <input type=\"email\" name=\"email\" autocomplete=\"email\" required></label>\n    <button type=\"submit\">{{submit}}</button>\n  </form>\n</section>\n",
+        "section.footer.centered": "<footer class=\"footer\" data-section=\"section.footer.centered\">\n  <style>.footer{padding:var(--space-8) var(--space-gutter);text-align:center;color:var(--color-muted);font-size:var(--font-size-sm);background:var(--color-bg)}</style>\n  <p>{{legal}}</p>\n</footer>\n"
+      },
+      "wireframe": {
+        "root": {
+          "layout": "stack",
+          "gap": "section"
+        },
+        "children": [
+          {
+            "id": "hero",
+            "component": "hero.centered",
+            "slots": {
+              "headline": "text",
+              "sub": "text",
+              "cta": "button"
+            }
+          },
+          {
+            "id": "features",
+            "component": "features.cards",
+            "repeat": {
+              "source": "content.features",
+              "min": 3,
+              "max": 6
+            }
+          },
+          {
+            "id": "cta",
+            "component": "cta.banner",
+            "slots": {
+              "headline": "text",
+              "cta": "button"
+            }
+          },
+          {
+            "id": "waitlist",
+            "component": "waitlist.form",
+            "capability": "needsApi"
+          },
+          {
+            "id": "footer",
+            "component": "footer.centered",
+            "slots": {
+              "legal": "text"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "static.portfolio.v1",
+      "manifest": {
+        "id": "static.portfolio.v1",
+        "category": "static_form",
+        "subcategory": "portfolio",
+        "variants": [
+          "minimal",
+          "editorial",
+          "brutalist"
+        ],
+        "capabilities": {
+          "spa": false,
+          "needsApi": true,
+          "needsDb": false,
+          "needsAuth": false
+        },
+        "sections": [
+          "section.hero.split",
+          "section.gallery.grid",
+          "section.about.portrait",
+          "section.contact.form",
+          "section.footer.simple"
+        ],
+        "optionalSections": [],
+        "components": [
+          "nav",
+          "card",
+          "button",
+          "grid",
+          "form",
+          "footer"
+        ],
+        "motion": {
+          "runtime": "css",
+          "preset": "fade-up",
+          "reducedMotion": "respect"
+        },
+        "budgets": {
+          "jsKb": 40,
+          "cssKb": 25,
+          "lighthouse": 95,
+          "lcpMs": 1800
+        },
+        "a11y": {
+          "wcag": "AA",
+          "focusVisible": true,
+          "contrastMin": 4.5
+        },
+        "opsProfile": "static-basic",
+        "cspProfile": "web"
+      },
+      "index": {
+        "section.hero.split": {
+          "file": "hero.split.html",
+          "kind": "section",
+          "tags": [
+            "hero",
+            "split",
+            "image-right",
+            "cta",
+            "portfolio",
+            "media"
+          ],
+          "tree": "stack > [eyebrow, h1, p, button] | media",
+          "props": {
+            "align": "left",
+            "media": "image"
+          },
+          "variantOf": null
+        },
+        "section.gallery.grid": {
+          "file": "gallery.grid.html",
+          "kind": "section",
+          "tags": [
+            "gallery",
+            "portfolio",
+            "grid",
+            "cards",
+            "media",
+            "projects"
+          ],
+          "tree": "grid > [figure*]",
+          "props": {
+            "columns": "2|3",
+            "media": "image"
+          },
+          "variantOf": null
+        },
+        "section.about.portrait": {
+          "file": "about.portrait.html",
+          "kind": "section",
+          "tags": [
+            "about",
+            "portfolio",
+            "bio",
+            "portrait",
+            "split"
+          ],
+          "tree": "split > [img, stack > [h2, p]]",
+          "props": {
+            "media": "image"
+          },
+          "variantOf": null
+        },
+        "section.contact.form": {
+          "file": "contact.form.html",
+          "kind": "section",
+          "tags": [
+            "contact",
+            "form",
+            "email",
+            "message",
+            "portfolio"
+          ],
+          "tree": "stack > [h2, form]",
+          "props": {},
+          "variantOf": null
+        },
+        "section.footer.simple": {
+          "file": "footer.simple.html",
+          "kind": "section",
+          "tags": [
+            "footer",
+            "links",
+            "legal",
+            "portfolio"
+          ],
+          "tree": "row > [nav, p]",
+          "props": {},
+          "variantOf": null
+        }
+      },
+      "base": {
+        "--color-brand": "#1d3b5a",
+        "--color-bg": "#ffffff",
+        "--color-text": "#1a1a1a",
+        "--color-muted": "#4a4a4a",
+        "--radius-md": "8px",
+        "--space-section": "6rem",
+        "--space-gutter": "1.5rem",
+        "--space-gap": "2.5rem",
+        "--font-display": "Georgia, serif",
+        "--font-body": "system-ui, sans-serif",
+        "--font-size-display": "clamp(2rem,4vw,3.5rem)",
+        "--border-width": "1px",
+        "--split-min": "18rem",
+        "--card-min": "16rem",
+        "--measure-narrow": "34rem",
+        "--measure-hero": "36rem",
+        "--measure-prose": "42rem",
+        "--line-height-body": "1.6",
+        "--line-height-prose": "1.7"
+      },
+      "variants": {
+        "minimal": {
+          "--color-brand": "#1d3b5a",
+          "--radius-md": "4px",
+          "--font-display": "system-ui, sans-serif"
+        },
+        "editorial": {
+          "--color-brand": "#7a2e1f",
+          "--color-bg": "#fbf8f3",
+          "--font-display": "Georgia, serif",
+          "--radius-md": "0px"
+        },
+        "brutalist": {
+          "--color-brand": "#000000",
+          "--color-bg": "#ffffff",
+          "--color-text": "#000000",
+          "--radius-md": "0px",
+          "--font-display": "Courier New, monospace"
+        }
+      },
+      "sectionHtml": {
+        "section.hero.split": "<section class=\"hero hero--split\" data-section=\"section.hero.split\">\n  <style>.hero--split{display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--split-min)),1fr));align-items:center;padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text);font-family:var(--font-body)}.hero__headline{font-family:var(--font-display);font-size:var(--font-size-display);color:var(--color-brand);margin:0 0 var(--space-4)}.hero__media img{width:100%;height:auto;border-radius:var(--radius-md)}.button{display:inline-block;padding:var(--space-3) var(--space-5);background:var(--color-brand);color:var(--color-bg);border-radius:var(--radius-md);text-decoration:none}</style>\n  <div class=\"hero__text\">\n    <p class=\"hero__eyebrow\">{{eyebrow}}</p>\n    <h1 class=\"hero__headline\">{{headline}}</h1>\n    <p class=\"hero__sub\">{{sub}}</p>\n    <a class=\"button\" href=\"#projects\">{{cta}}</a>\n  </div>\n  <figure class=\"hero__media\"><img src=\"{{image}}\" alt=\"{{imageAlt}}\" width=\"1200\" height=\"800\"></figure>\n</section>\n",
+        "section.gallery.grid": "<section class=\"projects\" id=\"projects\" data-section=\"section.gallery.grid\">\n  <style>.projects{padding:var(--space-section) var(--space-gutter);background:var(--color-bg)}.projects__grid{display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fill,minmax(var(--card-min),1fr))}.card img{width:100%;height:auto;border-radius:var(--radius-md);display:block}.card figcaption{color:var(--color-muted);font-size:var(--font-size-sm);margin-top:var(--space-2)}.projects__title{font-family:var(--font-display);color:var(--color-brand)}</style>\n  <h2 class=\"projects__title\">{{title}}</h2>\n  <div class=\"projects__grid\">\n    {{#each projects}}\n    <figure class=\"card\"><img src=\"{{src}}\" alt=\"{{alt}}\" loading=\"lazy\" width=\"800\" height=\"600\"><figcaption>{{caption}}</figcaption></figure>\n    {{/each}}\n  </div>\n</section>\n",
+        "section.about.portrait": "<section class=\"about\" data-section=\"section.about.portrait\">\n  <style>.about{display:grid;gap:var(--space-gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--split-min)),1fr));align-items:center;padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text)}.about img{width:100%;height:auto;border-radius:var(--radius-md)}.about h2{font-family:var(--font-display);color:var(--color-brand)}.about p{color:var(--color-muted);line-height:var(--line-height-body)}</style>\n  <img src=\"{{portrait}}\" alt=\"{{portraitAlt}}\" width=\"800\" height=\"1000\">\n  <div>\n    <h2>{{aboutHeadline}}</h2>\n    <p>{{body}}</p>\n  </div>\n</section>\n",
+        "section.contact.form": "<section class=\"contact\" id=\"contact\" data-section=\"section.contact.form\" data-form=\"contact\">\n  <style>.contact{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text)}.contact form{display:grid;gap:var(--space-4);max-width:var(--measure-narrow)}.contact input,.contact textarea{font:inherit;padding:var(--space-3);border:var(--border-width) solid var(--color-muted);border-radius:var(--radius-md)}.contact button{padding:var(--space-3) var(--space-5);background:var(--color-brand);color:var(--color-bg);border:0;border-radius:var(--radius-md)}</style>\n  <h2>{{contactHeadline}}</h2>\n  <form action=\"{{endpoint}}\" method=\"post\">\n    <input type=\"hidden\" name=\"next\" value=\"{{pagePath}}\">\n    <p hidden><label>Leave this field empty <input name=\"_gotcha\" tabindex=\"-1\" autocomplete=\"off\"></label></p>\n    <label>Name <input name=\"name\" autocomplete=\"name\" required></label>\n    <label>Email <input type=\"email\" name=\"email\" autocomplete=\"email\" required></label>\n    <label>Message <textarea name=\"message\" rows=\"5\" required></textarea></label>\n    <button type=\"submit\">{{submit}}</button>\n  </form>\n</section>\n",
+        "section.footer.simple": "<footer class=\"site-footer\" data-section=\"section.footer.simple\">\n  <style>.site-footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-4);padding:var(--space-8) var(--space-gutter);background:var(--color-bg);color:var(--color-muted);font-size:var(--font-size-sm);border-top:var(--border-width) solid var(--color-muted)}.site-footer nav a{color:var(--color-text);margin-right:var(--space-4)}</style>\n  <nav>{{#each links}}<a href=\"{{href}}\">{{label}}</a>{{/each}}</nav>\n  <p>{{legal}}</p>\n</footer>\n"
+      },
+      "wireframe": {
+        "root": {
+          "layout": "stack",
+          "gap": "section"
+        },
+        "children": [
+          {
+            "id": "hero",
+            "component": "hero.split",
+            "slots": {
+              "eyebrow": "text",
+              "headline": "text",
+              "sub": "text",
+              "cta": "button",
+              "image": "media"
+            }
+          },
+          {
+            "id": "projects",
+            "component": "gallery.grid",
+            "repeat": {
+              "source": "content.projects",
+              "min": 3,
+              "max": 12
+            }
+          },
+          {
+            "id": "about",
+            "component": "about.portrait",
+            "slots": {
+              "headline": "text",
+              "body": "text",
+              "portrait": "media"
+            }
+          },
+          {
+            "id": "contact",
+            "component": "contact.form",
+            "capability": "needsApi"
+          },
+          {
+            "id": "footer",
+            "component": "footer.simple",
+            "slots": {
+              "links": "list",
+              "legal": "text"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

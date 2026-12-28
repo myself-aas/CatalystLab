@@ -5,7 +5,7 @@ import { filesRequest, versionRequest } from '../api/files';
 import { generateRequest } from '../api/generate';
 import type { Embedder } from '../library/embed';
 import type { ModelStages } from '../generate/pipeline';
-import type { RenderTemplate } from '../render/render';
+import { productionRegistry, type TemplateRegistry } from '../templates/registry';
 import { consumePostdeploy, retryPendingPostdeploy, type PostdeployQueue, type QueueBatch } from '../queue/postdeploy';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
@@ -16,8 +16,8 @@ interface DeployDependencies {
   verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache;
   /** The generation model stages. Unset means POST /api/generate answers 503: no model is chosen yet. */
   models?: ModelStages | null;
-  /** Looks up a render template by id. Unset means generate answers 503: the template registry is not bound. */
-  templateFor?: ((id: string) => RenderTemplate | null) | null;
+  /** The template registry. Defaults to the one bundled at build time; null answers 503. */
+  registry?: TemplateRegistry | null;
   /** The embedder capture uses. Unset means generated sites are not captured into the library. */
   embedder?: Embedder | null;
 }
@@ -68,7 +68,7 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
           ownerId,
           token,
           models: dependencies.models ?? null,
-          templateFor: dependencies.templateFor ?? null,
+          registry: dependencies.registry === undefined ? productionRegistry : dependencies.registry,
           db: env.DB,
           store: assetStore(env, dependencies),
           embedder: dependencies.embedder ?? null,
