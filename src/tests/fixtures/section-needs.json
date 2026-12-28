@@ -1,0 +1,18 @@
+{
+  "note": "Content needs written from each section's role, before any retrieval run. Each need names the section a correct selection must return. Scored by an agent-selection run, which is not part of unit tests.",
+  "needs": [
+    { "template": "static.portfolio.v1", "need": "a headline introducing me with a photo beside it", "expect": "section.hero.split" },
+    { "template": "static.portfolio.v1", "need": "a grid of my finished work with titles", "expect": "section.gallery.grid" },
+    { "template": "static.portfolio.v1", "need": "a short biography with a portrait", "expect": "section.about.portrait" },
+    { "template": "static.portfolio.v1", "need": "a form visitors use to send me a message", "expect": "section.contact.form" },
+    { "template": "static.portfolio.v1", "need": "a site footer with links and legal text", "expect": "section.footer.simple" },
+    { "template": "static.landing.v1", "need": "a centered product headline with a call to action", "expect": "section.hero.centered" },
+    { "template": "static.landing.v1", "need": "a row of feature cards", "expect": "section.features.cards" },
+    { "template": "static.landing.v1", "need": "a final call to action banner", "expect": "section.cta.banner" },
+    { "template": "static.landing.v1", "need": "a centered footer with legal links", "expect": "section.footer.centered" },
+    { "template": "static.blog.v1", "need": "the blog title and tagline at the top", "expect": "section.masthead.blog" },
+    { "template": "static.blog.v1", "need": "a list of recent posts", "expect": "section.post.list" },
+    { "template": "static.blog.v1", "need": "a single article in reading layout", "expect": "section.post.article" },
+    { "template": "static.blog.v1", "need": "a blog footer with legal text", "expect": "section.footer.blog" }
+  ]
+}

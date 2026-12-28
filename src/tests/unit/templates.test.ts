@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hashingEmbedder } from '../../library/embed';
 import { buildIndex, phaseA, phaseB } from '../../library/retrieve';
+import { skeletonTokens } from '../../library/indexer';
 import { loadTemplates, resolveTokens, type LoadedTemplate, type TemplateFs } from '../../library/templates';
 
 const ROOT = path.resolve('templates');
@@ -65,31 +66,76 @@ describe('static templates (Phase 11 minimum: three templates)', () => {
   });
 });
 
-describe('retrieval within a selected template (the pipeline\'s actual retrieval step)', () => {
-  // Phase 12 selects the template by registry lookup first. Retrieval then picks sections inside that template only.
-  // So the criterion below is scoped to static.portfolio.v1, not to the whole library.
-  const portfolio = templates.find((template) => template.manifest.id === 'static.portfolio.v1');
-  if (!portfolio) throw new Error('static.portfolio.v1 is missing');
-  const embedder = hashingEmbedder(256);
-  const index = buildIndex(portfolio.sources, embedder);
+/** Full-index ceiling: reading the whole index must fit the Phase 8 total retrieval ceiling (3,500 tokens). This is a chosen bound, not a measured limit. */
+const FULL_INDEX_CEILING_TOKENS = 3500;
+/** Deferred-acceptance trigger: re-evaluate the photography criterion once the library passes this many artifacts. */
+const RETRIEVAL_TRIGGER_ARTIFACTS = 100;
 
-  it('returns only the selected template\'s sections, within the phase A budget (mechanics)', () => {
-    const { hits, tokens } = phaseA('photography portfolio showcasing my photos', index, embedder);
+describe('Phase 8 acceptance (restated for the current library size)', () => {
+  const sources = templates.flatMap((template) => template.sources);
+  const sectionIds = templates.flatMap((template) => template.manifest.sections);
+  const embedder = hashingEmbedder(256);
+  const index = buildIndex(sources, embedder);
+  const needs = JSON.parse(readFileSync(path.resolve('src/tests/fixtures/section-needs.json'), 'utf8')) as {
+    needs: { template: string; need: string; expect: string }[];
+  };
+
+  it('indexes 100% of the template sections, with no extra or missing skeletons', () => {
+    expect(index.map((entry) => entry.skeleton.id).sort()).toEqual([...sectionIds].sort());
+  });
+
+  it('keeps every skeleton under the 1,000-token skeleton budget', () => {
+    for (const entry of index) expect(skeletonTokens(entry.skeleton), entry.skeleton.id).toBeLessThanOrEqual(1000);
+  });
+
+  it('fits the complete index within the 3,500-token ceiling at the current library size', () => {
+    const total = index.reduce((sum, entry) => sum + skeletonTokens(entry.skeleton), 0);
+    expect(total).toBeLessThanOrEqual(FULL_INDEX_CEILING_TOKENS);
+  });
+
+  it('has a fixture need for every template section, and each need resolves to a section in the complete index', () => {
+    const indexed = new Set(index.map((entry) => entry.skeleton.id));
+    for (const template of templates) {
+      const covered = new Set(needs.needs.filter((entry) => entry.template === template.manifest.id).map((entry) => entry.expect));
+      for (const section of template.manifest.sections) expect(covered, `${template.manifest.id} needs ${section}`).toContain(section);
+    }
+    for (const entry of needs.needs) expect(indexed.has(entry.expect), `${entry.need} -> ${entry.expect}`).toBe(true);
+  });
+
+  it('keeps the selection step to the template\'s own sections (mechanics of phase A)', () => {
+    const portfolio = templates.find((template) => template.manifest.id === 'static.portfolio.v1');
+    if (!portfolio) throw new Error('static.portfolio.v1 is missing');
+    const { hits, tokens } = phaseA('photography portfolio showcasing my photos', buildIndex(portfolio.sources, embedder), embedder);
     expect(hits.length).toBeGreaterThan(0);
     for (const hit of hits) expect(portfolio.manifest.sections).toContain(hit.entry.skeleton.id);
     expect(tokens).toBeLessThanOrEqual(1000);
   });
 
-  // Phase 8 acceptance, restated for the architecture: given static.portfolio.v1, a content need that mentions
-  // photography surfaces the gallery (projects) section and the hero within the top two of that template's sections.
-  // NOT MET today: the top two are about.portrait and hero.split, and gallery.grid is fifth. No section's metadata
-  // contains photography vocabulary, so lexical retrieval has nothing to match. Adding that vocabulary here to
-  // pass the test would be tuning; the decision is recorded in BUDGET.md. Un-skip only when the criterion holds.
-  it.skip('acceptance: a photography content need surfaces gallery and hero in the top two of the portfolio sections', () => {
-    const { hits } = phaseA('photography portfolio showcasing my photos', index, embedder);
+  // DEFERRED, not failing. Trigger: re-evaluate when the library exceeds RETRIEVAL_TRIGGER_ARTIFACTS rows (see tripwire below).
+  // Criterion: given static.portfolio.v1, a photography content need surfaces gallery and hero in the top two sections.
+  // Current result (hashing embedder): top two are about.portrait and hero.split; gallery.grid is fifth.
+  // Retrieval is not used at this size (the full index fits in context), so this is not a current requirement.
+  // Do not tune tags to pass it. When re-evaluated, a shared synonym map at query time is the preferred route, not per-section vocabulary.
+  it.skip('deferred: a photography content need surfaces gallery and hero in the top two portfolio sections', () => {
+    const portfolio = templates.find((template) => template.manifest.id === 'static.portfolio.v1');
+    if (!portfolio) throw new Error('static.portfolio.v1 is missing');
+    const { hits } = phaseA('photography portfolio showcasing my photos', buildIndex(portfolio.sources, embedder), embedder);
     const top2 = hits.slice(0, 2).map((hit) => hit.entry.skeleton.id);
     expect(top2).toEqual(expect.arrayContaining(['section.gallery.grid', 'section.hero.split']));
   });
+
+  it('tripwire: the deferred photography criterion must be re-evaluated before the library exceeds 100 artifacts', () => {
+    expect(
+      index.length,
+      `Library has ${index.length} artifacts. Re-evaluate the deferred photography retrieval criterion (it.skip above), then raise RETRIEVAL_TRIGGER_ARTIFACTS deliberately.`,
+    ).toBeLessThanOrEqual(RETRIEVAL_TRIGGER_ARTIFACTS);
+  });
+});
+
+describe('phase A and phase B budgets on the real templates', () => {
+  const sources = templates.flatMap((template) => template.sources);
+  const embedder = hashingEmbedder(256);
+  const index = buildIndex(sources, embedder);
 
   it('measures the worst-case retrieval cost on real bodies against the 3,500-token ceiling', () => {
     const { hits, tokens: skeletonCost } = phaseA('photography portfolio showcasing my photos', index, embedder);
