@@ -1,0 +1,18 @@
+{
+  "$comment": "Palette data for the Phase 10 compiler. Kept out of TypeScript so the colour ratchet (scripts/check-raw-color-literals.mjs) stays at zero. Values here are design decisions; contrast is still enforced in code.",
+  "ink": "#000000",
+  "paper": "#ffffff",
+  "surfaces": {
+    "light": { "bg": "#ffffff", "text": "#1a1a1a", "muted": "#4a4a4a" },
+    "tinted": { "bg": "#f4f1ea", "text": "#1a1a1a", "muted": "#4a4a4a" },
+    "dark": { "bg": "#111111", "text": "#f5f5f5", "muted": "#bdbdbd" }
+  },
+  "fallbackBrand": "#1d3b5a",
+  "fixtures": {
+    "nearWhite": "#fafafa",
+    "yellow": "#ffff00",
+    "navy": "#1d3b5a",
+    "brick": "#7a2e1f",
+    "olive": "#808000"
+  }
+}

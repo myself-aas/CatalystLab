@@ -44,9 +44,25 @@ describe('static templates (Phase 11 minimum: three templates)', () => {
   });
 
   it('defines every token a section uses, in every variant (no dangling var())', () => {
+    // Primitives come from design-system/tokens.css; everything else must be in the template's own tokens.json.
+    const primitives = new Set([...readFileSync(path.resolve('design-system/tokens.css'), 'utf8').matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
     for (const template of templates) for (const variant of template.manifest.variants) {
       const tokens = resolveTokens(template.tokens, variant);
-      for (const source of template.sources) for (const token of source.tokensUsed) expect(tokens, `${source.id} ${variant}`).toHaveProperty(token);
+      for (const source of template.sources) for (const token of source.tokensUsed) {
+        if (primitives.has(token)) continue;
+        expect(tokens, `${source.id} ${variant}`).toHaveProperty(token);
+      }
+    }
+  });
+
+  // Phase 10 acceptance (grep form): no raw colour or length literal in section markup. Token definitions live in
+  // design-system/tokens.css and templates/*/tokens.json, so they are excluded. The 100% in min() is a container
+  // fraction, not a design value, so it is allowed.
+  it('contains no raw colour or length literals in section markup', () => {
+    const RAW = /#[0-9a-fA-F]{3,8}\b|(?<![\w.-])\.?\d+(?:\.\d+)?(?:px|rem|em|vw|vh|ch)\b|line-height:\s*\d/;
+    for (const template of templates) for (const source of template.sources) {
+      const offenders = source.body.split('\n').filter((line) => RAW.test(line));
+      expect(offenders, `${template.manifest.id} ${source.id}`).toEqual([]);
     }
   });
 

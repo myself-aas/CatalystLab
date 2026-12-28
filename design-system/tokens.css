@@ -1,0 +1,22 @@
+/*
+ * Primitive token layer (Phase 10). Every template section references these by name, so no raw
+ * design value appears in section markup. Templates add their own display, colour and layout values
+ * in templates/<id>/tokens.json. Change a value here and every template that uses it changes with it.
+ */
+:root {
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --font-size-sm: .9rem;
+  --border-width: 1px;
+  --line-height-body: 1.6;
+  --measure-narrow: 32rem;
+  --measure-hero: 40rem;
+  --measure-prose: 42rem;
+  --card-min: 16rem;
+  --split-min: 20rem;
+}
