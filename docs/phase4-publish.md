@@ -66,7 +66,21 @@ curl -s https://auth.catalystlab.tech/__health | jq .            # oauth-callbac
 1. **Credentials (Phase 1):** the `Cloudflare credential` workflow resolves to the expected account; the `Phase 1 live routing` workflow passes 7/7. Revoke the two old tokens only after 7/7.
 2. **Remote D1 (Phase 2):** create `clab-control-plane` and record its real UUID in `wrangler.d1.jsonc`. Run `npm run db:migrate:control -- --remote` and confirm migrations `0001`–`0007` apply in order. Do not reset remote data or fabricate an ID.
 3. **deploy-api (Phase 4):** deploy with its `DB`, `PUBLISH_QUEUE` and Supabase bindings, and the `SUPABASE_ASSET_WRITE_KEY` secret. Publishing works, but nothing is served yet.
-4. **tenant-router with `DB` (Phase 5): the first behavior change.** Until now every tenant request returns 404. After this step, live tenants are served from D1. The production router has no rate-limit binding and falls back to the 60/min Cache API counter. Verify with a published test app before moving on.
+4. **tenant-router (Phase 5): the first behavior change.** Live `tenant-router` has `ASSET_STORE=supabase`, `BUILD_SHA` and `MARKETING`, but **no `DB` and no `SUPABASE_URL`** (read from the Workers settings API, 2026-12-27). Add the missing bindings before deploying, in this order:
+   - **4a. `DB`:** bind D1 `clab-control-plane` (the real UUID from step 2). This also makes the Supabase asset store meter egress in D1, so migration `0005_asset_usage` must already be applied.
+   - **4b. Supabase URL, and a read key only if the bucket is private.** Public-read is the default: with no `SUPABASE_ASSET_READ_KEY`, GET and HEAD send no credentials, so bind `SUPABASE_URL` only. Set `SUPABASE_ASSET_BUCKET` only if the bucket is not named `assets`. Never bind `SUPABASE_ASSET_WRITE_KEY` to the router. The assertion below fails on it.
+   - **4c. Deploy `tenant-router`** from the repo config. The top-level config currently has no `d1_databases` entry, so add one with the real UUID first. Wrangler replaces bindings defined in config, so check the dashboard-only bindings first.
+   - **4d. Verify with a published test app:** the HTML and one hashed asset must both return 200. Failure modes differ: a missing `SUPABASE_URL` returns **404 for every tenant** (`servePublishedTenant` sees no store); an unreachable asset store returns **503**; a missing `DB` returns 404 for every tenant. Run the binding assertion before and after 4c.
+
+   Pre-deploy assertion, read-only, from the Workers settings API:
+
+   ```bash
+   curl -sS -H "Authorization: Bearer $TOKEN" \
+     "https://api.cloudflare.com/client/v4/accounts/<account-id>/workers/scripts/tenant-router/settings" > tr-settings.json
+   node scripts/check-worker-bindings.mjs --worker tenant-router --file tr-settings.json --expect-sha <build-sha>
+   ```
+
+   The script exits 1 and names each missing or mistyped binding. It prints no binding values. `deploy-api` uses `--worker deploy-api` with the same shape.
 5. **10 ms CPU proof:** run `wrangler tail` against the tenant route while serving real requests. This is the Phase 4 proof gate.
 6. **R2 retry (Phase 0):** retry R2 activation in the same dashboard session. If checkout requires a card, stop and keep Supabase selected. Local R2 tests are not a substitute for live proof.
 7. **Cron rollup and `Analytics:Read` token (Phase 19):** the detector behind the daily-budget residual. Parked until this step.
