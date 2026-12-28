@@ -583,6 +583,12 @@ The local tests exercise the mechanism; they do not claim production cache-hit t
 
 ---
 
+## Build order (revised, decided 2026-12-28)
+
+Phase 13's gates are built before Phases 11 and 12, because Phase 11's acceptance depends on them and Phase 12 must not produce output that nothing can judge. Revised order: **9 (patches) → 10 (tokens) → 13 (gates) → 11 (templates validated by gates) → 12 (pipeline)**. Phase 8 closed on structural criteria; its selection eval is tracked in `evals/results/selection.jsonl`.
+
+---
+
 ## PHASE 9 — Patch protocol and edit harness
 
 **Goal:** The agent emits diffs, not files. This is ~80% of the savings.

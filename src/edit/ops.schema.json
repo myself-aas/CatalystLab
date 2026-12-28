@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "clab/edit-ops.schema.json",
+  "title": "Edit ops (Phase 9)",
+  "description": "Ops emitted by the agent. Matching is byte-exact: find strings are UTF-8 and are never normalized. Validated by src/edit/validate.ts; keep the two in step (tests check the op names).",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 200,
+  "items": {
+    "oneOf": [
+      {
+        "type": "object",
+        "required": ["op", "file", "hunks"],
+        "additionalProperties": false,
+        "properties": {
+          "op": { "const": "patch" },
+          "file": { "$ref": "#/definitions/path" },
+          "hunks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": ["find", "replace"],
+              "additionalProperties": false,
+              "properties": {
+                "find": { "type": "string", "minLength": 1, "description": "Must match the file exactly once, byte for byte." },
+                "replace": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      {
+        "type": "object",
+        "required": ["op", "file", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "op": { "const": "add" },
+          "file": { "$ref": "#/definitions/path" },
+          "content": { "type": "string" }
+        }
+      },
+      {
+        "type": "object",
+        "required": ["op", "file", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "op": { "const": "rewrite" },
+          "file": { "$ref": "#/definitions/path" },
+          "content": { "type": "string" }
+        }
+      },
+      {
+        "type": "object",
+        "required": ["op", "component", "name", "extends", "css"],
+        "additionalProperties": false,
+        "properties": {
+          "op": { "const": "variant" },
+          "component": { "$ref": "#/definitions/name" },
+          "name": { "$ref": "#/definitions/name" },
+          "extends": { "$ref": "#/definitions/name" },
+          "css": { "type": "string" }
+        }
+      }
+    ]
+  },
+  "definitions": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255,
+      "pattern": "^(?!/)(?!.*\\\\)(?!.*\\x00)(?!.*(^|/)\\.\\.?(/|$))(?!.*//)(?!.*/$)[^\\x00]+$",
+      "description": "Relative, forward-slash, no empty, '.' or '..' segments."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    }
+  }
+}

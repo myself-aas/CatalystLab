@@ -4,6 +4,7 @@
  *   npm run eval:selection -- --score picks.json --model L   score picks ([{need,id}]) and append to evals/results/selection.jsonl
  */
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { skeletonFor } from '../src/library/indexer';
@@ -48,6 +49,9 @@ function main(): void {
     at: new Date().toISOString(),
     model,
     fixtureSha256: createHash('sha256').update(raw).digest('hex'),
+    // Lets a drop in accuracy be attributed to the fixture, the model, or the code. A dirty tree means the commit alone does not describe the run.
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    treeDirty: execFileSync('git', ['status', '--porcelain'], { encoding: 'utf8' }).trim().length > 0,
     total: score.total,
     correct: score.correct,
     accuracy: Number(score.accuracy.toFixed(3)),
