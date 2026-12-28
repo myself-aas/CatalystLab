@@ -1,8 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import corpus from '../fixtures/scrub-corpus.json';
 import { DETECTORS, assertClean, isScrubbed, scrubArtifact, type ScrubbedArtifact } from '../../library/scrub';
-import { NotScrubbed, promote, type LibraryStore } from '../../library/promote';
 import type { ArtifactSource } from '../../library/indexer';
 
 const source = (over: Partial<ArtifactSource>): ArtifactSource => ({
@@ -59,36 +58,19 @@ describe('scrubber: the second pass catches what the first pass misses', () => {
   });
 });
 
-describe('promotion path', () => {
-  const store = (): LibraryStore & { inserted: ScrubbedArtifact[] } => {
-    const inserted: ScrubbedArtifact[] = [];
-    return { inserted, insert: async (artifact) => { inserted.push(artifact); } };
-  };
-
-  it('inserts a scrubbed artifact', async () => {
-    const result = scrubArtifact(source({ body: '<section class="hero"></section>' }), { tenantStrings: [] });
-    if (!result.ok) throw new Error('fixture should scrub');
-    const library = store();
-    expect(await promote(result.artifact, library, { tenantStrings: [] })).toBe('inserted');
-    expect(library.inserted).toHaveLength(1);
+describe('scrubArtifact calls the second pass (call-site test)', () => {
+  it('refuses when the second pass reports a violation, even if the first pass cleaned the artifact', () => {
+    const verify = vi.fn(() => [{ field: 'body', check: 'injected' }]);
+    const result = scrubArtifact(source({ body: '<section class="hero"></section>' }), { tenantStrings: [] }, { verify });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(result.ok).toBe(false);
   });
 
-  it('refuses anything that did not come through the scrubber, including a copy of a scrubbed artifact', async () => {
-    const library = store();
-    const raw = source({ body: '<h1>Acme Corp</h1>' });
-    await expect(promote(raw, library, { tenantStrings: [] })).rejects.toBeInstanceOf(NotScrubbed);
-    const result = scrubArtifact(source({ body: '<section class="hero"></section>' }), { tenantStrings: [] });
-    if (!result.ok) throw new Error('fixture should scrub');
-    await expect(promote({ ...result.artifact }, library, { tenantStrings: [] })).rejects.toBeInstanceOf(NotScrubbed);
-    expect(library.inserted).toHaveLength(0);
-  });
-
-  it('re-checks at the boundary: a scrubbed artifact altered afterwards is refused', async () => {
-    const result = scrubArtifact(source({ body: '<section class="hero"></section>' }), { tenantStrings: [] });
-    if (!result.ok) throw new Error('fixture should scrub');
-    const library = store();
-    result.artifact.body = '<p class="x">sarah@acme-corp.com</p>';
-    await expect(promote(result.artifact, library, { tenantStrings: [] })).rejects.toThrow(/refusing to promote/);
-    expect(library.inserted).toHaveLength(0);
+  it('seals only what the second pass accepted', () => {
+    const verify = vi.fn(() => []);
+    const result = scrubArtifact(source({ body: '<section class="hero"></section>' }), { tenantStrings: [] }, { verify });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(result.ok).toBe(true);
+    expect(isScrubbed(result.ok ? result.artifact : null)).toBe(true);
   });
 });

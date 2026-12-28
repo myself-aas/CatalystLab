@@ -1,0 +1,213 @@
+{
+  "generations": [
+    {
+      "name": "clean generation, every section passes",
+      "record": {
+        "id": "gen-clean-1",
+        "brief": "A studio site for bakers",
+        "projectName": "Bread Studio",
+        "subdomain": "bread-studio",
+        "connectorIds": [
+          "c-1111"
+        ],
+        "sections": [
+          {
+            "id": "section.hero",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "hero"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"hero\"></section>"
+          },
+          {
+            "id": "section.features",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "features"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"features\"></section>"
+          }
+        ]
+      },
+      "expectSealed": [
+        "section.hero",
+        "section.features"
+      ],
+      "expectRefused": []
+    },
+    {
+      "name": "copy in a section is stripped as text; every section is sealed as structure",
+      "record": {
+        "id": "gen-copy-2",
+        "brief": "Book a demo with Sarah at Acme Corp",
+        "projectName": "Acme Demo",
+        "subdomain": "acme",
+        "connectorIds": [],
+        "sections": [
+          {
+            "id": "section.hero",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "hero"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"hero\"></section>"
+          },
+          {
+            "id": "section.cta",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "cta"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"cta\"><p class=\"x\">Book a demo with Sarah</p></section>"
+          }
+        ]
+      },
+      "expectSealed": [
+        "section.hero",
+        "section.cta"
+      ],
+      "expectRefused": []
+    },
+    {
+      "name": "a section id carries the project name",
+      "record": {
+        "id": "gen-id-3",
+        "brief": "Portfolio for a photographer",
+        "projectName": "Lumen Works",
+        "subdomain": "lumen",
+        "connectorIds": [
+          "conn-9f2a"
+        ],
+        "sections": [
+          {
+            "id": "lumen-works.hero",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "hero"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"hero\"></section>"
+          }
+        ]
+      },
+      "expectSealed": [],
+      "expectRefused": [
+        "lumen-works.hero"
+      ]
+    },
+    {
+      "name": "a dotless address in a tree is stripped, and the section is sealed",
+      "record": {
+        "id": "gen-tree-4",
+        "brief": "Landing page",
+        "projectName": "Landing",
+        "subdomain": "landing",
+        "connectorIds": [],
+        "sections": [
+          {
+            "id": "section.contact",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>sarah@acme",
+            "classes": [
+              "hero"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {},
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"hero\"></section>"
+          }
+        ]
+      },
+      "expectSealed": [
+        "section.contact"
+      ],
+      "expectRefused": []
+    },
+    {
+      "name": "a connector id in a prop is stripped and the section is sealed",
+      "record": {
+        "id": "gen-conn-5",
+        "brief": "Shop",
+        "projectName": "Shop",
+        "subdomain": "shop",
+        "connectorIds": [
+          "conn-9f2a"
+        ],
+        "sections": [
+          {
+            "id": "section.product",
+            "kind": "section",
+            "tags": [],
+            "tree": "section>div>h2",
+            "classes": [
+              "hero"
+            ],
+            "tokensUsed": [
+              "--space-4"
+            ],
+            "props": {
+              "source": "conn-9f2a"
+            },
+            "loc": 10,
+            "weightKb": 1,
+            "variantOf": null,
+            "body": "<section class=\"hero\"></section>"
+          }
+        ]
+      },
+      "expectSealed": [
+        "section.product"
+      ],
+      "expectRefused": []
+    }
+  ]
+}

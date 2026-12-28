@@ -28,10 +28,21 @@ export interface ScrubbedArtifact {
 
 export interface Violation { field: string; check: string }
 
-/** Only artifacts that passed scrubArtifact are sealed. promote() accepts nothing else. */
-const sealed = new WeakSet<object>();
-export function isScrubbed(value: unknown): value is ScrubbedArtifact {
-  return typeof value === 'object' && value !== null && sealed.has(value);
+/**
+ * The seal is a type. Only scrubArtifact returns a SealedArtifact, and only the library write (insertArtifact) accepts
+ * one, so an unscrubbed insert is a compile error. The brand is erased at runtime, so a WeakSet records which objects
+ * scrubArtifact actually produced; insertArtifact checks it too, which catches an `as` cast in untyped code.
+ */
+declare const sealed: unique symbol;
+export type SealedArtifact = ScrubbedArtifact & { readonly [sealed]: true };
+const issued = new WeakSet<object>();
+export function isScrubbed(value: unknown): value is SealedArtifact {
+  return typeof value === 'object' && value !== null && issued.has(value);
+}
+
+/** Injected only by tests. Production always uses assertClean as the second pass. */
+export interface ScrubOptions {
+  verify?: (artifact: ScrubbedArtifact, context: ScrubContext) => Violation[];
 }
 
 const CLASS_TOKEN = /^[a-z][a-z0-9-]{0,39}$/;
@@ -161,7 +172,7 @@ function markerFor(value: string): string {
 }
 
 /** Scrubs an artifact into its shareable form, then re-checks it. Refuses (ok: false) rather than returning a leak. */
-export function scrubArtifact(source: ArtifactSource, context: ScrubContext): { ok: true; artifact: ScrubbedArtifact } | { ok: false; violations: Violation[] } {
+export function scrubArtifact(source: ArtifactSource, context: ScrubContext, options: ScrubOptions = {}): { ok: true; artifact: SealedArtifact } | { ok: false; violations: Violation[] } {
   try { validateSource(source); } catch { return { ok: false, violations: [{ field: 'id', check: 'invalid-source' }] }; }
   const needles = tenantNeedles(context);
   const violations: Violation[] = [];
@@ -186,10 +197,10 @@ export function scrubArtifact(source: ArtifactSource, context: ScrubContext): { 
     variantOf: source.variantOf,
     body: scrubBody(source.body, needles).replace(/[ \t]+\n/g, '\n').trim(),
   };
-  const leaks = assertClean(artifact, context);
+  const leaks = (options.verify ?? assertClean)(artifact, context);
   if (leaks.length > 0) return { ok: false, violations: leaks };
-  sealed.add(artifact);
-  return { ok: true, artifact };
+  issued.add(artifact);
+  return { ok: true, artifact: artifact as SealedArtifact };
 }
 
 /**
