@@ -49,7 +49,35 @@ function assetStore(env: TenantEnv, dependencies: TenantDependencies): AssetStor
   try { return createAssetStore(env, { fetch: dependencies.fetch, cache: dependencies.cache }); } catch { return undefined; }
 }
 
+interface ConfigFault { binding: string; reason: string }
+
+/**
+ * A missing binding is a deploy fault, not a fact about the tenant. It must never look like "no such tenant" (404), so it
+ * returns 503 and names the binding. The result is memoized per env object, so the check runs once per isolate.
+ */
+function configFault(env: TenantEnv, dependencies: TenantDependencies): ConfigFault | null {
+  if (!env.DB) return { binding: 'DB', reason: 'the D1 control-plane binding is not configured' };
+  if (!configuredStore(env, dependencies)) {
+    return env.ASSET_STORE === 'r2'
+      ? { binding: 'R2_ASSETS', reason: 'the asset store binding is not configured' }
+      : { binding: 'SUPABASE_URL', reason: 'the asset store URL is not configured' };
+  }
+  if (!dependencies.store) {
+    try { createAssetStore(env, { fetch: dependencies.fetch, cache: dependencies.cache }); }
+    catch { return { binding: 'ASSET_STORE', reason: 'the asset store could not be constructed from its configuration' }; }
+  }
+  return null;
+}
+
+function misconfigured(fault: ConfigFault): Response {
+  return new Response(`Service misconfigured: ${fault.binding} (${fault.reason}).\n`, {
+    status: 503,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '60', 'X-Robots-Tag': 'noindex, nofollow' },
+  });
+}
+
 export function createTenantRouter(dependencies: TenantDependencies = {}) {
+  const faults = new WeakMap<object, ConfigFault | null>();
   return {
     async fetch(request: Request, env: TenantEnv = {}): Promise<Response> {
       const url = new URL(request.url);
@@ -65,6 +93,9 @@ export function createTenantRouter(dependencies: TenantDependencies = {}) {
       });
       if (health) return health;
       if (!label) return notFound();
+      if (!faults.has(env)) faults.set(env, configFault(env, dependencies));
+      const fault = faults.get(env);
+      if (fault) return misconfigured(fault);
       if (!(await admitTenant(env, label, dependencies.cache, dependencies.now?.() ?? Date.now()))) return rateLimited();
       const served = await servePublishedTenant(request, label, env.DB, assetStore(env, dependencies), { cache: dependencies.cache });
       return withHeaders(served, cspHeaders());

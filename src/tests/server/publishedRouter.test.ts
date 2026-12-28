@@ -165,6 +165,42 @@ describe('per-subdomain rate limiting', () => {
   });
 });
 
+describe('configuration faults are 503, never 404', () => {
+  it('names a missing DB binding and does not look like an absent tenant', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), {});
+    expect(response.status).toBe(503);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.text()).toContain('DB');
+  });
+
+  it('names a missing Supabase URL when the store is not injected', async () => {
+    const { db } = fakeDb();
+    const response = await createTenantRouter({}).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase' });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('SUPABASE_URL');
+  });
+
+  it('names an asset store that cannot be constructed from its configuration', async () => {
+    const { db } = fakeDb();
+    const response = await createTenantRouter({}).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ASSET_BUCKET: 'bad bucket!' });
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('ASSET_STORE');
+  });
+
+  it('still answers 404 for an absent tenant once the configuration is complete', async () => {
+    const store = new MemoryAssetStore(); await seed(store);
+    const { db } = fakeDb(null as never);
+    const response = await createTenantRouter({ store }).fetch(new Request('https://ghost.catalystlab.tech/'), { DB: db });
+    expect(response.status).toBe(404);
+  });
+
+  it('does not check configuration for reserved or unparseable hosts', async () => {
+    const response = await createTenantRouter({}).fetch(new Request('https://api.catalystlab.tech/'), {});
+    expect(response.status).toBe(404);
+  });
+});
+
 describe('CSP profile map', () => {
   it('keys frame-ancestors by profile and keeps web closed', () => {
     expect(CSP_PROFILES.web).toBe("frame-ancestors 'none'");

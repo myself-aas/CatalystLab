@@ -66,6 +66,9 @@ jobs:
           fi
           npx wrangler whoami --json | node scripts/verify-cloudflare-credential.mjs
 
+      - name: Pre-flight tenant-router production bindings (fails until the D1 UUID is set)
+        run: node scripts/check-wrangler-preflight.mjs workers/tenant-router/wrangler.jsonc
+
       - name: Build
         env:
           CI: 'true'

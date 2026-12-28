@@ -70,7 +70,7 @@ curl -s https://auth.catalystlab.tech/__health | jq .            # oauth-callbac
    - **4a. `DB`:** bind D1 `clab-control-plane` (the real UUID from step 2). This also makes the Supabase asset store meter egress in D1, so migration `0005_asset_usage` must already be applied.
    - **4b. Supabase URL, and a read key only if the bucket is private.** Public-read is the default: with no `SUPABASE_ASSET_READ_KEY`, GET and HEAD send no credentials, so bind `SUPABASE_URL` only. Set `SUPABASE_ASSET_BUCKET` only if the bucket is not named `assets`. Never bind `SUPABASE_ASSET_WRITE_KEY` to the router. The assertion below fails on it.
    - **4c. Deploy `tenant-router`** from the repo config. The top-level config currently has no `d1_databases` entry, so add one with the real UUID first. Wrangler replaces bindings defined in config, so check the dashboard-only bindings first.
-   - **4d. Verify with a published test app:** the HTML and one hashed asset must both return 200. Failure modes differ: a missing `SUPABASE_URL` returns **404 for every tenant** (`servePublishedTenant` sees no store); an unreachable asset store returns **503**; a missing `DB` returns 404 for every tenant. Run the binding assertion before and after 4c.
+   - **4d. Verify with a published test app:** the HTML and one hashed asset must both return 200. Configuration faults are **503, never 404**, and the body names the binding: a missing `DB` or `SUPABASE_URL` (or an asset store that cannot be built from its config) returns 503 with `Service misconfigured: <BINDING>`. This is checked once per isolate, not per request. Tenant-not-found stays 404. An unreachable asset store returns 503. Run the binding assertion before and after 4c.
 
    Pre-deploy assertion, read-only, from the Workers settings API:
 
@@ -81,6 +81,8 @@ curl -s https://auth.catalystlab.tech/__health | jq .            # oauth-callbac
    ```
 
    The script exits 1 and names each missing or mistyped binding. It prints no binding values. `deploy-api` uses `--worker deploy-api` with the same shape.
+   Repo pre-flight, offline and read-only: `node scripts/check-wrangler-preflight.mjs` fails until `workers/tenant-router/wrangler.jsonc` has a production `d1_databases` entry for `DB` with the real remote UUID. `.github/workflows/deploy.yml` runs it before its build, so the workflow stays red until that UUID exists. This is intended.
+
 5. **10 ms CPU proof:** run `wrangler tail` against the tenant route while serving real requests. This is the Phase 4 proof gate.
 6. **R2 retry (Phase 0):** retry R2 activation in the same dashboard session. If checkout requires a card, stop and keep Supabase selected. Local R2 tests are not a substitute for live proof.
 7. **Cron rollup and `Analytics:Read` token (Phase 19):** the detector behind the daily-budget residual. Parked until this step.
@@ -108,3 +110,7 @@ This is written down rather than implied away. Phase 5's criterion, *one noisy t
 - **Route cache.** The 10-second route TTL bounds how often a hostname reads D1 (about 6 reads per minute per data center), so an active tenant costs little D1 quota.
 
 **Phase 17 dependency:** the Discord Activity target needs `apps.csp_profile` before it deploys. Until then every tenant uses the `web` CSP profile.
+
+## Threat model: the router holds no Supabase secret
+
+`tenant-router` binds `SUPABASE_URL` and the public read path only. It never binds `SUPABASE_ASSET_WRITE_KEY`, and it does not bind a read key while the bucket is public-read. This is a deliberate tradeoff, not an accident: the bucket serves published static assets to anyone, so a router compromise cannot widen write access, and a read credential would add nothing a public URL does not already expose. If the bucket is ever made private, the router needs `SUPABASE_ASSET_READ_KEY` as a secret, and the binding assertion must be updated in the same change.
