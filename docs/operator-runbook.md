@@ -13,6 +13,7 @@ Status at writing: **the offline preflight fails with three errors**, all the pl
 - `keep_vars: true` stays until every dashboard-set variable is in config. Removing it is a separate, deliberate change.
 - A config fault answers 503 naming the binding. It is not a 404 and not a missing tenant.
 - **Every "nothing happened" assertion needs a positive control.** A cold cache and a working cache give the same reading, and so do a limiter that is absent and one that is working. Before you assert that something did not happen, first show that the same probe can make it happen: the counter rises on the first request, the first 60 requests are admitted before the 61st is refused.
+- **Markers.** `verified` means checked by a read, query, or observed result, with the date. `assumed` means taken from a source or memory and not yet checked. Remove the marker when someone confirms the claim.
 - **Every write to an external config is read-modify-write.** `update_auth_config` treats every field you omit as cleared: a partial update nulled `security_captcha_provider`, `sessions_inactivity_timeout` and `sessions_timebox` on the live auth project. Read the full config, send the complete payload with only the intended field changed, then read it back and compare the fields you did not mean to touch. Fields the connector cannot set (`password_min_length`, SMTP) are set in the dashboard, not by a partial write.
 
 ## Operator items
@@ -32,14 +33,14 @@ Order: Supabase first is a convenience, not a requirement. It unblocks signup te
 
 - **Captcha.** `security_captcha_enabled` is `false` and `security_captcha_secret` is null, so public signup and login have no bot protection. `security_captcha_provider` is `hcaptcha`, so the setup was started and not finished, which is easy to misread as configured. Enable it in the dashboard with an hCaptcha secret. Verify: read the config back and confirm `security_captcha_enabled` is `true` and the secret is set. Until then, Supabase's own auth rate limits are the only control. They are real but weak against distributed signups.
 - **Password minimum.** Supabase enforces `password_min_length` 6 while the app requires 8, so anyone bypassing the form sets a 6-character password. Set Auth › Password minimum length to 8 in the dashboard. The connector cannot set this field. Verify: read-back shows `password_min_length` 8, and a 7-character signup is refused.
-- **Preview origin.** The sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Load the preview inside its embedding page once in a browser and copy the origin from the console line `Refused to frame … because an ancestor violates … frame-ancestors 'none'`. Set that exact origin, then restart the server. Verify: the iframe renders. Do not use a wildcard.
+- **Preview origin.** `assumed`: the sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Open the preview inside its embedding page and read the browser console. The CSP violation names the blocked parent origin. Copy that origin exactly, with no wildcard. Set it, then restart the server. Verify: the iframe renders.
 - **CI secrets.** Confirm `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) are set as GitHub secrets or variables. `deploy.yml` already fails the build before `npm run build` when they are missing, so a missing value stops a deploy and does not ship a broken bundle. The agent could not read them (403).
 
 ## Auth email — SMTP via Resend (blocks testing)
 
-Supabase's built-in sender is for testing only and capped at **2 emails per hour** while `smtp_host` is null. The third signup in an hour gets no confirmation email. That looks like "email is broken" but is the throttled built-in sender.
+The configured send limit on the built-in sender is 2 emails per hour (`verified`: `rate_limit_email_sent` is 2 in the live config, read 2026-12-24). That is not enough for real signups: the third signup in an hour gets no confirmation email. Whether Supabase documents the built-in sender as testing-only is `assumed`; check Supabase's docs before quoting it.
 
-Resend's free plan (no card) allows 100 emails a day and 3,000 a month, on up to 3 domains. Its daily count resets at **00:00 UTC**, not 24 hours after your first send. Sent and received mail both count, and so does each extra recipient. Test sends count too.
+Resend's free plan (no card) allows 100 emails a day and 3,000 a month, on up to 3 domains (`assumed`: from Resend's pricing docs as read by web search, not checked against the account). Its daily count resets at **00:00 UTC**, not 24 hours after your first send. Sent and received mail both count, and so does each extra recipient. Test sends count too.
 
 Supabase fields (Auth → SMTP Settings):
 
@@ -54,7 +55,7 @@ Supabase fields (Auth → SMTP Settings):
 - The current SPF record is `v=spf1 include:_spf.firebasemail.com include:_spf.mx.cloudflare.net -all` (read by DNS query on the date of writing). **Edit that one record to add Resend's `include:` value from the Resend dashboard. Keep both existing includes and keep `-all`.**
 - Do not publish a second `v=spf1` TXT record. Two SPF records make the domain fail SPF, which breaks Firebase mail as well as auth mail.
 - DMARC is `v=DMARC1; p=none; adkim=r; aspf=r`. Leave it as it is.
-- **SPF lookup budget.** SPF allows 10 DNS lookups per check, and each `include:` can expand to more. On the date of writing a recursive TCP walk counted 5 lookups: `_spf.firebasemail.com`, then inside it `sendgrid.net` and `ab.sendgrid.net` and `_spf.google.com`, plus `_spf.mx.cloudflare.net` at the top. Each nested `include:` counts, not just the top-level terms. `_spf.google.com` has no `include:` of its own on this date. Recount recursively after each new include, including Resend's, and query over TCP: a UDP answer can be truncated and come back empty. A permerror is the signal that the limit is crossed. It is not a silent pass: SPF does not pass, and receivers may treat the mail as unauthenticated. Under `p=none` nothing is rejected, so the damage shows in DMARC reports and in the Authentication-Results header, not in bounces.
+- **SPF lookup budget.** `verified` by a recursive TCP walk on 2026-12-24: 5 lookups. Each nested `include:` counts, not just the top-level terms. `_spf.google.com` has no `include:` of its own on this date. Recount recursively after each new include, including Resend's, and query over TCP: a UDP answer can be truncated and come back empty. A permerror means SPF does not pass; under `p=none` nothing is rejected, so the damage shows in DMARC reports and Authentication-Results headers, not in bounces.
 - **Checked, not a fault.** `sendgrid.net` has a valid SPF record (`include:ab.sendgrid.net`). An earlier "no SPF" reading came from a truncated UDP answer and is withdrawn. Confirm with an `Authentication-Results` header from a real Firebase message if you want a second source: it should show `spf=pass` for `catalystlab.tech`.
 
 Steps:
@@ -63,7 +64,7 @@ Steps:
 2. Edit the one SPF record as described above.
 3. Enter the four Supabase fields and save.
 4. Verify with a **real signup**, not a test send. A test send proves the credentials. A signup proves the whole path, including the confirmation link.
-5. Re-run the Firebase mail check you use today to confirm it still passes.
+5. 5. `assumed` until read: re-run the Firebase mail check you use today. Confirm `Authentication-Results` shows `spf=pass` for `catalystlab.tech` on a real Firebase message.
 
 - Verify: `smtp_host` is non-null in the config read-back, and a new signup gets its confirmation email with a working link.
 - Rollback: clear the SMTP fields. The built-in sender returns with its 2-per-hour cap.
