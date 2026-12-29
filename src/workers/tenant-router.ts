@@ -4,6 +4,7 @@ import { servePublishedTenant } from '../router/published';
 import { FORM_ROUTE, handleFormSubmit } from '../forms/submit';
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
+import { workersCache } from '../storage/workersCache';
 import { cspHeaders, withHeaders } from '../security/csp';
 import { isLocalHostname, notFound, tenantLabel, WORKER_ROUTES, ZONE } from './routes';
 
@@ -74,7 +75,14 @@ function misconfigured(fault: ConfigFault): Response {
   });
 }
 
-export function createTenantRouter(dependencies: TenantDependencies = {}) {
+/**
+ * `cache` is required. Omitting it used to disable the rate-limit fallback and the edge cache silently, so the production
+ * entry point could run with neither. Pass `cache: null` to opt out on purpose; that choice is then visible in review.
+ */
+export interface TenantRouterDependencies extends Omit<TenantDependencies, 'cache'> { cache: AssetCache | null }
+
+export function createTenantRouter(options: TenantRouterDependencies) {
+  const dependencies: TenantDependencies = { ...options, cache: options.cache ?? undefined };
   const faults = new WeakMap<object, ConfigFault | null>();
   return {
     async fetch(request: Request, env: TenantEnv = {}): Promise<Response> {
@@ -106,4 +114,4 @@ export function createTenantRouter(dependencies: TenantDependencies = {}) {
   };
 }
 
-export default createTenantRouter();
+export default createTenantRouter({ cache: workersCache() });

@@ -53,23 +53,23 @@ describe('SPA fallback is a per-app flag', () => {
   it('404s a missing hashed .js for an spa app and never returns HTML', async () => {
     const store = new MemoryAssetStore(); await seed(store);
     const { db } = fakeDb({ ...LIVE, spa: 1 });
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/main.a3f9c2.js', { headers: { Accept: 'text/html' } }), { DB: db });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/main.a3f9c2.js', { headers: { Accept: 'text/html' } }), { DB: db });
     expect(response.status).toBe(404);
     expect(response.headers.get('content-type') ?? '').not.toContain('text/html');
   });
 
   it('serves the shell for an extensionless navigation only when the app has spa=1', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const on = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
+    const on = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
     expect(on.status).toBe(200);
     expect(await on.text()).toContain('shell');
-    const off = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb(LIVE).db });
+    const off = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/dashboard', { headers: { Accept: 'text/html' } }), { DB: fakeDb(LIVE).db });
     expect(off.status).toBe(404);
   });
 
   it('serves an existing script with its JavaScript content type', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/assets/app.js'), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/assets/app.js'), { DB: fakeDb({ ...LIVE, spa: 1 }).db });
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('javascript');
   });
@@ -114,7 +114,7 @@ describe('published tenant router', () => {
     const store = new MemoryAssetStore(); await seed(store);
     const { db, prepare } = fakeDb();
     const marketing = { fetch: vi.fn(async () => new Response('marketing', { status: 200 })) };
-    const response = await createTenantRouter({ store }).fetch(new Request('https://www.catalystlab.tech/'), { DB: db, MARKETING: marketing });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://www.catalystlab.tech/'), { DB: db, MARKETING: marketing });
     expect(await response.text()).toBe('marketing');
     expect(prepare).not.toHaveBeenCalled();
   });
@@ -129,14 +129,14 @@ describe('published tenant router', () => {
 
   it('answers a non-live (pending) tenant with noindex 404', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb({ ...LIVE, status: 'pending' }).db });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb({ ...LIVE, status: 'pending' }).db });
     expect(response.status).toBe(404);
     expect(response.headers.get('x-robots-tag')).toContain('noindex');
   });
 
   it('applies the web CSP profile to every tenant response', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb().db });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: fakeDb().db });
     expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
   });
 });
@@ -146,7 +146,7 @@ describe('per-subdomain rate limiting', () => {
     const store = new MemoryAssetStore(); await seed(store);
     const { db, prepare } = fakeDb();
     const limiter = { limit: vi.fn(async () => ({ success: false })) };
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, RATE_LIMITER: limiter });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, RATE_LIMITER: limiter });
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('60');
     expect(limiter.limit).toHaveBeenCalledWith({ key: 'alice' });
@@ -171,7 +171,7 @@ describe('tenant-route HTTP semantics: Range, conditional GET, HEAD, OPTIONS', (
   const JS = 'https://alice.catalystlab.tech/assets/app.js';
   const get = async (url: string, init: RequestInit = {}) => {
     const store = new MemoryAssetStore(); await seed(store);
-    return createTenantRouter({ store }).fetch(new Request(url, init), { DB: fakeDb(LIVE).db });
+    return createTenantRouter({ store, cache: null }).fetch(new Request(url, init), { DB: fakeDb(LIVE).db });
   };
 
   it('returns 206 with Content-Range for a satisfiable range and keeps the CSP and immutable cache headers', async () => {
@@ -313,10 +313,32 @@ describe('cache-hit path: Range and 304 served from the asset cache, not origin'
   });
 });
 
+describe('HTML entry: conditional GET with the cache wired', () => {
+  // HTML is stored in the Cache API for 10 s (kind 'html'), with a client-facing no-cache policy. A matching validator is
+  // answered from that entry: 304, the ETag, and no origin call.
+  it('answers a matching If-None-Match on the HTML entry with 304 and the ETag from the cache, without origin, and sends no-cache', async () => {
+    const origin = new MemoryAssetStore(); await seed(origin);
+    const router = createTenantRouter({ store: new CachedAssetStore(origin, { cache: new MemoryAssetCache(), egress: NOOP_ASSET_EGRESS }), cache: new MemoryAssetCache() });
+    const env = { DB: fakeDb(LIVE).db };
+    const first = await router.fetch(new Request('https://alice.catalystlab.tech/'), env);
+    expect(first.status).toBe(200);
+    const etag = first.headers.get('etag');
+    expect(etag).toBeTruthy();
+    expect(await first.text()).toContain('shell');
+    const getSpy = vi.spyOn(origin, 'get');
+    const second = await router.fetch(new Request('https://alice.catalystlab.tech/', { headers: { 'If-None-Match': etag! } }), env);
+    expect(second.status).toBe(304);
+    expect(second.headers.get('etag')).toBe(etag);
+    expect(await second.text()).toBe('');
+    expect(second.headers.get('cache-control')).toBe('no-cache');
+    expect(getSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('configuration faults are 503, never 404', () => {
   it('names a missing DB binding and does not look like an absent tenant', async () => {
     const store = new MemoryAssetStore(); await seed(store);
-    const response = await createTenantRouter({ store }).fetch(new Request('https://alice.catalystlab.tech/'), {});
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), {});
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.text()).toContain('DB');
@@ -324,14 +346,14 @@ describe('configuration faults are 503, never 404', () => {
 
   it('names a missing Supabase URL when the store is not injected', async () => {
     const { db } = fakeDb();
-    const response = await createTenantRouter({}).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase' });
+    const response = await createTenantRouter({ cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase' });
     expect(response.status).toBe(503);
     expect(await response.text()).toContain('SUPABASE_URL');
   });
 
   it('names an asset store that cannot be constructed from its configuration', async () => {
     const { db } = fakeDb();
-    const response = await createTenantRouter({}).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ASSET_BUCKET: 'bad bucket!' });
+    const response = await createTenantRouter({ cache: null }).fetch(new Request('https://alice.catalystlab.tech/'), { DB: db, ASSET_STORE: 'supabase', SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ASSET_BUCKET: 'bad bucket!' });
     expect(response.status).toBe(503);
     expect(await response.text()).toContain('ASSET_STORE');
   });
@@ -339,12 +361,12 @@ describe('configuration faults are 503, never 404', () => {
   it('still answers 404 for an absent tenant once the configuration is complete', async () => {
     const store = new MemoryAssetStore(); await seed(store);
     const { db } = fakeDb(null as never);
-    const response = await createTenantRouter({ store }).fetch(new Request('https://ghost.catalystlab.tech/'), { DB: db });
+    const response = await createTenantRouter({ store, cache: null }).fetch(new Request('https://ghost.catalystlab.tech/'), { DB: db });
     expect(response.status).toBe(404);
   });
 
   it('does not check configuration for reserved or unparseable hosts', async () => {
-    const response = await createTenantRouter({}).fetch(new Request('https://api.catalystlab.tech/'), {});
+    const response = await createTenantRouter({ cache: null }).fetch(new Request('https://api.catalystlab.tech/'), {});
     expect(response.status).toBe(404);
   });
 });

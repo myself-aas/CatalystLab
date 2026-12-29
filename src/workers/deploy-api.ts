@@ -11,10 +11,13 @@ import { consumePostdeploy, retryPendingPostdeploy, type PostdeployQueue, type Q
 import { createAssetStore, type AssetStoreEnv } from '../storage/factory';
 import type { AssetCache, AssetStore } from '../storage/types';
 import { isLocalHostname, notFound, WORKER_ROUTES } from './routes';
+import { workersCache } from '../storage/workersCache';
 
 interface DeployEnv extends HealthEnv, DeployAuthEnv, AssetStoreEnv, AiEnv { DB?: D1Database; PUBLISH_QUEUE?: PostdeployQueue }
 interface DeployDependencies {
-  verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue; cache?: AssetCache;
+  verifyToken?: DeployTokenVerifier; fetch?: typeof fetch; now?: () => number; id?: () => string; store?: AssetStore; queue?: PostdeployQueue;
+  /** Required: the activation purge and post-deploy jobs run against this cache. Pass null to opt out on purpose. */
+  cache: AssetCache | null;
   /** The generation model stages. Unset means POST /api/generate answers 503: no model is chosen yet. */
   models?: ModelStages | null;
   /** The template registry. Defaults to the one bundled at build time; null answers 503. */
@@ -23,15 +26,18 @@ interface DeployDependencies {
   embedder?: Embedder | null;
 }
 
+/** The same dependencies with the opt-out resolved: `cache` is absent when null was passed. */
+type ResolvedDeployDependencies = Omit<DeployDependencies, 'cache'> & { cache?: AssetCache };
+
 const PUBLIC_API = 'https://api.catalystlab.tech';
 
-function configuredStore(env: DeployEnv, dependencies: DeployDependencies): boolean {
+function configuredStore(env: DeployEnv, dependencies: ResolvedDeployDependencies): boolean {
   if (dependencies.store) return true;
   if (env.ASSET_STORE === 'memory') return true;
   return Boolean(env.SUPABASE_URL && env.SUPABASE_ASSET_WRITE_KEY);
 }
 
-function assetStore(env: DeployEnv, dependencies: DeployDependencies): AssetStore | undefined {
+function assetStore(env: DeployEnv, dependencies: ResolvedDeployDependencies): AssetStore | undefined {
   if (dependencies.store) return dependencies.store;
   if (!configuredStore(env, dependencies)) return undefined;
   try { return createAssetStore(env, { fetch: dependencies.fetch, cache: dependencies.cache }); } catch { return undefined; }
@@ -44,7 +50,8 @@ function authConfigFault(env: DeployEnv): string | null {
   return null;
 }
 
-export function createDeployApi(dependencies: DeployDependencies = {}) {
+export function createDeployApi(options: DeployDependencies) {
+  const dependencies: ResolvedDeployDependencies = { ...options, cache: options.cache ?? undefined };
   const api = {
     async fetch(request: Request, env: DeployEnv = {}): Promise<Response> {
       const url = new URL(request.url);
@@ -112,4 +119,4 @@ export function createDeployApi(dependencies: DeployDependencies = {}) {
   return api;
 }
 
-export default createDeployApi();
+export default createDeployApi({ cache: workersCache() });

@@ -13,6 +13,8 @@
   "d1_databases": [{ "binding": "DB", "database_id": "REPLACE_WITH_D1_UUID", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
+  // Production rate limiter. namespace_id must be a positive integer string the operator confirms in the account; the preflight checks its shape.
+  "ratelimits": [{ "name": "RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
   "observability": { "enabled": true },
   "env": {
     "local": {
