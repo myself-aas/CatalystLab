@@ -693,7 +693,6 @@
 .lab-auth-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 1rem; overflow-y: auto; background: rgba(19, 24, 21, .64); backdrop-filter: blur(8px); }
 .lab-auth-standalone { min-height: 100vh; }
 .lab-auth-standalone > header, .lab-auth-standalone > section, .lab-auth-standalone > footer, .lab-auth-standalone > form, .lab-auth-standalone > p { display: none; }
-.lab-auth-standalone .lab-auth-overlay { background: var(--color-paper); backdrop-filter: none; }
 .lab-auth-dialog { position: relative; max-height: calc(100vh - 2rem); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 1rem; }
 .lab-auth-dialog h2:focus { outline: none; }
 .lab-auth-close { position: absolute; top: 1rem; right: 1rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--color-bench-line); border-radius: 50%; color: var(--color-mist); background: transparent; cursor: pointer; }

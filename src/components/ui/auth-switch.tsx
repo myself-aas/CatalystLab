@@ -50,21 +50,23 @@ export function AuthSwitch({ mode, onModeChange, switchable = true, children }: 
   const signUp = mode === 'sign-up';
   const panel = signUp ? PANEL_IN_SIGN_UP : PANEL_IN_SIGN_IN;
 
+  // Desktop: the form is in flow on the right and sets the height, so a tall card is never clipped. In sign-up mode it
+  // slides left while the panel slides right. Mobile: the form stacks above the panel and nothing moves.
   return (
     <div
       data-auth-switch={switchable ? mode : 'form-only'}
       className={cn(
-        'relative mx-auto flex w-full flex-col',
+        'relative mx-auto w-full',
         switchable
-          ? 'max-w-[900px] overflow-hidden rounded-[1.25rem] bg-paper-deep shadow-2xl md:block md:min-h-[560px]'
-          : 'min-h-dvh items-center justify-center bg-paper p-5',
+          ? 'max-w-[900px] overflow-hidden rounded-[1.25rem] bg-paper-deep shadow-2xl md:flex'
+          : 'flex min-h-dvh flex-col items-center justify-center bg-paper p-5',
       )}
     >
       <div
         className={cn(
-          'relative flex items-center justify-center transition-[left] duration-700 ease-in-out motion-reduce:transition-none',
-          switchable ? 'p-5 md:absolute md:inset-y-0 md:w-1/2 md:p-10' : 'w-full',
-          switchable && (signUp ? 'md:left-0' : 'md:left-1/2'),
+          'flex w-full items-center justify-center',
+          switchable && 'p-5 md:ml-auto md:w-1/2 md:shrink-0 md:p-10 md:transition-transform md:duration-700 md:ease-in-out motion-reduce:transition-none',
+          switchable && signUp && 'md:-translate-x-full',
         )}
       >
         {children}
@@ -73,8 +75,10 @@ export function AuthSwitch({ mode, onModeChange, switchable = true, children }: 
       <div
         aria-hidden={switchable ? undefined : true}
         className={cn(
-          'flex flex-col items-center justify-center gap-4 bg-linear-to-br from-amber to-amber-deep p-8 text-center text-on-amber transition-[left] duration-700 ease-in-out motion-reduce:transition-none md:absolute md:inset-y-0 md:w-1/2',
-          !switchable && 'hidden',
+          'flex flex-col items-center justify-center gap-4 bg-linear-to-br from-amber to-amber-deep p-8 text-center text-on-amber',
+          switchable
+            ? 'md:absolute md:inset-y-0 md:w-1/2 md:transition-[left] md:duration-700 md:ease-in-out motion-reduce:transition-none'
+            : 'hidden',
           switchable && (signUp ? 'md:left-1/2' : 'md:left-0'),
         )}
       >
