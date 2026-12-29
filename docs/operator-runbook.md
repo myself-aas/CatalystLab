@@ -48,6 +48,8 @@ Order: Supabase first is a convenience, not a requirement. It unblocks signup te
   3. Set repository secrets `SUPABASE_URL` (`https://kkmexaevkpwdobxbzbff.supabase.co`) and `SUPABASE_PUBLISHABLE_KEY`. Do not use the service-role key or the database connection string.
   4. Run the workflow once by hand and confirm the log reads `keepalive returned: true`.
   5. `verified` (GitHub docs, checked 2026-12-24): in a public repository, scheduled workflows are disabled after 60 days with no repository activity. This repository is public (`gh repo view`, read 2026-12-24). A scheduled run is not repository activity, so the keep-alive will stop after 60 quiet days unless a commit lands. When it stops, it does so silently: no failed run, no alert. Check the state with `gh workflow view supabase-keepalive.yml`, re-enable with `gh workflow enable supabase-keepalive.yml`, or keep the repository private, which removes this rule.
+     - Decision (2026-12-24): stay public. Private repositories have a monthly Actions minutes cap, and this CI runs about 980 tests per push. Any commit resets the 60-day clock, so the risk is a long quiet period, not active development.
+     - Quiet-period checklist: when the repository has had no commits for about 45 days, check the workflow state and re-enable it if needed. Do this before the anniversary of launch, when the project is most likely to be quiet.
 - Also `assumed`: the Free plan. The connector does not show the plan. Upgrading to a paid plan makes this section unnecessary.
 
 ## Auth email — SMTP via Resend (blocks testing)
