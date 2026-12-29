@@ -98,10 +98,29 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 
 ## Workers AI — generation and embeddings (Phase 12)
 
-Checked 2026-12-24 against the Workers AI pricing page (third-party copies quoted, not fetched directly from Cloudflare): the free allocation is **10,000 Neurons per day, resetting 00:00 UTC**; when it is used up, operations fail (no overage on Free). Model pricing per million tokens, quoted for `@cf/meta/llama-3.1-8b-instruct-fp8-fast` (the **wrong ID**, now replaced by `-fast`): $0.045 in / $0.384 out (4,119 / 34,868 Neurons per M). **The price of `@cf/meta/llama-3.1-8b-instruct-fast` is not yet checked** and may differ; re-check before relying on the range below; `@cf/baai/bge-small-en-v1.5` $0.020 per M input (1,841 Neurons per M).
+Checked 2026-12-24.
 
-- **Generation:** three model calls per generation (intent, content, polish). At an assumed 1,000 input and 400 output tokens per call, one call is about 18 Neurons, so a generation is about 55 and the allocation covers roughly **180 generations a day**. At 2,000 in and 800 out per call it is about 110 Neurons per generation, roughly **90 a day**. The earlier planning figure of 5–20 generations a day is not supported by these rates. Measure real `usage` before relying on either range.
-- **Embeddings:** one call per captured section. Negligible against the generation cost.
-- **When the allocation is used up:** `/api/generate` answers 503 with `Retry-After: 300` and records nothing. Capture after activation is unaffected by the generation path, but its embedder calls draw on the same allocation.
+- **Allocation:** 10,000 Neurons per day, resetting 00:00 UTC. When it is used up, operations fail (no overage on Free). Source: Cloudflare Workers AI pricing page, as quoted by third-party copies. The official page was not fetched directly from this sandbox.
+- **Generation model:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Confirmed present in the account's Workers AI catalogue. Its price is $0.293 per M input and $2.253 per M output, which the pricing copy gives as 26,668 and 204,805 Neurons per M.
+- **Embedding model:** `@cf/baai/bge-small-en-v1.5`. Confirmed present. About 1,841 Neurons per M input tokens.
+- **Model IDs previously used were wrong.** `@cf/meta/llama-3.1-8b-instruct-fp8-fast` and `-fast` are not in the catalogue. They are not used.
 
-This is now the tightest constraint in the system. It is a daily count, not a monthly one, and it is shared by every tenant.
+### Generation budget
+
+Three model calls per generation. At an assumed 1,000 input and 400 output tokens per call:
+
+- one call ≈ 26.7 + 81.9 ≈ 109 Neurons
+- one generation ≈ 330 Neurons
+- **≈ 30 generations per day** on the 10,000-Neuron allocation
+
+The assumed token counts are not measured. Replace them with observed `usage` figures once the first live calls have run, and recompute.
+
+### Embeddings
+
+One call per captured section, a small fraction of a generation's cost.
+
+### When the allocation is used up
+
+`/api/generate` answers 503 with `Retry-After: 300` and records nothing. Capture after activation draws on the same allocation.
+
+This is now the tightest constraint in the system. It is a daily count, shared by every tenant.

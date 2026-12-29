@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import recordings from '../fixtures/model-recordings.json';
 import { aiBindings } from '../../generate/bindings';
-import { contentSystem, EMBEDDING_DIMENSIONS, ModelUnavailable, parseJsonObject, workersAiEmbedder, workersAiModels, type AiBinding } from '../../generate/workersAi';
+import { contentSystem, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL, GENERATION_MODEL, ModelUnavailable, parseJsonObject, workersAiEmbedder, workersAiModels, type AiBinding } from '../../generate/workersAi';
 import { generate } from '../../generate/pipeline';
 import { parseTokenPatch } from '../../generate/intent';
 import { LIST_SCHEMAS, SLOT_SCHEMAS } from '../../generate/slots';
@@ -133,5 +133,14 @@ describe('bindings are read per env object', () => {
     expect(aiBindings(env)).toBe(aiBindings(env));
     expect(aiBindings({ AI: recordedAi() })).not.toBe(aiBindings(env));
     expect(aiBindings({})).toEqual({ models: null, embedder: null });
+  });
+});
+
+// Model ids confirmed present in the account's Workers AI catalogue (2026-12-24). Changing a model means confirming it here first.
+const CONFIRMED_GENERATION_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b', '@cf/zai-org/glm-4.7-flash'];
+describe('model ids are the confirmed ones', () => {
+  it('the generation model is in the confirmed list, and the embedder is bge-small', () => {
+    expect(CONFIRMED_GENERATION_MODELS).toContain(GENERATION_MODEL);
+    expect(EMBEDDING_MODEL).toBe('@cf/baai/bge-small-en-v1.5');
   });
 });

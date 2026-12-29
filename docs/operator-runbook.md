@@ -72,11 +72,12 @@ Add to `workers/deploy-api/wrangler.jsonc`:
 - Verify: preflight errors 6, 7 and 8 are gone, and **the preflight exits 0**.
 - Rollback: revert the commit.
 
-## Step 5 — Workers AI for generation (new since the last checklist)
+## Step 5 — Workers AI for generation (verified; no action)
 
 `deploy-api` now declares an `AI` binding (`"ai": { "binding": "AI" }`). Workers AI must be enabled on the account first, or the deploy fails.
 
-- Verify before deploy: the account's Workers AI is enabled (free allocation: 10,000 Neurons/day, resets 00:00 UTC).
+- Verified before deploy: Workers AI is enabled on the account (53 models returned, `success: true`). No action needed. Free allocation: 10,000 Neurons/day, resets 00:00 UTC.
+- Models confirmed present: `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (generation) and `@cf/baai/bge-small-en-v1.5` (embeddings).
 - The preflight does **not** check the `ai` binding. Verify it after deploy (Step 6).
 
 ## Step 6 — Deploy (phase1-live workflow, manual)
