@@ -13,16 +13,33 @@ Status at writing: **the offline preflight fails with three errors**, all the pl
 - `keep_vars: true` stays until every dashboard-set variable is in config. Removing it is a separate, deliberate change.
 - A config fault answers 503 naming the binding. It is not a 404 and not a missing tenant.
 - **Every "nothing happened" assertion needs a positive control.** A cold cache and a working cache give the same reading, and so do a limiter that is absent and one that is working. Before you assert that something did not happen, first show that the same probe can make it happen: the counter rises on the first request, the first 60 requests are admitted before the 61st is refused.
+- **Every write to an external config is read-modify-write.** `update_auth_config` treats every field you omit as cleared: a partial update nulled `security_captcha_provider`, `sessions_inactivity_timeout` and `sessions_timebox` on the live auth project. Read the full config, send the complete payload with only the intended field changed, then read it back and compare the fields you did not mean to touch. Fields the connector cannot set (`password_min_length`, SMTP) are set in the dashboard, not by a partial write.
 
-## Operator items (five)
+## Operator items
 
-1. Add the D1 token scope (Step 1).
-2. Create the D1 database and put its UUID in the three configs (Step 2).
-3. Create the queue `clab-postdeploy` (Step 4).
-4. Deploy and run the verification ladder (Step 6).
-5. Create the first tenant (Step 7).
+### Blocks testing
+
+- **SMTP.** See the note below. Until it is set, auth email is throttled to 2 per hour.
+- **D1 UUID and deploy.** Nothing is live until the placeholder UUID is replaced. Steps 1–7: add the D1 token scope, create D1 and set the UUID in the three configs, create the queue `clab-postdeploy`, deploy and run the verification ladder, then create the first tenant.
 
 Everything else is set in config. `ratelimit` `namespace_id` `"1001"` is final: it is a positive integer you choose, unique in the account. Nothing to look up or confirm.
+
+### Blocks launch
+
+Do not share the first public link until all four are closed.
+
+- **Captcha.** `security_captcha_enabled` is `false` and `security_captcha_secret` is null, so public signup and login have no bot protection. `security_captcha_provider` is `hcaptcha`, so the setup was started and not finished, which is easy to misread as configured. Enable it in the dashboard with an hCaptcha secret. Verify: read the config back and confirm `security_captcha_enabled` is `true` and the secret is set. Until then, Supabase's own auth rate limits are the only control. They are real but weak against distributed signups.
+- **Password minimum.** Supabase enforces `password_min_length` 6 while the app requires 8, so anyone bypassing the form sets a 6-character password. Set Auth › Password minimum length to 8 in the dashboard. The connector cannot set this field. Verify: read-back shows `password_min_length` 8, and a 7-character signup is refused.
+- **Preview origin.** The sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Load the preview inside its embedding page once in a browser and copy the origin from the console line `Refused to frame … because an ancestor violates … frame-ancestors 'none'`. Set that exact origin, then restart the server. Verify: the iframe renders. Do not use a wildcard.
+- **CI secrets.** Confirm `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) are set as GitHub secrets or variables. `deploy.yml` already fails the build before `npm run build` when they are missing, so a missing value stops a deploy and does not ship a broken bundle. The agent could not read them (403).
+
+## Auth email — SMTP (blocks testing)
+
+Supabase sends auth email through its built-in sender while `smtp_host` is null. The built-in sender is capped at **2 emails per hour**, so the third signup in an hour gets no confirmation email. This looks like "email is broken" but is the free sender being throttled. Test one user at a time, or configure custom SMTP first.
+
+- Action: set custom SMTP in the dashboard (Auth › SMTP settings) with your provider's host, port, sender and credentials.
+- Verify: read-back shows `smtp_host` non-null, and a test signup receives its email.
+- Rollback: clear the SMTP fields. The built-in sender returns with its 2-per-hour cap.
 
 ## Current state (offline preflight, read-only)
 
@@ -196,16 +213,3 @@ Not built. Budget detection stays manual until it exists. Do not describe it as 
 
 Record in `docs/routing.md`: the token scopes and expiry, the D1 UUID, the live `buildSha`, and which steps passed. That file is the only record that survives the session.
 
-## Supabase auth config writes (read-modify-write)
-
-`update_auth_config` treats every field you omit as cleared. A partial update nulled `security_captcha_provider`, `sessions_inactivity_timeout` and `sessions_timebox` in a live project. Rules for every write:
-
-1. Read the full config first (`get_auth_config`, `input.project_ref`).
-2. Send the complete payload with only the intended field changed. The connector schema has no field for `password_min_length` or SMTP, so those must be set in the dashboard.
-3. Read the config back and compare these fields to the pre-write values: `security_captcha_enabled`, `security_captcha_provider`, `sessions_inactivity_timeout`, `sessions_timebox`, `rate_limit_email_sent`, `sms_provider`, `password_min_length`, `smtp_host`, `uri_allow_list`.
-
-Open items on project `kkmexaevkpwdobxbzbff` as of the last read-back:
-
-- `security_captcha_enabled` is `false` and `security_captcha_secret` is null. The provider name `hcaptcha` is set, but captcha is not enforced on signup or login. Enabling it needs an hCaptcha secret from the operator.
-- `password_min_length` is 6. Raise it to 8 in the dashboard to match the app.
-- `smtp_host` is null. Auth email is limited to 2 per hour until custom SMTP is configured.
