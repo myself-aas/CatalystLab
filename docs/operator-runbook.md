@@ -195,3 +195,17 @@ Not built. Budget detection stays manual until it exists. Do not describe it as 
 ## After the session
 
 Record in `docs/routing.md`: the token scopes and expiry, the D1 UUID, the live `buildSha`, and which steps passed. That file is the only record that survives the session.
+
+## Supabase auth config writes (read-modify-write)
+
+`update_auth_config` treats every field you omit as cleared. A partial update nulled `security_captcha_provider`, `sessions_inactivity_timeout` and `sessions_timebox` in a live project. Rules for every write:
+
+1. Read the full config first (`get_auth_config`, `input.project_ref`).
+2. Send the complete payload with only the intended field changed. The connector schema has no field for `password_min_length` or SMTP, so those must be set in the dashboard.
+3. Read the config back and compare these fields to the pre-write values: `security_captcha_enabled`, `security_captcha_provider`, `sessions_inactivity_timeout`, `sessions_timebox`, `rate_limit_email_sent`, `sms_provider`, `password_min_length`, `smtp_host`, `uri_allow_list`.
+
+Open items on project `kkmexaevkpwdobxbzbff` as of the last read-back:
+
+- `security_captcha_enabled` is `false` and `security_captcha_secret` is null. The provider name `hcaptcha` is set, but captcha is not enforced on signup or login. Enabling it needs an hCaptcha secret from the operator.
+- `password_min_length` is 6. Raise it to 8 in the dashboard to match the app.
+- `smtp_host` is null. Auth email is limited to 2 per hour until custom SMTP is configured.
