@@ -17,19 +17,16 @@ Status at writing: **the offline preflight fails with nine errors** (see "Curren
 
     node scripts/check-wrangler-preflight.mjs
 
-At writing it reports:
+The preflight is the work list. Run it, fix each error it prints, and repeat until it exits 0. Do not work from a copy of this list, which can drift from the code.
+
+At writing, four errors remain, all D1:
 
 1. `migrations`: `database_id` is still `REPLACE_WITH_D1_UUID` (`wrangler.d1.jsonc`).
 2. `tenant-router`: no top-level `d1_databases` entry for `DB`. The only one is under `env.local`.
-3. `tenant-router`: `vars.SUPABASE_URL` unset.
-4. `deploy-api`: no top-level `d1_databases` entry for `DB`.
-5. `deploy-api`: `vars.SUPABASE_URL` unset.
-6. `deploy-api`: no `queues.producers` for `PUBLISH_QUEUE`.
-7. `deploy-api`: no `queues.consumers` for that queue.
-8. `deploy-api`: no `triggers.crons`.
-9. The three D1 `database_id` values disagree.
+3. `deploy-api`: no top-level `d1_databases` entry for `DB`.
+4. The three `database_id` values disagree.
 
-These are the work list for Steps 2–4. The preflight is the gate: do not proceed past Step 4 until it exits 0.
+Already set in config (Steps 3–4 below): `SUPABASE_URL`, the production queue, and the cron.
 
 ## Step 1 — Token: add `Account → D1 → Edit`
 
@@ -49,27 +46,26 @@ Put the returned UUID at **top level** in all three configs:
 - `workers/tenant-router/wrangler.jsonc` (`d1_databases`, binding `DB`)
 - `workers/deploy-api/wrangler.jsonc` (`d1_databases`, binding `DB`)
 
-- Verify: the preflight's errors 1, 2, 4 and 9 are gone.
+- Verify: the preflight's four D1 errors are gone. Nothing else should remain.
 - Rollback: revert the config commit. No data exists yet.
 
-## Step 3 — `SUPABASE_URL` in both Worker configs
+## Step 3 — `SUPABASE_URL` in both Worker configs (set)
 
-Add the real `https://<project>.supabase.co` URL as a var on `tenant-router` and `deploy-api`. It is public, not a secret.
+Set to `https://kkmexaevkpwdobxbzbff.supabase.co` on `tenant-router` and `deploy-api`. The ref was confirmed against the Supabase account (project `CatalystLab`, ACTIVE_HEALTHY, eu-west-1). It is public, not a secret. Public reads resolve at `/storage/v1/object/public/assets/<key>`; the bucket name defaults to `assets`.
 
 Do **not** add a write key to `tenant-router`. The bucket is public-read, and the router must hold no Supabase secret. The write key belongs only to `deploy-api`, set as a secret after deploy.
 
-- Verify: preflight errors 3 and 5 are gone.
+- Verify: the preflight reports no `SUPABASE_URL` error. DNS for the ref is not checked offline: a wrong ref gives a DNS failure that looks like a network problem, so confirm it resolves before the deploy.
 - Rollback: revert the commit.
 
-## Step 4 — Queue, consumer and cron for `deploy-api`
+## Step 4 — Queue, consumer and cron for `deploy-api` (set)
 
-Add to `workers/deploy-api/wrangler.jsonc`:
+In `workers/deploy-api/wrangler.jsonc`:
 
-- `queues.producers`: binding `PUBLISH_QUEUE`, a real production queue name (not ending in `-local`).
-- `queues.consumers`: the same queue.
-- `triggers.crons`: the retry-sweep schedule. **The schedule is an operator decision and is not set here.**
+- `queues.producers` and `queues.consumers`: queue `clab-postdeploy`. **The queue must exist in the account before deploy:** `npx wrangler queues create clab-postdeploy`. A deploy that references a missing queue fails.
+- `triggers.crons`: `*/15 * * * *`. This is a default, not a decision: a stuck publish recovers within a quarter hour. Tighten it later if needed.
 
-- Verify: preflight errors 6, 7 and 8 are gone, and **the preflight exits 0**.
+- Verify: the preflight reports no queue or cron error.
 - Rollback: revert the commit.
 
 ## Step 5 — Workers AI for generation (verified; no action)

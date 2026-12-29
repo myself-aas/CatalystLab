@@ -136,7 +136,9 @@ describe('bindings are read per env object', () => {
   });
 });
 
-// Model ids confirmed present in the account's Workers AI catalogue (2026-12-24). Changing a model means confirming it here first.
+// EVIDENCE WITH AN EXPIRY, not a fact about Cloudflare. These ids were seen in the account's Workers AI catalogue on 2026-12-24 (the date recorded in BUDGET.md).
+// This test only stops a regression to a known-unverified id. It cannot confirm a model still exists, because CI has no network.
+// Re-check the catalogue before a live run, and update this list and the date together.
 const CONFIRMED_GENERATION_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b', '@cf/zai-org/glm-4.7-flash'];
 describe('model ids are the confirmed ones', () => {
   it('the generation model is in the confirmed list, and the embedder is bge-small', () => {

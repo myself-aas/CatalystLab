@@ -7,7 +7,8 @@
   // Transition: keep dashboard-set vars across config deploys. Removing this is a deliberate step, once every var is in config.
   "keep_vars": true,
   "preview_urls": false,
-  "vars": { "ASSET_STORE": "supabase" },
+  // SUPABASE_URL is public (the bucket is public-read). Project ref verified via the Supabase account: kkmexaevkpwdobxbzbff (ACTIVE_HEALTHY, eu-west-1).
+  "vars": { "ASSET_STORE": "supabase", "SUPABASE_URL": "https://kkmexaevkpwdobxbzbff.supabase.co" },
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
   "observability": { "enabled": true },

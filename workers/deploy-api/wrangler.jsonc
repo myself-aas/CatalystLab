@@ -9,9 +9,17 @@
   "preview_urls": false,
   "routes": [{ "pattern": "api.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "observability": { "enabled": true },
-  "vars": { "ASSET_STORE": "supabase" },
+  // SUPABASE_URL is public. Project ref kkmexaevkpwdobxbzbff, verified via the Supabase account.
+  "vars": { "ASSET_STORE": "supabase", "SUPABASE_URL": "https://kkmexaevkpwdobxbzbff.supabase.co" },
   // Workers AI: the generation model and the embedder. Without it /api/generate answers 503 naming the AI binding.
   "ai": { "binding": "AI" },
+  // Post-deploy queue. The queue must exist in the account before deploy: wrangler queues create clab-postdeploy.
+  "queues": {
+    "producers": [{ "binding": "PUBLISH_QUEUE", "queue": "clab-postdeploy" }],
+    "consumers": [{ "queue": "clab-postdeploy", "max_batch_size": 1, "max_retries": 3 }]
+  },
+  // Retry sweep for pending post-deploy jobs. A default, not a decision: every 15 minutes.
+  "triggers": { "crons": ["*/15 * * * *"] },
   // Production D1/Queue bindings remain unconfigured until the authorized operator session.
   "env": {
     "local": {
