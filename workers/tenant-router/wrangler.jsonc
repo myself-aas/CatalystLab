@@ -9,6 +9,8 @@
   "preview_urls": false,
   // SUPABASE_URL is public (the bucket is public-read). Project ref verified via the Supabase account: kkmexaevkpwdobxbzbff (ACTIVE_HEALTHY, eu-west-1).
   "vars": { "ASSET_STORE": "supabase", "SUPABASE_URL": "https://kkmexaevkpwdobxbzbff.supabase.co" },
+  // Production D1. The database_id is a placeholder until the operator creates the database; the preflight blocks deploy until it is a real UUID.
+  "d1_databases": [{ "binding": "DB", "database_id": "REPLACE_WITH_D1_UUID", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
   "routes": [{ "pattern": "*.catalystlab.tech/*", "zone_name": "catalystlab.tech" }],
   "services": [{ "binding": "MARKETING", "service": "catalystlab" }],
   "observability": { "enabled": true },

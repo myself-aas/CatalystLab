@@ -12,6 +12,8 @@
   // SUPABASE_URL is public. Project ref kkmexaevkpwdobxbzbff, verified via the Supabase account.
   "vars": { "ASSET_STORE": "supabase", "SUPABASE_URL": "https://kkmexaevkpwdobxbzbff.supabase.co" },
   // Workers AI: the generation model and the embedder. Without it /api/generate answers 503 naming the AI binding.
+  // Production D1. The database_id is a placeholder until the operator creates the database; the preflight blocks deploy until it is a real UUID.
+  "d1_databases": [{ "binding": "DB", "database_id": "REPLACE_WITH_D1_UUID", "database_name": "clab-control-plane", "migrations_dir": "../../migrations" }],
   "ai": { "binding": "AI" },
   // Post-deploy queue. The queue must exist in the account before deploy: wrangler queues create clab-postdeploy.
   "queues": {

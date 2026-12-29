@@ -19,12 +19,13 @@ Status at writing: **the offline preflight fails with nine errors** (see "Curren
 
 The preflight is the work list. Run it, fix each error it prints, and repeat until it exits 0. Do not work from a copy of this list, which can drift from the code.
 
-At writing, four errors remain, all D1:
+At writing, three errors remain, one per config, all the same placeholder:
 
-1. `migrations`: `database_id` is still `REPLACE_WITH_D1_UUID` (`wrangler.d1.jsonc`).
-2. `tenant-router`: no top-level `d1_databases` entry for `DB`. The only one is under `env.local`.
-3. `deploy-api`: no top-level `d1_databases` entry for `DB`.
-4. The three `database_id` values disagree.
+1. `migrations` (`wrangler.d1.jsonc`): `database_id` is `REPLACE_WITH_D1_UUID`.
+2. `tenant-router`: `DB` `database_id` is `REPLACE_WITH_D1_UUID`.
+3. `deploy-api`: `DB` `database_id` is `REPLACE_WITH_D1_UUID`.
+
+The top-level `DB` entries are already in both Workers' configs. The one operator action is to replace the placeholder in all three files with the real UUID.
 
 Already set in config (Steps 3–4 below): `SUPABASE_URL`, the production queue, and the cron.
 
@@ -46,7 +47,7 @@ Put the returned UUID at **top level** in all three configs:
 - `workers/tenant-router/wrangler.jsonc` (`d1_databases`, binding `DB`)
 - `workers/deploy-api/wrangler.jsonc` (`d1_databases`, binding `DB`)
 
-- Verify: the preflight's four D1 errors are gone. Nothing else should remain.
+- Verify: the preflight exits 0. Nothing else should remain.
 - Rollback: revert the config commit. No data exists yet.
 
 ## Step 3 — `SUPABASE_URL` in both Worker configs (set)
@@ -111,7 +112,11 @@ Publish a build, then confirm `https://testapp.catalystlab.tech` serves.
 
 ## Step 8 — `ratelimit` on the Free plan
 
-Deploy a throwaway Worker with the `ratelimit` binding and confirm it limits. The configured `namespace_id` is `"1001"`: a string holding a positive integer, unique within the account. Free-plan availability is unverified. If it fails, the Cache API fallback is already in place.
+**Current production state: no rate limiting is active.** The `ratelimit` binding exists only under `env.local`. The Cache API fallback exists in `admitTenant` (`src/workers/tenant-router.ts`), but the default export is `createTenantRouter()` with no `cache` dependency, so the fallback never runs. Every request is admitted. This is a defect, not a configured control. Do not describe production as rate limited.
+
+Fixing it needs a decision, because wiring the cache changes what production serves (edge caching of HTML and assets), and the Range and 304 coverage required before the operator session is not yet done. The minimal fix is to pass `cache: caches.default` in the default export, or to fall back to it when present.
+
+To close the gap for the limiter itself: deploy a throwaway Worker with the `ratelimit` binding (`namespace_id` `"1001"`: a string holding a positive integer, unique within the account) and confirm it limits. Free-plan availability is unverified.
 
 ## Step 9 — Watch the refusal rate (first live calls)
 

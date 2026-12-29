@@ -136,7 +136,7 @@ describe('bindings are read per env object', () => {
   });
 });
 
-// EVIDENCE WITH AN EXPIRY, not a fact about Cloudflare. These ids were seen in the account's Workers AI catalogue on 2026-12-24 (the date recorded in BUDGET.md).
+// EVIDENCE WITH AN EXPIRY, not a fact about Cloudflare. These ids were seen in the account's Workers AI catalogue at commit 055ae1fc (committed 2026-12-29T06:29:02Z).
 // This test only stops a regression to a known-unverified id. It cannot confirm a model still exists, because CI has no network.
 // Re-check the catalogue before a live run, and update this list and the date together.
 const CONFIRMED_GENERATION_MODELS = ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', '@cf/openai/gpt-oss-20b', '@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b', '@cf/zai-org/glm-4.7-flash'];

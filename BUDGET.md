@@ -98,7 +98,7 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 
 ## Workers AI — generation and embeddings (Phase 12)
 
-Checked 2026-12-24.
+Catalogue check recorded at commit 055ae1fc (committed 2026-12-29T06:29:02Z). Prices are as quoted on that date.
 
 - **Allocation:** 10,000 Neurons per day, resetting 00:00 UTC. When it is used up, operations fail (no overage on Free). Source: Cloudflare Workers AI pricing page, as quoted by third-party copies. The official page was not fetched directly from this sandbox.
 - **Generation model:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Confirmed present in the account's Workers AI catalogue. Its price is $0.293 per M input and $2.253 per M output, which the pricing copy gives as 26,668 and 204,805 Neurons per M.
