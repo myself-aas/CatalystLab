@@ -48,7 +48,7 @@ export function parseJsonObject(text: string): Json | undefined {
   }
 }
 
-async function callModel(ai: AiBinding, system: string, user: string): Promise<{ json: Json | undefined; tokensIn: number; tokensOut: number }> {
+async function callModel(ai: AiBinding, system: string, user: string): Promise<{ json: Json | undefined; text: string; tokensIn: number; tokensOut: number }> {
   let result: unknown;
   try {
     result = await ai.run(GENERATION_MODEL, { messages: [{ role: 'system', content: system }, { role: 'user', content: user }], max_tokens: 1024 });
@@ -58,8 +58,10 @@ async function callModel(ai: AiBinding, system: string, user: string): Promise<{
   const body = isObj(result) ? result : {};
   const usage = isObj(body.usage) ? body.usage : {};
   const text = typeof body.response === 'string' ? body.response : '';
+  // The raw completion is returned so a refusal can be logged with what the model actually said. It is never stored.
   return {
     json: parseJsonObject(text),
+    text,
     tokensIn: typeof usage.prompt_tokens === 'number' ? usage.prompt_tokens : 0,
     tokensOut: typeof usage.completion_tokens === 'number' ? usage.completion_tokens : 0,
   };
@@ -97,20 +99,20 @@ export function workersAiModels(ai: AiBinding): ModelStages {
     async intent({ prompt, templateId, sections }): Promise<IntentOutput> {
       const out = await callModel(ai, INTENT_SYSTEM, JSON.stringify({ brief: prompt, template: templateId, sections }));
       // An unparsed reply becomes undefined; parseTokenPatch refuses it as "intent is not an object".
-      return { raw: out.json, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
+      return { raw: out.json, text: out.text, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
     },
     async content({ prompt, templateId, sections }): Promise<ContentOutput> {
       const out = await callModel(ai, contentSystem(templateId), JSON.stringify({ brief: prompt, sections }));
       const slots = isObj(out.json?.slots) ? (out.json!.slots as Record<string, string>) : {};
       const lists = isObj(out.json?.lists) ? (out.json!.lists as Record<string, Record<string, string>[]>) : undefined;
       // An empty slots object fails validateSlots (missing slots), so a bad reply is refused, not published.
-      return { slots, lists, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
+      return { slots, lists, text: out.text, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
     },
     async polish({ changes }): Promise<PolishOutput> {
       const out = await callModel(ai, POLISH_SYSTEM, JSON.stringify({ changes }));
       const replacements = isObj(out.json?.replacements) ? (out.json!.replacements as Record<string, string>) : {};
       // Polish is optional. A bad reply means no replacements: the text is kept, and rewrite_ratio reports zero.
-      return { replacements, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
+      return { replacements, text: out.text, tokensIn: out.tokensIn, tokensOut: out.tokensOut };
     },
   };
 }

@@ -17,9 +17,10 @@ import { LIST_SCHEMAS, SLOT_SCHEMAS, slotProblem } from './slots';
 import { type CompileResult } from '../design/compile';
 
 export interface ModelUsage { tokensIn: number; tokensOut: number }
-export interface IntentOutput extends ModelUsage { raw: unknown }
-export interface ContentOutput extends ModelUsage { slots: Record<string, string>; lists?: Record<string, Record<string, string>[]> }
-export interface PolishOutput extends ModelUsage { replacements: Record<string, string> }
+/** `text` is the raw completion, kept only so a refusal can be logged. Recorded fixtures may omit it. */
+export interface IntentOutput extends ModelUsage { raw: unknown; text?: string }
+export interface ContentOutput extends ModelUsage { slots: Record<string, string>; lists?: Record<string, Record<string, string>[]>; text?: string }
+export interface PolishOutput extends ModelUsage { replacements: Record<string, string>; text?: string }
 
 /** The three model stages. Implementations may call a model; tests use recorded outputs. */
 export interface ModelStages {
@@ -57,7 +58,8 @@ export type PipelineResult =
   | { status: 'generated'; generation: Generation }
   | { status: 'cached'; generation: Generation }
   | { status: 'clarify'; question: string; reason: 'no-match' | 'ambiguous'; candidates: string[] }
-  | { status: 'refused'; stage: string; reason: string };
+  /** `raw` is set only when a model stage's output was refused: the completion the validator rejected. */
+  | { status: 'refused'; stage: string; reason: string; raw?: string };
 
 const SLOT_KEY = /^[a-z][A-Za-z0-9]{0,63}$/; // camelCase, matching the renderer and the schemas
 const MAX_SLOTS = 40;
@@ -98,23 +100,23 @@ export async function generate(prompt: string, models: ModelStages, cache?: Gene
 
   const intentOut = await models.intent({ prompt, templateId: manifest.id, sections: manifest.sections });
   const intent = parseTokenPatch(intentOut.raw, prompt.split(/\s+/));
-  if (!intent.ok) return { status: 'refused', stage: 'intent', reason: intent.reason };
+  if (!intent.ok) return { status: 'refused', stage: 'intent', reason: intent.reason, raw: intentOut.text };
 
   const composed = compose(manifest, intent.patch);
-  if (!composed.ok) return { status: 'refused', stage: 'compose', reason: composed.reason };
+  if (!composed.ok) return { status: 'refused', stage: 'compose', reason: composed.reason, raw: intentOut.text };
 
   const wiring = wireCapabilities(manifest, selection.templateCategory as Category);
-  if (!wiring.ok) return { status: 'refused', stage: 'capabilities', reason: wiring.reason };
+  if (!wiring.ok) return { status: 'refused', stage: 'capabilities', reason: wiring.reason, raw: intentOut.text };
 
   const contentOut = await models.content({ prompt, templateId: manifest.id, sections: composed.sections });
   const slots = validateSlots(manifest.id, contentOut.slots);
-  if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason };
+  if (!slots.ok) return { status: 'refused', stage: 'content', reason: slots.reason, raw: contentOut.text };
   const lists = validateLists(manifest.id, contentOut.lists ?? {});
-  if (!lists.ok) return { status: 'refused', stage: 'content', reason: lists.reason };
+  if (!lists.ok) return { status: 'refused', stage: 'content', reason: lists.reason, raw: contentOut.text };
 
   const polishOut = await models.polish({ changes: Object.entries(slots.slots).map(([slot, text]) => ({ slot, text })) });
   const polished = applyPolish(manifest.id, slots.slots, polishOut.replacements);
-  if (!polished.ok) return { status: 'refused', stage: 'polish', reason: polished.reason };
+  if (!polished.ok) return { status: 'refused', stage: 'polish', reason: polished.reason, raw: polishOut.text };
 
   const usage = { intent: intentOut, content: contentOut, polish: polishOut };
   const generation: Generation = {

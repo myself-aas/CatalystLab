@@ -4,6 +4,7 @@ import zlib from 'node:zlib';
 import { createLabRouter } from './core/labRoutes';
 import { requestLoggingMiddleware, logger } from './core/logger';
 import { supabaseProjectUrl } from '../src/lib/supabaseShared';
+import { frameAncestorsFromEnv } from './core/frameAncestors';
 
 const COMPRESSIBLE_CONTENT_TYPE_RE =
   /\b(text\/html|text\/css|text\/plain|text\/xml|text\/javascript|application\/javascript|application\/ecmascript|application\/json|application\/xml|application\/rss\+xml|image\/svg\+xml|application\/ld\+json)\b/i;
@@ -97,7 +98,11 @@ export function createApp(): Promise<express.Express> {
   if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
 
   const supabaseUrl = supabaseProjectUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
+  // Default 'none' (production). PREVIEW_FRAME_ANCESTORS names exact parent origins that may frame the app.
+  const frames = frameAncestorsFromEnv(process.env.PREVIEW_FRAME_ANCESTORS);
   app.use(helmet({
+    // X-Frame-Options would still block a framed page in browsers, so it is dropped only when embedding is allowed.
+    ...(frames.embeddable ? { frameguard: false } : {}),
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
@@ -110,7 +115,7 @@ export function createApp(): Promise<express.Express> {
         // top-level OAuth navigation. A custom Supabase domain is allowed explicitly.
         'connect-src': ["'self'", 'https://*.supabase.co', ...(supabaseUrl ? [supabaseUrl] : [])],
         'object-src': ["'none'"],
-        'frame-ancestors': ["'none'"],
+        'frame-ancestors': frames.sources,
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
         'frame-src': ["'self'", 'https://sandpack.codesandbox.io', 'https://codesandbox.io', 'https://*.codesandbox.io', 'https://*.csb.app'],

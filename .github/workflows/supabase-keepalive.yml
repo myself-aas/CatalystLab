@@ -1,0 +1,48 @@
+name: Supabase keep-alive
+
+# Calls public.keepalive() through the REST API with the publishable key, so the Free project
+# records real database activity. Fails unless the function answers true.
+# Requires the repository secrets SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (set by the operator).
+# Never uses the database connection string or the service-role key.
+
+on:
+  schedule:
+    - cron: '17 4,16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - name: Check secrets are set
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo '::error::Set the SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY repository secrets.'
+            exit 1
+          fi
+      - name: Call keepalive
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$SUPABASE_PUBLISHABLE_KEY"
+          body=$(curl -sS --fail-with-body -X POST \
+            "$SUPABASE_URL/rest/v1/rpc/keepalive" \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{}')
+          echo "keepalive returned: $body"
+          if [ "$body" != "true" ]; then
+            echo "::error::keepalive did not return true"
+            exit 1
+          fi

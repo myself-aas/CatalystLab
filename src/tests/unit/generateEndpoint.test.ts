@@ -45,6 +45,40 @@ const post = (body: unknown, raw?: string) => new Request('https://api.catalystl
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: raw ?? JSON.stringify(body),
 });
 
+describe('POST /api/generate: a validation refusal logs the raw model output under the generationId that keys the D1 row', () => {
+  it('logs the completion as one JSON line, truncates long output, and keeps it out of the response', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { db, writes } = recordingDb();
+    const reply = `Sorry\nthis is prose, not JSON ${'x'.repeat(5000)}`;
+    const models: ModelStages = { ...recordedModels('portfolio for a photographer'), intent: async () => ({ raw: undefined, text: reply, tokensIn: 1, tokensOut: 1 }) };
+    const response = await generateRequest(post({ prompt: 'portfolio for a photographer', subdomain: 'ana' }), base({ models, db }));
+    expect(response.status).toBe(422);
+    const body = await response.json() as { status: string; stage: string; generationId: string };
+    expect(body).toMatchObject({ status: 'refused', stage: 'intent', generationId: expect.any(String) });
+    expect(JSON.stringify(body)).not.toContain('this is prose');
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = String(warn.mock.calls[0][0]);
+    expect(line).not.toContain('\n'); // a model newline cannot start a second log line
+    const logged = JSON.parse(line);
+    expect(logged).toMatchObject({ event: 'generate.refused', generationId: body.generationId, stage: 'intent' });
+    expect(logged.raw.startsWith('Sorry\nthis is prose')).toBe(true);
+    expect(logged.raw).toContain('...[truncated');
+    expect(logged.raw.length).toBeLessThan(reply.length);
+    // The same generationId is the D1 refusal row's id, so the log joins to the row.
+    expect(writes.some((w) => w.values.includes(body.generationId))).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('a refusal with no model output (select stage) logs nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const response = await generateRequest(post({ prompt: 'a blog about bread', subdomain: 'ana' }), base());
+    expect(response.status).toBe(422);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('POST /api/generate: fails loudly when something is not bound', () => {
   it('answers 503 naming the model binding when no model is configured, and calls nothing', async () => {
     const fetch = vi.fn();

@@ -146,3 +146,12 @@ describe('model ids are the confirmed ones', () => {
     expect(EMBEDDING_MODEL).toBe('@cf/baai/bge-small-en-v1.5');
   });
 });
+
+describe('model adapters keep the raw completion for refusal logs', () => {
+  it('intent returns the completion text next to the parsed object, even when the reply is not JSON', async () => {
+    const ai = recordedAi({ intent: 'Here you go: not json at all' });
+    const out = await workersAiModels(ai).intent({ prompt: 'portfolio for a photographer', templateId: 'static.portfolio.v1', sections: [] });
+    expect(out.raw).toBeUndefined();
+    expect(out.text).toBe('Here you go: not json at all');
+  });
+});

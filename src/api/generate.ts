@@ -20,6 +20,14 @@ import { type deployTree } from '../../packages/cli/src/deploy';
 
 export const MAX_GENERATE_BODY_BYTES = 16 * 1024;
 const SITE_HOST = 'catalystlab.tech';
+/** Raw model output logged per refusal. The reply is capped at 1024 tokens, so this keeps the whole reply in practice. */
+export const MAX_LOGGED_OUTPUT_CHARS = 4000;
+
+/** JSON.stringify escapes newlines and control characters, so model output cannot forge a log line. */
+export function logRefusalOutput(generationId: string, stage: string, reason: string, raw: string): void {
+  const output = raw.length > MAX_LOGGED_OUTPUT_CHARS ? `${raw.slice(0, MAX_LOGGED_OUTPUT_CHARS)}...[truncated ${raw.length - MAX_LOGGED_OUTPUT_CHARS} chars]` : raw;
+  console.warn(JSON.stringify({ event: 'generate.refused', generationId, stage, reason, raw: output }));
+}
 
 export interface GenerateDependencies {
   ownerId: string;
@@ -86,6 +94,8 @@ export async function generateRequest(request: Request, dependencies: GenerateDe
   if (!dependencies.db) return fault('DB');
   const parsed = await readBody(request);
   if (parsed instanceof Response) return parsed;
+  // One ID for the request: it keys the refusal row in D1 and the raw-output log line, so the two can be joined.
+  const generationId = randomUUID();
 
   // The model did not answer (quota or outage). Not a refusal: nothing is recorded, and the caller may retry.
   const generated = await generate(parsed.prompt, dependencies.models).catch((error: unknown) => {
@@ -108,9 +118,10 @@ export async function generateRequest(request: Request, dependencies: GenerateDe
       stage: clarify ? 'classify' : generated.stage,
       reason,
       now: (dependencies.now ?? Date.now)(),
-    }, randomUUID());
+    }, generationId);
+    if (generated.status === 'refused' && generated.raw !== undefined) logRefusalOutput(generationId, generated.stage, generated.reason, generated.raw);
     if (generated.status === 'clarify') return json(422, { ok: false, status: 'clarify', question: generated.question, candidates: generated.candidates });
-    return json(422, { ok: false, status: 'refused', stage: generated.stage, reason: generated.reason });
+    return json(422, { ok: false, status: 'refused', stage: generated.stage, generationId, reason: generated.reason });
   }
 
   const template = dependencies.registry.get(generated.generation.templateId);

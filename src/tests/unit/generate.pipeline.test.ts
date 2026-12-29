@@ -87,6 +87,21 @@ describe('pipeline: end to end on recorded model outputs', () => {
     expect(calls.intent).toBe(0);
   });
 
+  it('a refused model stage carries the raw completion the validator rejected; a published one carries none', async () => {
+    const { models } = recorded();
+    const raw = 'Sure, here is the intent: {"preset": "neon-acid"}';
+    const withText: ModelStages = { ...models, intent: async (input) => ({ ...(await models.intent(input)), text: raw }) };
+    expect(await generate('a blog about bread', withText)).toMatchObject({ status: 'refused', stage: 'intent', raw });
+
+    const contentRefused: ModelStages = { ...models, content: async () => ({ slots: {}, lists: {}, text: 'I cannot help with that.', tokensIn: 1, tokensOut: 1 }) };
+    const refused = await generate('portfolio for a photographer', contentRefused);
+    expect(refused).toMatchObject({ status: 'refused', stage: 'content', raw: 'I cannot help with that.' });
+
+    const ok = await generate('portfolio for a photographer', recorded().models);
+    expect(ok.status).toBe('generated');
+    expect(ok).not.toHaveProperty('raw');
+  });
+
   it('an invalid intent is refused at the intent stage, and the model cost is still reported by the model', async () => {
     const { models, calls } = recorded();
     const result = await generate('a blog about bread', models);
