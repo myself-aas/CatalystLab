@@ -41,7 +41,14 @@ Order: Supabase first is a convenience, not a requirement. It unblocks signup te
 - `verified`: Supabase pauses Free-plan projects after about a week of low database activity, and sends a warning about a week before. Paid plans are not paused. Source: Supabase's project-pausing docs (updated 2026-09-22).
 - `verified`: the project `kkmexaevkpwdobxbzbff` is `ACTIVE_HEALTHY` (read 2026-12-24). Its plan is not shown by the connector, so `assumed` Free until the dashboard confirms it.
 - `assumed`: a ping to `/auth/v1/health` keeps the project active. Supabase counts database activity, and that endpoint is served by GoTrue, not Postgres. Reports also describe a keep-alive that called a database function and still got a pause warning. Do not rely on the auth health ping.
-- Options, in order of how certain they are: upgrade the project to a paid plan (certain: paid projects are not paused); a keep-alive that runs a real query through the REST API, which needs a small migration on the production project and an operator decision; a weekly dashboard visit (manual, and only a reminder).
+- Chosen: an RPC keep-alive. `supabase/migrations/0001_keepalive.sql` adds `public.keepalive()`, which does one real read of `auth.users` and returns only `true`. The workflow `.github/workflows/supabase-keepalive.yml` calls it twice a day through REST with the publishable key. `assumed`: that this counts as activity. A constant-`true` function was reported not to, which is why this one reads the database.
+- Operator steps, all by hand (the agent does not run them):
+  1. Apply `supabase/migrations/0001_keepalive.sql` in the Supabase SQL editor on project `kkmexaevkpwdobxbzbff`.
+  2. Run `supabase/tests/keepalive.sql` in the same editor. Each block raises an error on failure; the final `SELECT` should return `true`.
+  3. Set repository secrets `SUPABASE_URL` (`https://kkmexaevkpwdobxbzbff.supabase.co`) and `SUPABASE_PUBLISHABLE_KEY`. Do not use the service-role key or the database connection string.
+  4. Run the workflow once by hand and confirm the log reads `keepalive returned: true`.
+  5. GitHub disables scheduled workflows in public repositories after 60 days without activity. Check that the schedule still fires.
+- Also `assumed`: the Free plan. The connector does not show the plan. Upgrading to a paid plan makes this section unnecessary.
 
 ## Auth email — SMTP via Resend (blocks testing)
 
