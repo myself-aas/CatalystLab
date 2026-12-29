@@ -143,7 +143,7 @@ Violating any of these is a defect, not a tradeoff.
 | Generation records (prompt hash, patch, gates, token counts) | **D1** | Instrumentation and cache |
 | Tenant asset bytes | **Supabase Storage (selected); R2 unverified and unselected** | Behind one `AssetStore` interface |
 | User identity, sessions | **Supabase Auth** | Do not build auth |
-| Tenant app data | **Supabase Postgres** | D1 is the control plane |
+| Platform backend data (app workspace, projects, revisions) | **Neon Postgres (Drizzle)** | Supabase provides auth and storage only; D1 is the control plane |
 | Analytics rollups | **D1** (written by Cron) | Analytics Engine is paid |
 
 **Anti-pattern:** mirroring the app registry into Supabase "for safety." Guaranteed drift. A Supabase copy must be a read-only projection rebuilt by Cron.
@@ -212,7 +212,7 @@ Needs SPA fallback routing and a safe CSP. CPU stays on the client.
 | Community forum | Threads, posts | Caveat: DB cap + moderation burden |
 | Marketplace | Listings, messaging | Caveat: needs payments → Tier 7 |
 
-Requires Supabase Auth + RLS. Tenant app data goes in Supabase, never D1.
+Requires Supabase Auth. Platform backend data goes in Neon (Drizzle), never D1. Supabase holds auth and tenant asset bytes only.
 
 ## Tier 4 — Auth-gated / multi-user (supported, higher risk)
 

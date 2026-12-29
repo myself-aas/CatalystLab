@@ -47,7 +47,7 @@ Order: Supabase first is a convenience, not a requirement. It unblocks signup te
   2. Run `supabase/tests/keepalive.sql` in the same editor. Each block raises an error on failure; the final `SELECT` should return `true`.
   3. Set repository secrets `SUPABASE_URL` (`https://kkmexaevkpwdobxbzbff.supabase.co`) and `SUPABASE_PUBLISHABLE_KEY`. Do not use the service-role key or the database connection string.
   4. Run the workflow once by hand and confirm the log reads `keepalive returned: true`.
-  5. GitHub disables scheduled workflows in public repositories after 60 days without activity. Check that the schedule still fires.
+  5. `verified` (GitHub docs, checked 2026-12-24): in a public repository, scheduled workflows are disabled after 60 days with no repository activity. This repository is public (`gh repo view`, read 2026-12-24). A scheduled run is not repository activity, so the keep-alive will stop after 60 quiet days unless a commit lands. When it stops, it does so silently: no failed run, no alert. Check the state with `gh workflow view supabase-keepalive.yml`, re-enable with `gh workflow enable supabase-keepalive.yml`, or keep the repository private, which removes this rule.
 - Also `assumed`: the Free plan. The connector does not show the plan. Upgrading to a paid plan makes this section unnecessary.
 
 ## Auth email — SMTP via Resend (blocks testing)

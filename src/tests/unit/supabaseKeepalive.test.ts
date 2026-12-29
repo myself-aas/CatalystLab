@@ -12,6 +12,11 @@ describe('Supabase keep-alive migration', () => {
     expect(migration).toMatch(/SET search_path = ''/);
   });
 
+  it('never returns a subquery result, which is NULL on an empty auth.users', () => {
+    // RETURN (SELECT true FROM auth.users LIMIT 1) yields NULL on a fresh project, and the workflow fails.
+    expect(migration).not.toMatch(/RETURN\s*\(\s*SELECT/i);
+  });
+
   it('does a real read and returns only true', () => {
     expect(migration).toMatch(/PERFORM 1 FROM auth\.users LIMIT 1;/);
     expect(migration).toMatch(/RETURN true;/);
