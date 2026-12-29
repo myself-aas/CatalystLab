@@ -12,6 +12,7 @@ Status at writing: **the offline preflight fails with three errors**, all the pl
 - Migrations run **before** the Workers deploy, so no Worker ever has `DB` without its tables.
 - `keep_vars: true` stays until every dashboard-set variable is in config. Removing it is a separate, deliberate change.
 - A config fault answers 503 naming the binding. It is not a 404 and not a missing tenant.
+- **Every "nothing happened" assertion needs a positive control.** A cold cache and a working cache give the same reading, and so do a limiter that is absent and one that is working. Before you assert that something did not happen, first show that the same probe can make it happen: the counter rises on the first request, the first 60 requests are admitted before the 61st is refused.
 
 ## Operator items (five)
 
@@ -119,7 +120,7 @@ One deploy turns on three things at once: routing, caching, and rate limiting. R
 | 2 | `https://unknown.catalystlab.tech` returns 404 | Router works; no app exists yet |
 | 3 | Publish an app (Step 7). Its URL returns 200. | D1 routing works |
 | 4 | Read the app's egress counter, request one hashed asset, read it again, request it again, read it again. The first request must raise the counter. The second must leave it unchanged. | Cache wiring works (see the procedure below) |
-| 5 | 61 requests to one tenant within a minute: the 61st returns 429. | Limiter works |
+| 5 | 60 requests to one tenant within a minute are all admitted (not 429). The 61st returns 429. | Limiter works (the first 60 are the positive control) |
 
 Check 4 is the one that catches the defect fixed in Step 8. If the second request reaches origin, `cache` is not wired, and you learn that in seconds rather than from an egress bill.
 
@@ -167,6 +168,21 @@ The first real model call is the first test of the prompt shapes. Watch the rate
     WHERE created_at >= :since
     GROUP BY status, refusal_stage, refusal_reason
     ORDER BY n DESC;
+
+Each validation refusal (stage `intent`, `compose`, `capabilities`, `content` or `polish`) also logs the raw model output as one Worker log line, `event: "generate.refused"`. The log carries the `generationId`, which is the `id` of the `generations` row, so the two join. The output is truncated at 4000 characters and is never stored in D1 or returned to the client. Read the raw line before you change anything: it separates prose, a wrong enum, and a shape mismatch, which need three different fixes.
+
+Triage the first run with this table:
+
+| Refusal stage | Most likely cause | First thing to change |
+|---|---|---|
+| `invalid-intent` (intent) | the model emitted prose, or a wrong enum | add a one-shot example to the intent prompt |
+| `invalid-intent` (compose, capabilities) | JSON parses but the fields are wrong | check the schema the prompt is generated from |
+| `content` | a value is too long or contains markup | loosen `maxWords`, or state the limit in the prompt |
+| `polish` | polish named a slot that does not exist | pass the actual slot list into the polish prompt |
+| `no-template` | the classifier matched nothing | not a bug: a demand signal. Read the distribution over time to choose the next template |
+| 503 | quota or timeout | check `generate: model unavailable` in the logs |
+
+The `no-template` row is the one to watch over time. It is the answer to "which template do I build next."
 
 A high share of `refusal_stage = 'content'` or `'intent'` means the model's JSON is failing validation, and the prompts in `src/generate/workersAi.ts` need work. A high share of `no-template` means the classifier, not the model, is the problem.
 
