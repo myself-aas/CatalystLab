@@ -64,7 +64,7 @@ Steps:
 2. Edit the one SPF record as described above.
 3. Enter the four Supabase fields and save.
 4. Verify with a **real signup**, not a test send. A test send proves the credentials. A signup proves the whole path, including the confirmation link.
-5. 5. `assumed` until read: re-run the Firebase mail check you use today. Confirm `Authentication-Results` shows `spf=pass` for `catalystlab.tech` on a real Firebase message.
+5. `assumed` until read: re-run the Firebase mail check you use today. Confirm `Authentication-Results` shows `spf=pass` for `catalystlab.tech` on a real Firebase message.
 
 - Verify: `smtp_host` is non-null in the config read-back, and a new signup gets its confirmation email with a working link.
 - Rollback: clear the SMTP fields. The built-in sender returns with its 2-per-hour cap.
