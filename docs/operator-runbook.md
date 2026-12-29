@@ -4,7 +4,7 @@ Zone `b7891f7284db0f965348db77264f43de` · Account `74d241df16b8aaa80914e3dbb6e1
 
 This runbook is for the operator, who runs every step that touches the production account. Nothing here is run by CI or by the agent. Each step has a verify and a rollback.
 
-Status at writing: **the offline preflight fails with nine errors** (see "Current state"). The steps below close them.
+Status at writing: **the offline preflight fails with three errors**, all the placeholder D1 UUID (see "Current state"). The steps below close them.
 
 ## Rules that hold throughout
 
@@ -12,6 +12,16 @@ Status at writing: **the offline preflight fails with nine errors** (see "Curren
 - Migrations run **before** the Workers deploy, so no Worker ever has `DB` without its tables.
 - `keep_vars: true` stays until every dashboard-set variable is in config. Removing it is a separate, deliberate change.
 - A config fault answers 503 naming the binding. It is not a 404 and not a missing tenant.
+
+## Operator items (five)
+
+1. Add the D1 token scope (Step 1).
+2. Create the D1 database and put its UUID in the three configs (Step 2).
+3. Create the queue `clab-postdeploy` (Step 4).
+4. Deploy and run the verification ladder (Step 6).
+5. Create the first tenant (Step 7).
+
+Everything else is set in config. `ratelimit` `namespace_id` `"1001"` is final: it is a positive integer you choose, unique in the account. Nothing to look up or confirm.
 
 ## Current state (offline preflight, read-only)
 
@@ -74,7 +84,7 @@ In `workers/deploy-api/wrangler.jsonc`:
 `deploy-api` now declares an `AI` binding (`"ai": { "binding": "AI" }`). Workers AI must be enabled on the account first, or the deploy fails.
 
 - Verified before deploy: Workers AI is enabled on the account (53 models returned, `success: true`). No action needed. Free allocation: 10,000 Neurons/day, resets 00:00 UTC.
-- Models confirmed present: `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (generation) and `@cf/baai/bge-small-en-v1.5` (embeddings).
+- Generation model: `GENERATION_MODEL` in `src/generate/workersAi.ts`. Embedding model: `EMBEDDING_MODEL` in the same file (`@cf/baai/bge-small-en-v1.5`). The code is the source of truth for the ID.
 - The preflight does **not** check the `ai` binding. Verify it after deploy (Step 6).
 
 ## Step 6 — Deploy (phase1-live workflow, manual)
@@ -96,9 +106,22 @@ After it finishes:
     curl -sI https://www.catalystlab.tech
     curl -sI https://catalystlab.tech
 
-- Verify: the new SHA is reported (`BUILD_SHA` is not yet verified via `/__health`; this step verifies it). Apex and `www` return 200.
 - Verify the AI binding: the `deploy-api` settings list an `AI` binding of type `ai`.
 - Rollback: `wrangler rollback` per Worker. The D1 schema is additive; leave it in place. A wildcard DNS record created by `apply` is rolled back by the workflow if the apply fails.
+
+### Verification ladder
+
+One deploy turns on three things at once: routing, caching, and rate limiting. Run the checks in order, and stop at the first failure. Each check isolates one layer.
+
+| # | Check | Proves |
+|---|---|---|
+| 1 | `https://anything.catalystlab.tech/__health` returns 200 with the new `buildSha`. Apex and `www` return 200. | Deploy landed |
+| 2 | `https://unknown.catalystlab.tech` returns 404 | Router works; no app exists yet |
+| 3 | Publish an app (Step 7). Its URL returns 200. | D1 routing works |
+| 4 | Repeat the same asset request. The second request is served from cache and does not reach origin. | Cache wiring works |
+| 5 | 61 requests to one tenant within a minute: the 61st returns 429. | Limiter works |
+
+Check 4 is the one that catches the defect fixed in Step 8. If the second request reaches origin, `cache` is not wired, and you learn that in seconds rather than from an egress bill. **Open:** no response header currently marks a cache hit. Before the live run, choose an origin-side signal for check 4 (for example, a Supabase storage request count) and record it here.
 
 ## Step 7 — First tenant
 
@@ -110,13 +133,14 @@ Publish a build, then confirm `https://testapp.catalystlab.tech` serves.
 
 - A 503 naming a binding is a config fault, not a missing tenant.
 
-## Step 8 — `ratelimit` on the Free plan
+## Step 8 — Cache and rate limiting
 
-**Current production state: no rate limiting is active.** The `ratelimit` binding exists only under `env.local`. The Cache API fallback exists in `admitTenant` (`src/workers/tenant-router.ts`), but the default export is `createTenantRouter()` with no `cache` dependency, so the fallback never runs. Every request is admitted. This is a defect, not a configured control. Do not describe production as rate limited.
+Two states, and they differ. Do not describe production with the wrong one.
 
-Fixing it needs a decision, because wiring the cache changes what production serves (edge caching of HTML and assets), and the Range and 304 coverage required before the operator session is not yet done. The minimal fix is to pass `cache: caches.default` in the default export, or to fall back to it when present.
+- **Live (Phase 1 code, currently deployed): no cache, no limiter.** The default export had no `cache`, so every request was admitted and nothing was cached. Do not describe production as rate limited or cached.
+- **Committed, takes effect at Step 6: cache wired, `RATE_LIMITER` at top level.** The default exports of `tenant-router` and `deploy-api` pass `workersCache()` (`caches.default`). `cache` is a required argument, so omitting it is a type error. `RATE_LIMITER` (`namespace_id` `"1001"`, 60 per 60 seconds) is a top-level production binding. The preflight checks it.
 
-To close the gap for the limiter itself: deploy a throwaway Worker with the `ratelimit` binding (`namespace_id` `"1001"`: a string holding a positive integer, unique within the account) and confirm it limits. Free-plan availability is unverified.
+Free-plan availability of the `ratelimit` binding is unverified. If it is unavailable, the Cache API counter in `admitTenant` applies instead (approximate, per data center). Step 6's ladder, check 5, confirms the limiter is active.
 
 ## Step 9 — Watch the refusal rate (first live calls)
 
