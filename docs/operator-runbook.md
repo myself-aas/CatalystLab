@@ -28,6 +28,8 @@ Everything else is set in config. `ratelimit` `namespace_id` `"1001"` is final: 
 
 Do not share the first public link until all four are closed.
 
+Order: Supabase first is a convenience, not a requirement. It unblocks signup testing while the Cloudflare deploy settles. Neither half blocks the other, so do not wait on SMTP before deploying.
+
 - **Captcha.** `security_captcha_enabled` is `false` and `security_captcha_secret` is null, so public signup and login have no bot protection. `security_captcha_provider` is `hcaptcha`, so the setup was started and not finished, which is easy to misread as configured. Enable it in the dashboard with an hCaptcha secret. Verify: read the config back and confirm `security_captcha_enabled` is `true` and the secret is set. Until then, Supabase's own auth rate limits are the only control. They are real but weak against distributed signups.
 - **Password minimum.** Supabase enforces `password_min_length` 6 while the app requires 8, so anyone bypassing the form sets a 6-character password. Set Auth › Password minimum length to 8 in the dashboard. The connector cannot set this field. Verify: read-back shows `password_min_length` 8, and a 7-character signup is refused.
 - **Preview origin.** The sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Load the preview inside its embedding page once in a browser and copy the origin from the console line `Refused to frame … because an ancestor violates … frame-ancestors 'none'`. Set that exact origin, then restart the server. Verify: the iframe renders. Do not use a wildcard.
@@ -52,6 +54,8 @@ Supabase fields (Auth → SMTP Settings):
 - The current SPF record is `v=spf1 include:_spf.firebasemail.com include:_spf.mx.cloudflare.net -all` (read by DNS query on the date of writing). **Edit that one record to add Resend's `include:` value from the Resend dashboard. Keep both existing includes and keep `-all`.**
 - Do not publish a second `v=spf1` TXT record. Two SPF records make the domain fail SPF, which breaks Firebase mail as well as auth mail.
 - DMARC is `v=DMARC1; p=none; adkim=r; aspf=r`. Leave it as it is.
+- **SPF lookup budget.** SPF allows 10 DNS lookups per check, and each `include:` can expand to more. On the date of writing the walk counted 4 (`_spf.firebasemail.com`, `sendgrid.net`, `_spf.google.com`, `_spf.mx.cloudflare.net`). Recount after each new include. A permerror is the signal that the limit is crossed. It is not a silent pass: SPF does not pass, and receivers may treat the mail as unauthenticated. Under `p=none` nothing is rejected, so the damage shows in DMARC reports and in the Authentication-Results header, not in bounces.
+- **Existing issue to check.** `_spf.firebasemail.com` includes `sendgrid.net`, and `sendgrid.net` has no SPF record. Under RFC 7208 an include with no SPF record can produce a permerror for the whole check. This record belongs to Firebase's mail setup, not to this runbook, so verify it in the headers of a Firebase message before you change anything.
 
 Steps:
 
