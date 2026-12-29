@@ -17,7 +17,7 @@ const fsAdapter: TemplateFs = {
   read: (file) => readFileSync(file, 'utf8'),
 };
 
-function main(): void {
+async function main(): Promise<void> {
   const templates = loadTemplates(ROOT, fsAdapter);
   const problems: string[] = [];
   for (const template of templates) {
@@ -30,7 +30,7 @@ function main(): void {
   }
   const sources = templates.flatMap((template) => template.sources);
   const embedder = hashingEmbedder(256);
-  const index = buildIndex(sources, embedder);
+  const index = await buildIndex(sources, embedder);
   const covered = new Set(index.map((entry) => entry.skeleton.id));
   const expected = templates.flatMap((template) => template.manifest.sections);
   const uncovered = expected.filter((id) => !covered.has(id));
@@ -50,11 +50,14 @@ function main(): void {
   const queryIndex = process.argv.indexOf('--query');
   if (queryIndex !== -1 && process.argv[queryIndex + 1]) {
     const query = process.argv[queryIndex + 1];
-    const { hits, tokens } = phaseA(query, index, embedder);
+    const { hits, tokens } = await phaseA(query, index, embedder);
     console.log(`\nPhase A for "${query}" (${tokens} skeleton tokens):`);
     for (const hit of hits) console.log(`  ${hit.entry.skeleton.id}  similarity ${hit.similarity.toFixed(3)}  score ${hit.score.toFixed(3)}`);
   }
   if (problems.length > 0 || uncovered.length > 0) process.exitCode = 1;
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

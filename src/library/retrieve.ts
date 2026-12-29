@@ -51,7 +51,7 @@ export function rankScore(similarity: number, usageCount: number, lighthouse: nu
 }
 
 /** Builds retrieval entries from active sources. Non-active statuses are never retrievable. */
-export function buildIndex(sources: readonly ArtifactSource[], embedder: Embedder): IndexEntry[] {
+export async function buildIndex(sources: readonly ArtifactSource[], embedder: Embedder): Promise<IndexEntry[]> {
   const seen = new Set<string>();
   const entries: IndexEntry[] = [];
   for (const source of sources) {
@@ -65,7 +65,7 @@ export function buildIndex(sources: readonly ArtifactSource[], embedder: Embedde
       skeletonText,
       skeletonTokens: estimateTokens(skeletonText),
       // Embed the semantic fields only. The JSON keys (kind, tags, tree, ...) are shared by every skeleton and would dilute the signal.
-      embedding: embedder.embed([skeleton.id, ...skeleton.tags, ...skeleton.classes, skeleton.tree].join(' ')),
+      embedding: await embedder.embed([skeleton.id, ...skeleton.tags, ...skeleton.classes, skeleton.tree].join(' ')),
       body: source.body,
       bodyTokens: estimateTokens(source.body),
       usageCount: source.usageCount ?? 0,
@@ -87,8 +87,8 @@ export function contextPlan(index: readonly IndexEntry[]): ContextPlan {
   return { mode: indexTokens <= FULL_INDEX_CEILING_TOKENS ? 'full' : 'retrieve', indexTokens };
 }
 
-export function phaseA(query: string, index: readonly IndexEntry[], embedder: Embedder): { hits: Scored[]; tokens: number } {
-  const queryVector = embedder.embed(query);
+export async function phaseA(query: string, index: readonly IndexEntry[], embedder: Embedder): Promise<{ hits: Scored[]; tokens: number }> {
+  const queryVector = await embedder.embed(query);
   const ranked = index
     .map((entry) => {
       const similarity = Math.max(0, cosine(queryVector, entry.embedding));

@@ -11,7 +11,7 @@ let db: D1Database;
 let raw: Awaited<ReturnType<Miniflare['getD1Database']>>;
 const now = 1_800_000_000_000;
 const verifier = async (token: string) => token.startsWith('user-') ? `supabase:${token.slice(5)}` : null;
-const worker = createDeployApi({ verifyToken: verifier, now: () => now });
+const worker = createDeployApi({ verifyToken: verifier, now: () => now, cache: null });
 const request = (subdomain: unknown, token = 'user-alice', extra: RequestInit = {}) => new Request('https://api.catalystlab.tech/api/apps', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ subdomain }), ...extra });
 
 beforeAll(async () => {
@@ -109,14 +109,14 @@ describe('Phase 4 POST /api/apps on local D1', () => {
 
 describe('deploy API configuration faults are 503, not 401', () => {
   it('names the missing SUPABASE_URL instead of telling a signed-in user the session failed', async () => {
-    const response = await createDeployApi({ now: () => now }).fetch(request('cfg-url'), { DB: db });
+    const response = await createDeployApi({ now: () => now, cache: null }).fetch(request('cfg-url'), { DB: db });
     expect(response.status).toBe(503);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect((await response.json()).error).toContain('SUPABASE_URL');
   });
 
   it('names the missing publishable key when the URL is present', async () => {
-    const response = await createDeployApi({ now: () => now }).fetch(request('cfg-key'), { DB: db, SUPABASE_URL: 'https://abcdefghij.supabase.co' });
+    const response = await createDeployApi({ now: () => now, cache: null }).fetch(request('cfg-key'), { DB: db, SUPABASE_URL: 'https://abcdefghij.supabase.co' });
     expect(response.status).toBe(503);
     expect((await response.json()).error).toContain('SUPABASE_PUBLISHABLE_KEY');
   });

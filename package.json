@@ -27,7 +27,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/control-plane-db.ts reset",
     "db:plans": "tsx scripts/control-plane-db.ts plans",
-    "build": "vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+    "build": "tsx scripts/build-registry.ts --check && vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "test": "vitest run --sequence.shuffle",
     "test:coverage": "vitest run --coverage",
@@ -53,7 +53,9 @@
     "verify:deploy": "node scripts/verify-deployment.mjs",
     "index:artifacts": "tsx scripts/index-artifacts.ts",
     "eval:selection": "tsx scripts/eval-selection.ts",
-    "gates:static": "tsx scripts/gates-static.ts"
+    "gates:static": "tsx scripts/gates-static.ts",
+  "registry:build": "tsx scripts/build-registry.ts",
+  "registry:check": "tsx scripts/build-registry.ts --check"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

@@ -1,0 +1,136 @@
+{
+  "portfolio for a photographer": {
+    "intent": {
+      "raw": {
+        "preset": "minimal",
+        "color": {
+          "brand": "#1d4ed8"
+        },
+        "type": {
+          "display": "Georgia, serif"
+        },
+        "radius": "sm"
+      },
+      "tokensIn": 240,
+      "tokensOut": 60
+    },
+    "content": {
+      "slots": {
+        "headline": "Ana Ruiz, photographer",
+        "sub": "Weddings and portraits in Dhaka.",
+        "body": "Twelve years behind the lens.",
+        "cta": "Book a session",
+        "eyebrow": "Photographer",
+        "title": "Selected work",
+        "aboutHeadline": "About Ana",
+        "contactHeadline": "Start a project",
+        "submit": "Send",
+        "legal": "Ana Ruiz, Dhaka.",
+        "imageAlt": "Ana Ruiz at work",
+        "portraitAlt": "Ana Ruiz smiling"
+      },
+      "tokensIn": 520,
+      "tokensOut": 280,
+      "lists": {
+        "projects": [
+          {
+            "alt": "Wedding couple at dusk",
+            "caption": "Wedding in Dhaka"
+          },
+          {
+            "alt": "Portrait in window light",
+            "caption": "Portrait session"
+          },
+          {
+            "alt": "Street scene in the rain",
+            "caption": "Natural light study"
+          }
+        ],
+        "links": [
+          {
+            "label": "Work"
+          },
+          {
+            "label": "Contact"
+          }
+        ]
+      }
+    },
+    "polish": {
+      "replacements": {
+        "body": "Twelve years behind the lens, mostly in natural light."
+      },
+      "tokensIn": 380,
+      "tokensOut": 220
+    }
+  },
+  "a landing page for a waitlist": {
+    "intent": {
+      "raw": {
+        "preset": "playful",
+        "color": {
+          "accent": "#f59e0b"
+        },
+        "motion": "expressive"
+      },
+      "tokensIn": 230,
+      "tokensOut": 55
+    },
+    "content": {
+      "slots": {
+        "headline": "Join the waitlist",
+        "sub": "Plan launches for your team in one place.",
+        "ctaHeadline": "Be first to launch",
+        "waitlistHeadline": "Get early access",
+        "label": "Email",
+        "submit": "Join",
+        "legal": "Catalyst Lab, Dhaka."
+      },
+      "tokensIn": 300,
+      "tokensOut": 40,
+      "lists": {
+        "features": [
+          {
+            "title": "Shared plans",
+            "body": "One plan that everyone can read."
+          },
+          {
+            "title": "Clear owners",
+            "body": "Every task has one person responsible."
+          },
+          {
+            "title": "Calm updates",
+            "body": "Changes reach the team without a meeting."
+          }
+        ]
+      }
+    },
+    "polish": {
+      "replacements": {},
+      "tokensIn": 90,
+      "tokensOut": 5
+    }
+  },
+  "a blog about bread": {
+    "intent": {
+      "raw": {
+        "preset": "playful-ish-invalid",
+        "color": {
+          "brand": "not-hex"
+        }
+      },
+      "tokensIn": 200,
+      "tokensOut": 30
+    },
+    "content": {
+      "slots": {},
+      "tokensIn": 100,
+      "tokensOut": 5
+    },
+    "polish": {
+      "replacements": {},
+      "tokensIn": 40,
+      "tokensOut": 2
+    }
+  }
+}

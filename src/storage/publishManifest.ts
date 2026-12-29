@@ -43,6 +43,8 @@ export function publishPath(value: unknown): string | null {
   if (typeof value !== 'string' || !value || value.length > 512 || value.startsWith('/') || /[\\\u0000-\u001f\u007f%?#:]/.test(value)) return null;
   const parts = value.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || part.trim() !== part || part.endsWith('.'))) return null;
+  // The __ prefix is reserved for the platform (for example /__forms/). A file there would never be served, so refuse it at upload.
+  if (parts[0].startsWith('__')) return null;
   return value;
 }
 

@@ -44,6 +44,20 @@
     "props": {},
     "variantOf": null
   },
+  "section.waitlist.form": {
+    "file": "waitlist.form.html",
+    "kind": "section",
+    "tags": [
+      "waitlist",
+      "form",
+      "email",
+      "signup",
+      "landing"
+    ],
+    "tree": "stack > [h2, form > [input, button]]",
+    "props": {},
+    "variantOf": null
+  },
   "section.footer.centered": {
     "file": "footer.centered.html",
     "kind": "section",

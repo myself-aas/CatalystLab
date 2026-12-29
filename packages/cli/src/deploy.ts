@@ -3,9 +3,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MANIFEST_CHUNK_SIZE, validVersionId } from '../../../src/storage/publishManifest';
-import { buildManifest, type BuiltManifest } from './manifest';
+import { buildManifest, buildManifestFromFiles, type BuiltManifest, type CollectedFile } from './manifest';
 
-export interface DeployOptions { source: string; api?: string; token?: string; appId?: string; subdomain?: string; versionId?: string; entry?: string; manifest?: string; precompressDir?: string; dryRun?: boolean; concurrency?: number; fetch?: typeof fetch }
+export interface DeployOptions { source: string; api?: string; token?: string; appId?: string; subdomain?: string; versionId?: string; entry?: string; templateId?: string; manifest?: string; precompressDir?: string; dryRun?: boolean; concurrency?: number; fetch?: typeof fetch }
+/** Everything except the source: the in-memory variant of deploy(). */
+export type DeployTreeOptions = Omit<DeployOptions, 'source' | 'precompressDir'>;
 export interface DeployResult { appId: string; versionId: string; status: string; requests: number; manifest: BuiltManifest['manifest'] }
 
 interface ApiResult { ok?: boolean; error?: string; app?: { id: string }; version?: { id: string; status: string }; [key: string]: unknown }
@@ -40,6 +42,16 @@ export async function deploy(options: DeployOptions): Promise<DeployResult | Bui
   if (options.precompressDir && (path.resolve(options.precompressDir) === input || path.resolve(options.precompressDir).startsWith(`${input}${path.sep}`))) throw new Error('Precompression output must be outside the input directory.');
   if (options.manifest && (path.resolve(options.manifest) === input || path.resolve(options.manifest).startsWith(`${input}${path.sep}`))) throw new Error('Manifest output must be outside the input directory.');
   const built = await buildManifest(input, { entry: options.entry, precompressDir: options.precompressDir });
+  return publishBuilt(built, options);
+}
+
+/** Publishes files already in memory (for example a rendered site). The same validation and API calls as deploy(). */
+export async function deployTree(files: CollectedFile[], options: DeployTreeOptions): Promise<DeployResult | BuiltManifest> {
+  const built = await buildManifestFromFiles(files, { entry: options.entry });
+  return publishBuilt(built, options);
+}
+
+async function publishBuilt(built: BuiltManifest, options: DeployTreeOptions): Promise<DeployResult | BuiltManifest> {
   if (options.manifest) { await mkdir(path.dirname(path.resolve(options.manifest)), { recursive: true }); await writeFile(options.manifest, `${JSON.stringify(built.manifest, null, 2)}\n`); }
   if (options.dryRun) return built;
   if (!options.token) throw new Error('Set CATALYSTLAB_TOKEN to a Supabase user access token.');
@@ -60,7 +72,7 @@ export async function deploy(options: DeployOptions): Promise<DeployResult | Bui
   }
   const versionId = options.versionId ?? randomUUID();
   const groups = chunks(built.manifest.files, MANIFEST_CHUNK_SIZE);
-  const registration = await request(`/api/apps/${appId}/versions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId, entry: built.manifest.entry, fileCount: built.manifest.fileCount, sizeBytes: built.manifest.sizeBytes, chunkIndex: 0, files: groups[0] }) });
+  const registration = await request(`/api/apps/${appId}/versions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId, entry: built.manifest.entry, ...(options.templateId ? { templateId: options.templateId } : {}), fileCount: built.manifest.fileCount, sizeBytes: built.manifest.sizeBytes, chunkIndex: 0, files: groups[0] }) });
   if (registration.version?.id !== versionId) throw new Error('Version registration response did not match the requested ID.');
   for (let index = 1; index < groups.length; index++) await request(`/api/apps/${appId}/versions/${versionId}/manifest`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chunkIndex: index, files: groups[index] }) });
   let next = 0; let failure: unknown;
@@ -89,6 +101,7 @@ Options:
   --subdomain LABEL       Create a pending app before publishing
   --version-id UUID       Stable ID for idempotent retries
   --entry PATH            Entry HTML (default: index.html)
+  --template-id ID        Template the site was built from; enables its contrast and budget gates
   --api URL               Default: https://api.catalystlab.tech
   --concurrency N         File uploads in parallel, 1–16 (default: 6)
   --manifest FILE         Write the validated manifest JSON outside the input
@@ -111,6 +124,7 @@ export function parseArgs(args: string[]): DeployOptions {
       else if (key === 'subdomain') options.subdomain = value;
       else if (key === 'version-id') options.versionId = value;
       else if (key === 'entry') options.entry = value;
+      else if (key === 'template-id') options.templateId = value;
       else if (key === 'api') options.api = value;
       else if (key === 'manifest') options.manifest = value;
       else if (key === 'precompress-dir') options.precompressDir = value;

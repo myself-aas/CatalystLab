@@ -9,6 +9,7 @@
     { "template": "static.landing.v1", "need": "a centered product headline with a call to action", "expect": "section.hero.centered" },
     { "template": "static.landing.v1", "need": "a row of feature cards", "expect": "section.features.cards" },
     { "template": "static.landing.v1", "need": "a final call to action banner", "expect": "section.cta.banner" },
+    { "template": "static.landing.v1", "need": "a box where visitors leave their email to hear when it launches", "expect": "section.waitlist.form" },
     { "template": "static.landing.v1", "need": "a centered footer with legal links", "expect": "section.footer.centered" },
     { "template": "static.blog.v1", "need": "the blog title and tagline at the top", "expect": "section.masthead.blog" },
     { "template": "static.blog.v1", "need": "a list of recent posts", "expect": "section.post.list" },

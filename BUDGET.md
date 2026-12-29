@@ -95,3 +95,32 @@ The prior plan’s workload assumptions remain illustrative: 10 page views/tenan
 - **Usage floor and lighthouse factor:** usage is floored at 1 in `log(1 + usage_count)` (accepted). `lighthouse_factor` is an assumption (accepted) and is **revisable** once real Lighthouse data exists.
 - **Templates (Phase 11 first output):** `templates/static.landing.v1`, `static.portfolio.v1`, `static.blog.v1`. Each has a manifest, wireframe, tokens with three variants, and section sources; 13 sections in total, all indexed. Each variant meets WCAG AA (4.5) for body and button text. The Phase 13 gates are not built, so the Phase 11 acceptance is not fully met either.
 - **Not built:** `scripts/index-artifacts.ts` writes `dist/artifact-index.json` only; there is no D1 write path into `artifacts`.
+
+## Workers AI — generation and embeddings (Phase 12)
+
+Catalogue check recorded at commit 055ae1fc (committed 2026-12-29T06:29:02Z). Prices are as quoted on that date.
+
+- **Allocation:** 10,000 Neurons per day, resetting 00:00 UTC. When it is used up, operations fail (no overage on Free). Source: Cloudflare Workers AI pricing page, as quoted by third-party copies. The official page was not fetched directly from this sandbox.
+- **Generation model:** `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. Confirmed present in the account's Workers AI catalogue. Its price is $0.293 per M input and $2.253 per M output, which the pricing copy gives as 26,668 and 204,805 Neurons per M.
+- **Embedding model:** `@cf/baai/bge-small-en-v1.5`. Confirmed present. About 1,841 Neurons per M input tokens.
+- **Model IDs previously used were wrong.** `@cf/meta/llama-3.1-8b-instruct-fp8-fast` and `-fast` are not in the catalogue. They are not used.
+
+### Generation budget
+
+Three model calls per generation. At an assumed 1,000 input and 400 output tokens per call:
+
+- one call ≈ 26.7 + 81.9 ≈ 109 Neurons
+- one generation ≈ 330 Neurons
+- **≈ 30 generations per day** on the 10,000-Neuron allocation
+
+The assumed token counts are not measured. Replace them with observed `usage` figures once the first live calls have run, and recompute.
+
+### Embeddings
+
+One call per captured section, a small fraction of a generation's cost.
+
+### When the allocation is used up
+
+`/api/generate` answers 503 with `Retry-After: 300` and records nothing. Capture after activation draws on the same allocation.
+
+This is now the tightest constraint in the system. It is a daily count, shared by every tenant.

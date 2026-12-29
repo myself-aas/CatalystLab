@@ -45,7 +45,7 @@ describe('Phase 2 local D1 control plane', () => {
     expect(query('SELECT apps.id, versions.id AS version_id FROM apps JOIN versions ON versions.id = apps.current_version WHERE apps.subdomain = \'demo\';')[0].results).toEqual([{ id: 'demo-app', version_id: 'demo-v1' }]);
     expect(query("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%' ORDER BY name;")[0].results).toEqual([
       { name: 'idx_apps_subdomain' }, { name: 'idx_artifacts_retrieve' }, { name: 'idx_connections_expiry' },
-      { name: 'idx_connections_owner' }, { name: 'idx_generations_prompt' }, { name: 'idx_targets_app' },
+      { name: 'idx_connections_owner' }, { name: 'idx_form_submissions_app_time' }, { name: 'idx_generations_prompt' }, { name: 'idx_targets_app' },
     ]);
     const plans = run('scripts/control-plane-db.ts', ['plans', '--persist-to', temporary]);
     const exactRouting = "EXPLAIN QUERY PLAN SELECT id, current_version FROM apps WHERE subdomain='x' AND status='live'";

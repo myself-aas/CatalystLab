@@ -6,8 +6,18 @@
 export interface Embedder {
   readonly name: string;
   readonly dimensions: number;
-  embed(text: string): Float32Array;
+  /**
+   * Cosine at or above which a candidate is merged into an existing artifact as a variant. A property of the embedder,
+   * because it depends on how the vectors behave: a feature-hashing embedder scores distinct sections with the same
+   * shape around 0.95, so only near-exact duplicates are safe to merge. A semantic model needs a lower value.
+   */
+  readonly similarityThreshold: number;
+  /** Async because a hosted model (Workers AI) is. The hashing embedder resolves immediately. */
+  embed(text: string): Promise<Float32Array>;
 }
+
+/** Near-exact only. See Embedder.similarityThreshold. Not a calibrated retrieval setting. */
+export const HASHING_SIMILARITY_THRESHOLD = 0.99;
 
 /** Function words carry no retrieval signal and would otherwise add noise to every query. */
 const STOPWORDS = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'the', 'to', 'with']);
@@ -29,7 +39,8 @@ export function hashingEmbedder(dimensions = 256): Embedder {
   return {
     name: `hashing-${dimensions}`,
     dimensions,
-    embed(text: string): Float32Array {
+    similarityThreshold: HASHING_SIMILARITY_THRESHOLD,
+    async embed(text: string): Promise<Float32Array> {
       const vector = new Float32Array(dimensions);
       const words = (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((word) => !STOPWORDS.has(word));
       for (const word of words) {

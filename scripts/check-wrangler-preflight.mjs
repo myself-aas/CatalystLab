@@ -74,6 +74,16 @@ export function r2Problem(config, name) {
 }
 
 /** tenant-router production config. Empty array means pass. */
+/** RATE_LIMITER must be a top-level production binding (not only env.local). namespace_id is a positive-integer string; simple.period is 10 or 60. */
+export function rateLimiterProblem(config, name) {
+  const entry = (Array.isArray(config.ratelimits) ? config.ratelimits : []).find((item) => item?.name === 'RATE_LIMITER');
+  if (!entry) return `${name}: no top-level ratelimits entry named \"RATE_LIMITER\" (production); env.local alone is not enough.`;
+  const id = String(entry.namespace_id ?? '');
+  if (!/^[1-9]\d*$/.test(id)) return `${name}: RATE_LIMITER namespace_id \"${id}\" must be a positive integer string.`;
+  if (![10, 60].includes(entry.simple?.period)) return `${name}: RATE_LIMITER simple.period must be 10 or 60, found \"${entry.simple?.period ?? '(unset)'}\".`;
+  return null;
+}
+
 export function checkTenantRouterConfig(config) {
   const problems = [];
   const name = 'tenant-router';
@@ -84,6 +94,7 @@ export function checkTenantRouterConfig(config) {
   const urlProblem = supabaseUrlProblem(vars, name); if (urlProblem) problems.push(urlProblem);
   const services = Array.isArray(config.services) ? config.services : [];
   if (!services.some((entry) => entry?.binding === 'MARKETING')) problems.push(`${name}: no MARKETING service binding.`);
+  const rl = rateLimiterProblem(config, name); if (rl) problems.push(rl);
   return problems;
 }
 

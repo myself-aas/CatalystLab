@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script with no type declarations
-import { checkDatabaseAgreement, checkDeployApiConfig, checkMigrationConfig, checkTenantRouterConfig, keepVarsWarnings, parseJsonc } from '../../../scripts/check-wrangler-preflight.mjs';
+import { checkDatabaseAgreement, checkDeployApiConfig, checkMigrationConfig, checkTenantRouterConfig, rateLimiterProblem, keepVarsWarnings, parseJsonc } from '../../../scripts/check-wrangler-preflight.mjs';
 
 const UUID = '3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b';
 const URL_OK = 'https://abcdefghij.supabase.co';
@@ -9,6 +9,7 @@ const db = { binding: 'DB', database_name: 'clab-control-plane', database_id: UU
 const router = (overrides: Record<string, unknown> = {}) => ({
   vars: { ASSET_STORE: 'supabase', SUPABASE_URL: URL_OK },
   services: [{ binding: 'MARKETING', service: 'catalystlab' }],
+  ratelimits: [{ name: 'RATE_LIMITER', namespace_id: '1001', simple: { limit: 60, period: 60 } }],
   d1_databases: [db],
   ...overrides,
 });
@@ -111,3 +112,25 @@ describe('migration config and cross-config agreement', () => {
   });
 });
 
+
+describe('RATE_LIMITER is a top-level production binding', () => {
+  const rl = (entry: Record<string, unknown>) => ({ ratelimits: [{ name: 'RATE_LIMITER', namespace_id: '1001', simple: { limit: 60, period: 60 }, ...entry }] });
+  it('passes with a positive-integer namespace and period 60', () => {
+    expect(rateLimiterProblem(rl({}), 'tenant-router')).toBeNull();
+  });
+  it('fails when the binding exists only under env.local (no top-level entry)', () => {
+    expect(rateLimiterProblem({ env: { local: rl({}) } }, 'tenant-router')).toMatch(/no top-level ratelimits entry/);
+  });
+  it('fails on a non-integer or zero namespace_id', () => {
+    for (const id of ['', '0', '01x', 'abc', '-3']) expect(rateLimiterProblem(rl({ namespace_id: id }), 'tenant-router')).toMatch(/positive integer/);
+  });
+  it('accepts period 10 or 60 only', () => {
+    expect(rateLimiterProblem(rl({ simple: { limit: 5, period: 10 } }), 'tenant-router')).toBeNull();
+    expect(rateLimiterProblem(rl({ simple: { limit: 5, period: 30 } }), 'tenant-router')).toMatch(/period must be 10 or 60/);
+  });
+  it('is part of checkTenantRouterConfig', () => {
+    const { ratelimits: _omit, ...rest } = router() as Record<string, unknown>;
+    const problems = checkTenantRouterConfig({ ...rest, env: { local: rl({}) } });
+    expect(problems.some((p: string) => /RATE_LIMITER/.test(p))).toBe(true);
+  });
+});

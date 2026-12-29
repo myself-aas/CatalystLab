@@ -1,7 +1,9 @@
-<section class="contact" id="contact" data-section="section.contact.form">
+<section class="contact" id="contact" data-section="section.contact.form" data-form="contact">
   <style>.contact{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text)}.contact form{display:grid;gap:var(--space-4);max-width:var(--measure-narrow)}.contact input,.contact textarea{font:inherit;padding:var(--space-3);border:var(--border-width) solid var(--color-muted);border-radius:var(--radius-md)}.contact button{padding:var(--space-3) var(--space-5);background:var(--color-brand);color:var(--color-bg);border:0;border-radius:var(--radius-md)}</style>
-  <h2>{{headline}}</h2>
+  <h2>{{contactHeadline}}</h2>
   <form action="{{endpoint}}" method="post">
+    <input type="hidden" name="next" value="{{pagePath}}">
+    <p hidden><label>Leave this field empty <input name="_gotcha" tabindex="-1" autocomplete="off"></label></p>
     <label>Name <input name="name" autocomplete="name" required></label>
     <label>Email <input type="email" name="email" autocomplete="email" required></label>
     <label>Message <textarea name="message" rows="5" required></textarea></label>

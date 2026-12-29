@@ -14,7 +14,7 @@
     },
     {
       "id": "posts",
-      "component": "list.posts",
+      "component": "post.list",
       "repeat": {
         "source": "content.posts",
         "min": 3,

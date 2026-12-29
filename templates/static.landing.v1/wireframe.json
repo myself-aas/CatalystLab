@@ -15,7 +15,7 @@
     },
     {
       "id": "features",
-      "component": "grid.cards",
+      "component": "features.cards",
       "repeat": {
         "source": "content.features",
         "min": 3,
@@ -29,6 +29,11 @@
         "headline": "text",
         "cta": "button"
       }
+    },
+    {
+      "id": "waitlist",
+      "component": "waitlist.form",
+      "capability": "needsApi"
     },
     {
       "id": "footer",

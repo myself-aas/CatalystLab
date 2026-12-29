@@ -1,6 +1,6 @@
 {
   "id": "static.portfolio.v1",
-  "category": "static",
+  "category": "static_form",
   "subcategory": "portfolio",
   "variants": [
     "minimal",
@@ -9,7 +9,7 @@
   ],
   "capabilities": {
     "spa": false,
-    "needsApi": false,
+    "needsApi": true,
     "needsDb": false,
     "needsAuth": false
   },

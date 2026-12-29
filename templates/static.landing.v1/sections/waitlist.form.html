@@ -1,0 +1,10 @@
+<section class="waitlist" id="waitlist" data-section="section.waitlist.form" data-form="waitlist">
+  <style>.waitlist{padding:var(--space-section) var(--space-gutter);background:var(--color-bg);color:var(--color-text);text-align:center}.waitlist h2{font-family:var(--font-display);color:var(--color-brand);margin:0 0 var(--space-6)}.waitlist form{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--space-3);max-width:var(--measure-narrow);margin:0 auto}.waitlist input{font:inherit;padding:var(--space-3);border:var(--border-width) solid var(--color-muted);border-radius:var(--radius-md);min-width:0;flex:1 1 var(--card-min)}.waitlist button{padding:var(--space-3) var(--space-6);background:var(--color-brand);color:var(--color-bg);border:0;border-radius:var(--radius-md)}</style>
+  <h2>{{waitlistHeadline}}</h2>
+  <form action="{{endpoint}}" method="post">
+    <input type="hidden" name="next" value="{{pagePath}}">
+    <p hidden><label>Leave this field empty <input name="_gotcha" tabindex="-1" autocomplete="off"></label></p>
+    <label>{{label}} <input type="email" name="email" autocomplete="email" required></label>
+    <button type="submit">{{submit}}</button>
+  </form>
+</section>
