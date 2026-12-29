@@ -33,12 +33,35 @@ Do not share the first public link until all four are closed.
 - **Preview origin.** The sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Load the preview inside its embedding page once in a browser and copy the origin from the console line `Refused to frame … because an ancestor violates … frame-ancestors 'none'`. Set that exact origin, then restart the server. Verify: the iframe renders. Do not use a wildcard.
 - **CI secrets.** Confirm `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) are set as GitHub secrets or variables. `deploy.yml` already fails the build before `npm run build` when they are missing, so a missing value stops a deploy and does not ship a broken bundle. The agent could not read them (403).
 
-## Auth email — SMTP (blocks testing)
+## Auth email — SMTP via Resend (blocks testing)
 
-Supabase sends auth email through its built-in sender while `smtp_host` is null. The built-in sender is capped at **2 emails per hour**, so the third signup in an hour gets no confirmation email. This looks like "email is broken" but is the free sender being throttled. Test one user at a time, or configure custom SMTP first.
+Supabase's built-in sender is for testing only and capped at **2 emails per hour** while `smtp_host` is null. The third signup in an hour gets no confirmation email. That looks like "email is broken" but is the throttled built-in sender.
 
-- Action: set custom SMTP in the dashboard (Auth › SMTP settings) with your provider's host, port, sender and credentials.
-- Verify: read-back shows `smtp_host` non-null, and a test signup receives its email.
+Resend's free plan (no card) allows 100 emails a day and 3,000 a month, on up to 3 domains. Its daily count resets at **00:00 UTC**, not 24 hours after your first send. Sent and received mail both count, and so does each extra recipient. Test sends count too.
+
+Supabase fields (Auth → SMTP Settings):
+
+    Host:     smtp.resend.com
+    Port:     465
+    Username: resend
+    Password: <Resend API key, entered in the dashboard only>
+    Sender:   noreply@catalystlab.tech
+
+**Domain verification comes first.** Resend will not send from `catalystlab.tech` until you verify it. Add the DKIM record it gives you in the Resend dashboard, and add its SPF include to the existing SPF record:
+
+- The current SPF record is `v=spf1 include:_spf.firebasemail.com include:_spf.mx.cloudflare.net -all` (read by DNS query on the date of writing). **Edit that one record to add Resend's `include:` value from the Resend dashboard. Keep both existing includes and keep `-all`.**
+- Do not publish a second `v=spf1` TXT record. Two SPF records make the domain fail SPF, which breaks Firebase mail as well as auth mail.
+- DMARC is `v=DMARC1; p=none; adkim=r; aspf=r`. Leave it as it is.
+
+Steps:
+
+1. Verify the domain in Resend and add the DKIM record it gives you.
+2. Edit the one SPF record as described above.
+3. Enter the four Supabase fields and save.
+4. Verify with a **real signup**, not a test send. A test send proves the credentials. A signup proves the whole path, including the confirmation link.
+5. Re-run the Firebase mail check you use today to confirm it still passes.
+
+- Verify: `smtp_host` is non-null in the config read-back, and a new signup gets its confirmation email with a working link.
 - Rollback: clear the SMTP fields. The built-in sender returns with its 2-per-hour cap.
 
 ## Current state (offline preflight, read-only)
