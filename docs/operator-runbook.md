@@ -118,10 +118,26 @@ One deploy turns on three things at once: routing, caching, and rate limiting. R
 | 1 | `https://anything.catalystlab.tech/__health` returns 200 with the new `buildSha`. Apex and `www` return 200. | Deploy landed |
 | 2 | `https://unknown.catalystlab.tech` returns 404 | Router works; no app exists yet |
 | 3 | Publish an app (Step 7). Its URL returns 200. | D1 routing works |
-| 4 | Repeat the same asset request. The second request is served from cache and does not reach origin. | Cache wiring works |
+| 4 | Read the app's egress counter, request one hashed asset, read it again, request it again, read it again. The first request must raise the counter. The second must leave it unchanged. | Cache wiring works (see the procedure below) |
 | 5 | 61 requests to one tenant within a minute: the 61st returns 429. | Limiter works |
 
-Check 4 is the one that catches the defect fixed in Step 8. If the second request reaches origin, `cache` is not wired, and you learn that in seconds rather than from an egress bill. **Open:** no response header currently marks a cache hit. Before the live run, choose an origin-side signal for check 4 (for example, a Supabase storage request count) and record it here.
+Check 4 is the one that catches the defect fixed in Step 8. If the second request reaches origin, `cache` is not wired, and you learn that in seconds rather than from an egress bill.
+
+**Check 4 procedure.** The signal is the `asset_usage` row that `D1AssetEgress` increments. It is written only when a request misses the cache and goes to origin (`CachedAssetStore.get` and `head` call `egress.begin` only after a cache hit has returned). No response header is needed, and none is sent.
+
+1. Pick a **hashed** asset of the app, for example `apps/<app_id>/<version>/assets/<name>.<hash>.js`. Only hashed, non-HTML assets are cached, so an unhashed file cannot prove this. `<app_id>` is the second path segment of the key.
+2. Read the counter for the app and the UTC day (production uses the default `day` period):
+
+       SELECT origin_misses, html_origin_misses, egress_bytes, html_egress_bytes
+       FROM asset_usage WHERE app_id = :app_id AND period = :today_utc;
+
+   No row means all zero. Record the reading.
+3. Request the asset. Read the counter again. It must **rise**. This is the positive control: it proves the counter moves for this asset. If it does not rise, the asset was already cached, so pick another hashed asset and start again.
+4. Request the same asset again. Read the counter. It must be **unchanged**. Unchanged proves the second request was served from cache and did not reach origin.
+
+Check 4 is a precise reading of the counter that protects the Supabase budget, which is the thing you care about. Caveats: the Cache API is per data center, so a second request that lands elsewhere misses and raises the counter. Repeat the sequence from the same location before you conclude. If the counter rises on every request, the cache is not holding entries; treat that as a failure. If `:today_utc` changes between readings, the counter moved to a new row; rerun.
+
+**Baseline timing.** The counter is per app, and the app does not exist before Step 7. So the baseline is the reading taken in step 2 above, after the app is published (check 3) and immediately before the first request of check 4. Do not use a reading from earlier testing as the baseline; an existing non-zero value would make "unchanged" pass for the wrong reason.
 
 ## Step 7 — First tenant
 
