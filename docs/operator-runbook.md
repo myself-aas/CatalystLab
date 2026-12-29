@@ -36,6 +36,13 @@ Order: Supabase first is a convenience, not a requirement. It unblocks signup te
 - **Preview origin.** `assumed`: the sandbox preview is blocked from framing until `PREVIEW_FRAME_ANCESTORS` names its parent. Open the preview inside its embedding page and read the browser console. The CSP violation names the blocked parent origin. Copy that origin exactly, with no wildcard. Set it, then restart the server. Verify: the iframe renders.
 - **CI secrets.** Confirm `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY`) are set as GitHub secrets or variables. `deploy.yml` already fails the build before `npm run build` when they are missing, so a missing value stops a deploy and does not ship a broken bundle. The agent could not read them (403).
 
+## Supabase project pausing (before auth goes live)
+
+- `verified`: Supabase pauses Free-plan projects after about a week of low database activity, and sends a warning about a week before. Paid plans are not paused. Source: Supabase's project-pausing docs (updated 2026-09-22).
+- `verified`: the project `kkmexaevkpwdobxbzbff` is `ACTIVE_HEALTHY` (read 2026-12-24). Its plan is not shown by the connector, so `assumed` Free until the dashboard confirms it.
+- `assumed`: a ping to `/auth/v1/health` keeps the project active. Supabase counts database activity, and that endpoint is served by GoTrue, not Postgres. Reports also describe a keep-alive that called a database function and still got a pause warning. Do not rely on the auth health ping.
+- Options, in order of how certain they are: upgrade the project to a paid plan (certain: paid projects are not paused); a keep-alive that runs a real query through the REST API, which needs a small migration on the production project and an operator decision; a weekly dashboard visit (manual, and only a reminder).
+
 ## Auth email — SMTP via Resend (blocks testing)
 
 The configured send limit on the built-in sender is 2 emails per hour (`verified`: `rate_limit_email_sent` is 2 in the live config, read 2026-12-24). That is not enough for real signups: the third signup in an hour gets no confirmation email. Whether Supabase documents the built-in sender as testing-only is `assumed`; check Supabase's docs before quoting it.
