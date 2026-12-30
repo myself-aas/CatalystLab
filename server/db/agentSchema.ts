@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import type { AgentManifest } from '../../src/agents/manifest';
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -74,4 +74,93 @@ export const auditEvents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('audit_events_workspace_created_at_idx').on(table.workspaceId, table.createdAt)],
+);
+
+export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
+
+export type RunErrorCode =
+  | 'missing_value' | 'tool_failed' | 'model_failed' | 'outcome_unknown'
+  | 'step_limit' | 'token_limit' | 'approval_expired' | 'approval_mismatch';
+
+export type RunEventType =
+  | 'step_started' | 'step_finished' | 'tool_retry'
+  | 'approval_requested' | 'approval_decided' | 'run_finished';
+
+export type ToolCallStatus = 'started' | 'succeeded' | 'failed';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'cancelled';
+
+export const executionRuns = pgTable(
+  'execution_runs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    version: integer('version'),
+    manifest: jsonb('manifest').$type<AgentManifest>().notNull(),
+    mode: text('mode').$type<'simulation'>().notNull().default('simulation'),
+    status: text('status').$type<RunStatus>().notNull().default('queued'),
+    currentNodeId: text('current_node_id'),
+    state: jsonb('state').$type<Record<string, string>>().notNull().default({}),
+    steps: integer('steps').notNull().default(0),
+    tokensUsed: integer('tokens_used').notNull().default(0),
+    errorCode: text('error_code').$type<RunErrorCode>(),
+    errorMessage: text('error_message'),
+    output: text('output'),
+    leaseToken: text('lease_token'),
+    leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    startedBy: text('started_by').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('execution_runs_workspace_status_idx').on(table.workspaceId, table.status),
+    index('execution_runs_agent_started_at_idx').on(table.agentId, table.startedAt),
+  ],
+);
+
+export const runEvents = pgTable(
+  'run_events',
+  {
+    runId: text('run_id').notNull().references(() => executionRuns.id, { onDelete: 'restrict' }),
+    seq: integer('seq').notNull(),
+    type: text('type').$type<RunEventType>().notNull(),
+    nodeId: text('node_id'),
+    detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.runId, table.seq] })],
+);
+
+export const runToolCalls = pgTable(
+  'run_tool_calls',
+  {
+    idempotencyKey: text('idempotency_key').primaryKey(),
+    runId: text('run_id').notNull().references(() => executionRuns.id, { onDelete: 'restrict' }),
+    nodeId: text('node_id').notNull(),
+    toolId: text('tool_id').notNull(),
+    status: text('status').$type<ToolCallStatus>().notNull().default('started'),
+    result: text('result'),
+    inputHash: text('input_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('run_tool_calls_run_id_idx').on(table.runId)],
+);
+
+export const approvals = pgTable(
+  'approvals',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id').notNull().references(() => executionRuns.id, { onDelete: 'restrict' }),
+    nodeId: text('node_id').notNull(),
+    inputHash: text('input_hash').notNull(),
+    summary: text('summary').notNull(),
+    status: text('status').$type<ApprovalStatus>().notNull().default('pending'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    decidedBy: text('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('approvals_run_node_unique').on(table.runId, table.nodeId)],
 );
