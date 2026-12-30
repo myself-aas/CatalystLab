@@ -1,11 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { AgentDetail } from '../../agents/apiTypes';
+import useSWR from 'swr';
+import type { AgentDetail, RunDetail } from '../../agents/apiTypes';
+import { labFetcher } from '../labApi';
 import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
 import { OutlineEditor } from './OutlineEditor';
+import { RunPanel } from './RunPanel';
 import { useAgentDraft } from './useAgentDraft';
 import { VersionPanel } from './VersionPanel';
+
+const GraphView = lazy(() => import('./GraphView').then((module) => ({ default: module.GraphView })));
+
+interface RunDetailResponse { ok: boolean; run: RunDetail }
 
 type StudioPanel = 'outline' | 'inspector' | 'run';
 const STUDIO_PANELS: readonly StudioPanel[] = ['outline', 'inspector', 'run'];
@@ -33,14 +40,7 @@ function useNarrowStudio() {
   return narrow;
 }
 
-function RunPlaceholder() {
-  return (
-    <section className="studio-panel" aria-label="Run">
-      <h2 className="type-heading-2">Run</h2>
-      <p className="studio-panel-note">Simulation controls arrive in the next slice.</p>
-    </section>
-  );
-}
+
 
 /**
  * The per-agent editor: outline + inspector + issues + versions. At narrow
@@ -52,6 +52,26 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   const narrow = useNarrowStudio();
   const [panel, setPanel] = useState<StudioPanel>('outline');
   const panelTabs = useRef<Partial<Record<StudioPanel, HTMLButtonElement | null>>>({});
+  const [runId, setRunId] = useState<string | null>(null);
+  const [tabVisible, setTabVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const update = () => setTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  // Poll an active run once a second; stop at a settled status, while the
+  // tab is hidden, or when no run is selected.
+  const { data: runData } = useSWR<RunDetailResponse>(
+    runId ? [`/api/agents/${encodeURIComponent(agent.id)}/runs/${encodeURIComponent(runId)}`, owner] as const : null,
+    ([url]) => labFetcher<RunDetailResponse>(url),
+    {
+      refreshInterval: (latest) => {
+        const status = latest?.run?.status;
+        return tabVisible && (status === 'queued' || status === 'running') ? 1000 : 0;
+      },
+    },
+  );
+  const run = runData?.run ?? null;
 
   function navigatePanels(event: React.KeyboardEvent, current: StudioPanel) {
     const index = STUDIO_PANELS.indexOf(current);
@@ -69,9 +89,18 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
 
   const saveText = draft.save.status === 'saved' ? 'Saved' : draft.save.status === 'saving' ? 'Saving changes…' : 'Could not save';
 
-  const outlinePanel = <OutlineEditor draft={draft} />;
+  const outlinePanel = (
+    <>
+      <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
+        <GraphView manifest={draft.manifest} run={run} selectedId={draft.selectedId} onSelect={draft.select} />
+      </Suspense>
+      <OutlineEditor draft={draft} />
+    </>
+  );
   const inspectorPanel = <NodeInspector draft={draft} />;
-  const runPanel = <RunPlaceholder />;
+  const runPanel = (
+    <RunPanel draft={draft} agentId={agent.id} owner={owner} run={run} runId={runId} onRunIdChange={setRunId} />
+  );
   const belowPanels = (
     <>
       <IssueList draft={draft} />

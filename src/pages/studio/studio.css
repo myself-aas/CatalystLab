@@ -658,3 +658,115 @@
     margin-left: 0;
   }
 }
+
+/* Run panel (Plan 01 Task 14). */
+
+.studio-simulation-notice {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--color-amber-deep);
+  border-radius: 0.65rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  font: 700 0.75rem var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.studio-run-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.studio-run-start,
+.studio-run-cancel {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  margin-top: 0.4rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  cursor: pointer;
+  font: 700 0.75rem var(--font-sans);
+}
+
+.studio-run-start:hover,
+.studio-run-cancel:hover {
+  border-color: var(--color-signal);
+}
+
+.studio-run-start:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.studio-run-status {
+  margin: 1rem 0;
+}
+
+.studio-run-error {
+  margin: 1rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--color-amber-deep);
+  border-radius: 0.65rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.studio-run-output-block {
+  margin-top: 1rem;
+}
+
+.studio-run-output {
+  margin: 0.4rem 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--color-ink);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.studio-run-history {
+  margin-top: 1.25rem;
+}
+
+.studio-run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-run-list button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.6rem;
+  color: var(--color-ink-soft);
+  background: var(--color-paper);
+  cursor: pointer;
+  font: 600 0.75rem var(--font-sans);
+  text-align: left;
+}
+
+.studio-run-list button:hover {
+  border-color: var(--color-signal);
+}
+
+.studio-run-list button[aria-pressed="true"] {
+  border-color: var(--color-signal);
+  color: var(--color-ink);
+}
