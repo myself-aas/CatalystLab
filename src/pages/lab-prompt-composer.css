@@ -63,8 +63,10 @@
 .lab-prompt-note { color: var(--color-mist-dim); }
 .lab-prompt-error { color: var(--color-fail-bench); }
 @media (max-width: 700px) {
-  .lab-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.75rem; }
-  .lab-prompt-composer-heading { align-items: flex-start; flex-direction: column; }
+  .lab-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.625rem; }
+  .lab-prompt-composer-heading { align-items: flex-start; flex-direction: column; margin-bottom: 0.5rem; }
+  .lab-prompt-label { margin-bottom: 0.35rem; }
+  .lab-prompt-context-toggle { margin-top: 0.5rem; }
   .lab-build-mode-control { align-items: center; flex-direction: row; }
   .lab-prompt-context-toggle { flex-wrap: wrap; gap: 0 0.4rem; max-width: 100%; }
   .lab-prompt-context-toggle small { flex-basis: 100%; padding-left: 1.1rem; }

@@ -1067,8 +1067,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2rem;
+  height: 2rem;
   flex: none;
   padding: 0;
   border: 1px solid transparent;
@@ -1079,6 +1079,7 @@
 .ai-prompt-box__action:active:not(:disabled) { transform: scale(0.94); }
 .ai-prompt-box__action.has-content { background: var(--apb-accent); color: var(--apb-on-accent); }
 .ai-prompt-box__action.has-content:hover:not(:disabled) { background: var(--apb-accent-strong); }
+.ai-prompt-box--light .ai-prompt-box__action { width: 2.75rem; height: 2.75rem; }
 .ai-prompt-box__action.is-loading { background: var(--apb-text); color: var(--apb-surface); }
 .ai-prompt-box__action.is-recording { background: transparent; color: var(--apb-danger); }
 .ai-prompt-box__action.is-recording:hover:not(:disabled) { background: color-mix(in srgb, var(--apb-danger) 14%, transparent); }
