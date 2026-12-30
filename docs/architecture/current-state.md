@@ -1,0 +1,71 @@
+# CatalystLab architecture — current state (Agent Platform Plan 01)
+
+Recorded during Plan 01, Task 1. This is the measured baseline the agent-platform
+refactor starts from; `docs/current-state.md` (the pre-existing control-plane
+record) is unchanged apart from a pointer to this file.
+
+Baseline commit: `3e1340e` (PR #114 merged 2026-12-30; local `main`, `origin/main`
+and the working branch all at that commit, clean tree, `wrangler.jsonc` present).
+
+## Command results from Task 1
+
+Measured 2026-12-30 in the Linux sandbox used for this refactor
+(Node v22.22.3 — the repo pins Node 24 in `.nvmrc`/`engines`; `npm ci` installed
+681 packages with an `EBADENGINE` warning only). The plan's Windows measurements
+are listed alongside, because they are the failures Task 1's fixes target on the
+owner's Windows machine; they **did not reproduce** here and are not claimed as
+re-measured.
+
+| Check | Plan (Windows, 2026-12-31, Node 24.21.0) | This sandbox (Linux, Node 22) |
+| --- | --- | --- |
+| `templates.test.ts` (new Windows-path test) | FAIL `loadTemplate` splits on `/` only | FAIL as expected before the fix (`manifest id … must match the directory name`); PASS after splitting on `/[\\/]/` |
+| `gates.test.ts`, `templates.test.ts` load | Failed to load (same path split) | Loaded and passed (the `loadTemplate` fix covers the shared code path) |
+| `publicRoutes.test.ts` (AdSense crawler) | FAIL — `public/robots.txt` checked out CRLF | PASS (file is LF here); `.gitattributes` now pins `eol=lf` so Windows checkouts stay LF |
+| `deployCli.test.ts` (directory symlink) | FAIL — Windows denies `symlink` without privilege | PASS (symlinks work here); test now skips via an `EPERM` probe so Windows without the privilege skips instead of failing |
+| `autoMergeGate.test.ts` (merges a green PR) | FAIL — `jq` not installed | PASS (`jq-1.6` present); test now skips when `jq --version` fails and `CI` is unset |
+| `controlPlaneDb.test.ts` (applies migrations) | FAIL — `reset` exits non-zero after all 13 migrations report success; cause unknown | PASS in ~51 s (2 tests). Cause **not reproduced and not diagnosed**; if it recurs on Windows, capture the child `status`/`signal`/`error` there before changing the test |
+| `npm run ci` | Not run in the plan's baseline | PASS (exit 0) in this sandbox after the Task 1 fixes: 88 test files, 1032 passed, 1 skipped (the pre-existing deferred photography test in `templates.test.ts`); lint, typecheck, build, bundle, Cloudflare dry-runs and dependency gates all passed |
+
+## Compatibility matrix
+
+| Surface | Status | Notes |
+| --- | --- | --- |
+| `/lab`, `/lab/:projectId`, `/login`, `/signup`, `/chat`, `/` SPA routes | Unchanged | Plan 01 adds `/studio` routes only in Task 12; no existing route moves |
+| Public marketing routes (`PUBLIC_ROUTES` in `src/config/site.ts`) | Unchanged | |
+| `/api/lab/*` project API (`server/core/labRoutes.ts`) | Unchanged | Task 4 extracts shared guards without changing behaviour or messages; `labRoutes.test.ts` must pass unmodified |
+| `/api/health`, `/api/*` 404 behaviour (`server/app.ts`) | Unchanged | Plan 01 mounts `/api/agents` beside `/api/lab` (Task 8) |
+| `lab_projects`, `lab_project_revisions`, `lab_auth_owner_aliases` tables | Unchanged | No migration alters or drops an existing table (Global Constraint) |
+| D1 control-plane migrations (`migrations/0001`–`0013`) | Unchanged | Separate store; Plan 01 agent tables live in Neon, not D1 (roadmap D1) |
+| Supabase Auth identity (`supabase:<uid>` owner key, fail-closed 401) | Unchanged | Agent routes derive ownership the same way (`server/core/requestGuards.ts`, Task 4) |
+| Existing env keys (`APP_ORIGIN`, `DATABASE_URL`, `SUPABASE_*`, `VITE_*`, …) | Unchanged | Templates must keep identical key sets (`scripts/check-env.mjs`) |
+| `AGENT_STUDIO_ENABLED` | Extended (planned) | New key added in Task 8, empty in all env templates, default off; not present at Task 1 |
+| Agent tables (`organizations`, `workspaces`, `memberships`, `agents`, `agent_versions`, `audit_events`, …) | Extended (planned) | Additive `CREATE … IF NOT EXISTS`, safe to rerun; Tasks 7 and 9. Not present at Task 1 |
+| `/api/agents/*`, `/studio/*` | Extended (planned) | Tasks 8–14, behind `AGENT_STUDIO_ENABLED=1`; 404 when off. Not present at Task 1 |
+
+## What can be reused (from the roadmap, confirmed in code)
+
+- Verified Supabase identity and owner-scoped Express routes (`server/core/labRoutes.ts`, `src/lib/serverAuth.ts`)
+- Revisioned autosave with conflict handling (`src/pages/useProjectAutosave.ts` → extracted in Task 11)
+- AES-GCM secret sealing with key versions (`src/crypto/`) — used by later plans, not Plan 01
+- Workers AI adapters whose output is always validated (`src/generate/workersAi.ts`) — Plan 03, not Plan 01
+- A verified, atomic publish pipeline for static sites (`src/publish/`, `src/workers/deploy-api.ts`)
+- chatcn components for graph, trace, run status, approvals, evaluations and command palette (`src/components/ui/chatcn/`)
+- An axe and geometry browser harness (`scripts/frontend-browser-audit.mjs`)
+
+## Gaps Plan 01 fills (and later plans)
+
+Plan 01: organizations/workspaces/memberships, the `AgentManifest` model and ops,
+immutable versions, the simulated durable runtime with approvals, the studio
+outline editor, and evidence registers. Later plans (roadmap): canvas editor and
+themes (02), production worker and live model (03), connections/secrets (04),
+knowledge and evaluation (05), marketplace (06), generative UI (07), deployment
+adapters (08), observability/governance (09), performance/accessibility evidence
+(10), security/release (11). A hosted API origin is not recorded in the repo, so
+hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
+
+## Rollback plan
+
+1. Unset `AGENT_STUDIO_ENABLED` (or set it to anything other than `1`) — `/api/agents` answers 404 before authentication and the UI shows no entry point. No rebuild needed for the API kill switch.
+2. Redeploy the previous build (the pre-Plan-01 artifact) if the studio UI itself must disappear.
+3. Leave the new agent tables in place. They are additive, do not touch `lab_projects`, and the previous build ignores them; dropping them is a deliberate, separate, destructive operation — do not do it as part of a rollback.
+4. Verify after rollback: `/lab` projects load and save as before, `/api/health` is 200, and `/api/agents/capabilities` is 404.

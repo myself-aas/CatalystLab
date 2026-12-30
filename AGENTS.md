@@ -4,7 +4,7 @@ CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Expr
 
 ## Product and security rules
 
-1. Keep this repository focused on the coding workspace. Do not add unrelated commerce or editorial-publishing modules.
+1. Keep this repository focused on the coding workspace and the agent studio. Do not add unrelated commerce or editorial-publishing modules.
 2. Authorize every project read and mutation on the server. Derive ownership from a verified Supabase access token (`src/lib/serverAuth.ts`, owner key `supabase:<uid>` unless an operator explicitly linked a legacy owner) and filter every project query by the verified user ID. Never trust client-supplied ownership; an unverifiable token must fail closed with 401.
 3. Treat project files as untrusted. Execute them only through the isolated Sandpack preview; never evaluate them in the CatalystLab origin or Express process. Validate file paths, file counts, project size and revisions. Do not put secrets in project source.
 4. Autosaves must compare revisions and surface conflicts rather than silently overwrite concurrent changes.
@@ -20,6 +20,9 @@ CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Expr
 - `server/core/labRoutes.ts` — validated, owner-scoped project API
 - `src/lib/serverAuth.ts` — Supabase access-token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle project model and SQL schema
+- `src/agents/` — browser-safe agent manifest contract, tool catalog, operations and templates shared by client and server
+- `server/agents/` — agent tenancy repository, `/api/agents` routes, simulated runtime and tool gateway (behind `AGENT_STUDIO_ENABLED`)
+- `src/pages/studio/` — agent studio pages: agent list, outline editor, inspector, graph view and run panel
 - `server.ts` — Express/Vite development host and production SPA server
 
 ## Verification

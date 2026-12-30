@@ -1,5 +1,7 @@
 # CLAB — current state before refactoring
 
+> Agent-platform refactor: see [`docs/architecture/current-state.md`](architecture/current-state.md) for the Plan 01 measured baseline, compatibility matrix and rollback plan.
+
 ## Scope and baseline
 
 This repository is the existing CatalystLab coding workspace, not an empty project. The target is the multi-tenant publishing platform described in [CLAB-REFACTORING-PLAN.md](../CLAB-REFACTORING-PLAN.md). Phase 0 is user-confirmed closed except R2; Phase 1 historical guarded live routing passed while v2 credential/routing proof remains open; Phase 2 is complete locally and accepted. Phase 3’s contract is ready and implementation has not started. R2 is the highest-value operator retry in the same dashboard session as the credential swap; no cloud mutation was performed in this documentation correction.

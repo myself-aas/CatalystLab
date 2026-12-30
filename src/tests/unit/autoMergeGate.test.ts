@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest';
  * Runs the real auto-merge script against a stub `gh`. Every check, run and artifact is green, so the only
  * thing that can stop the merge is the 'automerge' label. Removing the label check must make these tests fail.
  */
+/** The script requires `jq`; skip locally (not in CI) when it is unavailable, e.g. a fresh Windows machine. */
+const jqUnavailable = !process.env.CI && spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0;
+
 const SCRIPT = path.resolve('.github/scripts/auto-merge-eligible-pr.sh');
 const SHA = 'a'.repeat(40);
 const dirs: string[] = [];
@@ -63,7 +66,7 @@ describe('auto-merge is opt-in by label', () => {
     expect(run([]).merged).toBe(false);
   });
 
-  it('merges a green PR that carries the automerge label', () => {
+  it.skipIf(jqUnavailable)('merges a green PR that carries the automerge label', () => {
     expect(run(['automerge']).merged).toBe(true);
   });
 });
