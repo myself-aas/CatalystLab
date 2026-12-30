@@ -516,7 +516,7 @@ if (gate) {
       if (input?.maxLength !== 80 || !counter?.text?.endsWith('/ 80')) failures.push(`${result.name} ${result.width}: Material project name or counter missing`);
       for (const item of [input, counter]) if (item && (contrastRatio(item.color, item.background) ?? 0) < 4.5) failures.push(`${result.name} ${result.width}: Material ${item.selector} contrast below 4.5`);
     }
-    if (result.name === 'workspace' && (!result.promptError?.text?.includes('Unsupported attachment type') || result.promptError.role !== 'status' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
+    if (result.name === 'workspace' && (!result.promptError?.text?.includes('is not an accepted file type') || result.promptError.role !== 'alert' || (contrastRatio(result.promptError.color, result.promptError.background) ?? 0) < 4.5)) failures.push(`${result.name} ${result.width}: prompt failure is missing or below 4.5 contrast`);
     for (const violation of result.accessibility?.violations || []) {
       if (violation.impact === 'critical' || violation.impact === 'serious' || ['color-contrast', 'label-content-name-mismatch', 'target-size', 'landmark-one-main', 'landmark-main-is-top-level', 'landmark-no-duplicate-main', 'landmark-unique', 'page-has-heading-one', 'heading-order'].includes(violation.id)) {
         failures.push(`${result.name} ${result.width}: axe ${violation.id} (${violation.nodes.map((node) => node.target.join(', ')).join('; ')})`);
