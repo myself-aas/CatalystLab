@@ -18,7 +18,7 @@ export const PrivacyPage: React.FC = () => (
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
 
     <Section title="Account and project data">
-      <p>Supabase Authentication manages sign-in credentials and account records, including email/password credentials and Google sign-in. CatalystLab does not store passwords or Supabase authentication sessions in Neon. Neon stores workspace project records associated with a server-verified Supabase user ID.</p>
+      <p>Supabase Authentication manages sign-in credentials and account records, including email/password credentials, Google sign-in, and GitHub sign-in. CatalystLab does not store passwords or Supabase authentication sessions in Neon. Neon stores workspace project records associated with a server-verified Supabase user ID.</p>
       <p>Project names and source files are stored per account. Server-side authorization checks the signed-in user for every project read, update and delete. You may request access, export or deletion of account data by contacting us.</p>
       <p>Service logs may include IP address, user agent and requested paths for security and reliability. They are not used to create advertising profiles.</p>
     </Section>
@@ -29,7 +29,7 @@ export const PrivacyPage: React.FC = () => (
     </Section>
 
     <Section title="Cookies and browser storage">
-      <p>Supabase Authentication manages browser sign-in persistence and may use browser storage for its session and sign-in verification. The workspace sends a Supabase access token in the Authorization header for private project operations; it does not use a CatalystLab session cookie. Google sign-in opens Google through Supabase and may use Google-managed cookies according to Google’s policies.</p>
+      <p>Supabase Authentication manages browser sign-in persistence and may use browser storage for its session and sign-in verification. The workspace sends a Supabase access token in the Authorization header for private project operations; it does not use a CatalystLab session cookie. Google and GitHub sign-in open the provider through Supabase and may use provider-managed cookies according to each provider’s policies. GitHub sign-in requests basic profile/email identity only, not repository access.</p>
       <p>Browser session storage holds a pending project brief and starter choice during sign-in. Local browser storage may retain unsaved project names and source for recovery, scoped to your account and project; these drafts are removed after a successful save, when you discard them, or when you delete the project. Clearing site data also removes local copies. The workspace does not use advertising cookies or cross-site tracking pixels.</p>
     </Section>
 

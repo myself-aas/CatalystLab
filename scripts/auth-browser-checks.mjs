@@ -39,7 +39,7 @@ async function geometry(page) {
   return page.evaluate(() => {
     const rect = (element) => { if (!element) return null; const r = element.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), bottom: Math.round(r.bottom) }; };
     const card = document.querySelector('.lab-auth-dialog');
-    const controls = Object.fromEntries(Object.entries({ google: '.lab-auth-google', submit: '.lab-auth-submit md-filled-button', reveal: '.lab-auth-password-toggle', recovery: '.lab-auth-recovery', switch: '.lab-auth-switch a', trust: '.lab-auth-trust', close: '.lab-auth-close', legal: '.lab-auth-legal a' }).map(([name, selector]) => [name, rect(document.querySelector(selector))]));
+    const controls = Object.fromEntries(Object.entries({ google: '.lab-auth-google', github: '.lab-auth-github', submit: '.lab-auth-submit md-filled-button', reveal: '.lab-auth-password-toggle', recovery: '.lab-auth-recovery', switch: '.lab-auth-switch a', trust: '.lab-auth-trust', close: '.lab-auth-close', legal: '.lab-auth-legal a' }).map(([name, selector]) => [name, rect(document.querySelector(selector))]));
     return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, card: rect(card), cardScroll: card?.scrollHeight, cardClient: card?.clientHeight, controls, email: rect(document.querySelector('[name=email]')), password: rect(document.querySelector('[name=password]')) };
   });
 }
@@ -65,8 +65,8 @@ async function signupFlow(width) {
     assert.match(await materialText(page, 'password'), /At least 8 characters/);
     const initial = await geometry(page);
     assert.equal(initial.scrollWidth, width);
-    assert.ok(initial.controls.google && initial.controls.google.y < initial.email.y);
-    for (const name of ['google', 'submit', 'reveal', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
+    assert.ok(initial.controls.google && initial.controls.github && initial.controls.google.y < initial.email.y && initial.controls.github.y < initial.email.y);
+    for (const name of ['google', 'github', 'submit', 'reveal', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
     if (width <= 520) {
       assert.ok(initial.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(initial.controls.submit)}`);
       assert.ok(initial.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(initial.controls.trust)}`);
@@ -130,7 +130,8 @@ async function loginFlow(width) {
     assert.equal(await (await field(page, 'password')).getAttribute('autocomplete'), 'current-password');
     assert.equal(await (await field(page, 'password')).getAttribute('minlength'), null);
     const initial = await geometry(page);
-    for (const name of ['google', 'submit', 'reveal', 'recovery', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
+    assert.ok(initial.controls.google && initial.controls.github && initial.controls.google.y < initial.email.y && initial.controls.github.y < initial.email.y);
+    for (const name of ['google', 'github', 'submit', 'reveal', 'recovery', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
     if (width <= 520) {
       assert.ok(initial.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(initial.controls.submit)}`);
       assert.ok(initial.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(initial.controls.trust)}`);

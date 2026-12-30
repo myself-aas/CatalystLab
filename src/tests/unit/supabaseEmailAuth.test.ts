@@ -14,7 +14,7 @@ const sdk = vi.hoisted(() => ({
 }));
 vi.mock('@supabase/auth-js', () => ({ GoTrueClient: sdk.GoTrueClient }));
 
-import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, shouldRedirectGoogleSignIn, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
+import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGitHub, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, shouldRedirectGoogleSignIn, shouldRedirectOAuthSignIn, signInWithEmail, signInWithGitHub, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
 
 const user = { id: 'supabase-user', email: 'person@example.test', user_metadata: {} };
 const session = { access_token: 'access-token', user };
@@ -129,6 +129,46 @@ describe('Supabase Google OAuth', () => {
 
   it.each(['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'])('falls back for %s', (code) => expect(shouldRedirectGoogleSignIn({ code })).toBe(true));
   it.each(['popup_closed_by_user', 'validation_failed', 'provider_disabled', 'unknown'])('does not redirect for %s', (code) => expect(shouldRedirectGoogleSignIn({ code })).toBe(false));
+});
+
+describe('Supabase GitHub OAuth', () => {
+  it('requests a GitHub OAuth URL with identity-only scopes and a safe callback', async () => {
+    const failure = Object.assign(new Error('disabled'), { code: 'provider_disabled' });
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: failure });
+    await expect(redirectToGitHub('/lab/project-one')).rejects.toBe(failure);
+    expect(sdk.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'github',
+      options: {
+        redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`,
+        skipBrowserRedirect: true,
+        scopes: 'read:user user:email',
+      },
+    });
+  });
+
+  it('waits for a same-origin GitHub popup message and checks the flow ID', async () => {
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: 'https://project.supabase.co/auth/v1/authorize?provider=github' }, error: null });
+    const popup = { location: { href: 'about:blank' }, closed: false, close: vi.fn() } as unknown as Window;
+    const operation = signInWithGitHub('/lab/project-one', popup);
+    await vi.waitFor(() => expect(popup.location.href).toContain('https://project.supabase.co/auth/v1/authorize'));
+    const redirect = new URL(sdk.signInWithOAuth.mock.calls[0][0].options.redirectTo);
+    const flow = redirect.searchParams.get('authPopup');
+    expect(flow).toBeTruthy();
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: popup, data: { type: 'catalystlab:auth', flow, ok: true } }));
+    await expect(operation).resolves.toBeUndefined();
+  });
+
+  it('rejects a provider URL returned from an unexpected origin', async () => {
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: 'https://evil.test/auth/v1/authorize?provider=github' }, error: null });
+    await expect(redirectToGitHub('/lab')).rejects.toMatchObject({ code: 'invalid_callback' });
+  });
+
+  it.each(['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'])('falls back to a redirect for %s', (code) => expect(shouldRedirectOAuthSignIn({ code })).toBe(true));
+  it('describes GitHub failures with GitHub copy', () => {
+    expect(describeSupabaseAuthError({ code: 'popup_closed_by_user' }, 'GitHub')).toContain('GitHub sign-in was cancelled');
+    expect(describeSupabaseAuthError({ code: 'provider_disabled' }, 'GitHub')).toContain('GitHub sign-in is unavailable');
+    expect(describeSupabaseAuthError(new Error('boom'), 'GitHub')).toBe('GitHub sign-in failed. Please try again.');
+  });
 });
 
 describe('Supabase callback completion', () => {

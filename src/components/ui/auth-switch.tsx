@@ -2,7 +2,7 @@
  * Two-panel sign-in / sign-up shell, adapted from the 21st.dev "Auth Switch" component.
  *
  * The shell owns layout and the sliding panel only. The forms are passed as children, so the auth logic
- * (Supabase email, Google OAuth, recovery, analytics) stays in LabAuthPanel. Colors are semantic tokens from
+ * (Supabase email, Google/GitHub OAuth, recovery, analytics) stays in LabAuthPanel. Colors are semantic tokens from
  * src/index.css; the component holds no raw color literals (npm run check:colors).
  *
  * Narrower than 768px the panels stack: the form first, then the switch panel. There is no slide on small screens.
@@ -33,13 +33,13 @@ interface PanelCopy {
 // The panel shows the other mode's invitation, so it always offers the switch.
 const PANEL_IN_SIGN_IN: PanelCopy = {
   heading: 'New here?',
-  body: 'Join us today and discover a world of possibilities. Create your account in seconds.',
+  body: 'Create an account to open your private React workspace. No credit card required.',
   action: 'Sign up',
   target: 'sign-up',
 };
 const PANEL_IN_SIGN_UP: PanelCopy = {
   heading: 'One of us?',
-  body: 'Welcome back. Sign in to continue your journey with us.',
+  body: 'Welcome back. Sign in to continue to your projects and live previews.',
   action: 'Sign in',
   target: 'sign-in',
 };
@@ -58,14 +58,14 @@ export function AuthSwitch({ mode, onModeChange, switchable = true, children }: 
       className={cn(
         'relative mx-auto w-full',
         switchable
-          ? 'max-w-[900px] overflow-hidden rounded-[1.25rem] bg-paper-deep shadow-2xl md:flex'
-          : 'flex min-h-dvh flex-col items-center justify-center bg-paper p-5',
+          ? 'max-w-[1024px] overflow-hidden rounded-2xl border border-line bg-paper-deep shadow-2xl md:flex'
+          : 'flex w-full flex-col items-center justify-center bg-paper p-5',
       )}
     >
       <div
         className={cn(
           'flex w-full items-center justify-center',
-          switchable && 'p-5 md:ml-auto md:w-1/2 md:shrink-0 md:p-10 md:transition-transform md:duration-700 md:ease-in-out motion-reduce:transition-none',
+          switchable && 'p-5 md:ml-auto md:w-1/2 md:shrink-0 md:p-8 md:transition-transform md:duration-700 md:ease-in-out motion-reduce:transition-none',
           switchable && signUp && 'md:-translate-x-full',
         )}
       >
@@ -82,7 +82,7 @@ export function AuthSwitch({ mode, onModeChange, switchable = true, children }: 
           switchable && (signUp ? 'md:left-1/2' : 'md:left-0'),
         )}
       >
-        <h3 className="text-2xl font-semibold leading-tight">{panel.heading}</h3>
+        <h3 className="type-heading-2">{panel.heading}</h3>
         <p className="max-w-xs text-sm leading-relaxed">{panel.body}</p>
         <button
           type="button"

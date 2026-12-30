@@ -272,29 +272,33 @@
 }
 .lab-loading-error .lab-button-link { color: var(--color-amber); }
 
-.lab-auth-shell { display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; background: radial-gradient(ellipse at 50% -10%, rgba(245, 179, 1, 0.13), transparent 55%), var(--color-bench-deep); }
-.lab-auth-card { width: min(100%, 28rem); padding: 2.25rem; border: 1px solid var(--color-bench-line); border-radius: 1.25rem; color: var(--color-mist); background: var(--color-bench); box-shadow: 0 28px 80px rgba(0, 0, 0, 0.35); }
-.lab-auth-mark { width: 2.8rem; height: 2.8rem; margin-bottom: 1.4rem; }
+.lab-auth-shell { display: grid; place-items: center; min-height: 100vh; padding: 1.5rem; background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--color-amber) 13%, transparent), transparent 55%), var(--color-bench-deep); }
+.lab-auth-card { width: min(100%, 28rem); padding: 2rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-card); color: var(--color-mist); background: var(--color-bench); box-shadow: 0 28px 80px color-mix(in srgb, var(--color-bench-deep) 55%, transparent); }
+.lab-auth-mark { width: 2.875rem; height: 2.875rem; margin-bottom: 1.5rem; }
 .lab-auth-card .kicker { margin: 0; color: var(--color-amber); }
-.lab-auth-card h2 { margin: 0.65rem 0 1rem; color: white; font-size: 1.55rem; line-height: 1.2; }
-.lab-auth-copy { margin: 0 0 1.5rem; color: #aeb9cf; font-size: 0.875rem; line-height: 1.6; }
-.lab-auth-form { display: flex; flex-direction: column; gap: 0.9rem; }
+.lab-auth-card h2 { margin: 0.75rem 0 1rem; color: var(--color-mist); }
+.lab-auth-copy { margin: 0 0 1.5rem; color: var(--color-mist-dim); font-size: 0.875rem; line-height: 1.6; }
+.lab-auth-form { display: flex; flex-direction: column; gap: 1rem; }
 .lab-auth-field { min-width: 0; }
 .lab-auth-form md-outlined-text-field { width: 100%; --md-sys-color-primary: var(--color-amber); --md-sys-color-on-surface: var(--color-mist); --md-sys-color-on-surface-variant: var(--color-mist-dim); --md-sys-color-error: var(--color-fail-bench); --md-outlined-text-field-input-text-size: 1rem; --md-outlined-text-field-supporting-text-size: 0.8125rem; --md-outlined-text-field-supporting-text-line-height: 1.2rem; }
 .lab-auth-submit { margin-top: 0.2rem; }
-.lab-auth-form md-filled-button { width: 100%; --md-filled-button-container-height: 2.75rem; }
+.lab-auth-form md-filled-button { width: 100%; --md-filled-button-container-height: 2.875rem; }
 .lab-auth-error { margin: 0; color: var(--color-fail-bench); font-size: 0.8125rem; line-height: 1.5; }
 .lab-auth-error a { color: var(--color-amber); text-decoration: underline; text-underline-offset: 0.18rem; }
-.lab-auth-unavailable { margin-bottom: 1rem; }
+.lab-auth-unavailable { margin-bottom: 1rem; padding: 0.75rem 1rem; border: 1px solid color-mix(in srgb, var(--color-warn-bench) 35%, transparent); border-radius: var(--radius-card); color: var(--color-warn-bench); background: color-mix(in srgb, var(--color-warn-bench) 10%, transparent); }
 .lab-auth-unavailable a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .lab-auth-switch { margin: 1.25rem 0 0; color: var(--color-mist-dim); font-size: 0.875rem; text-align: center; }
 .lab-auth-alt { display: flex; flex-direction: column; gap: 0.85rem; margin: 0 0 1rem; }
 .lab-auth-divider { display: flex; align-items: center; gap: 0.7rem; color: var(--color-mist-dim); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; }
 .lab-auth-divider span { flex: 1; height: 1px; background: var(--color-bench-line); }
-.lab-auth-google { width: 100%; min-height: 2.75rem; padding: 0.65rem 1rem; border: 1px solid var(--color-bench-line); border-radius: 0.75rem; color: var(--color-mist); background: transparent; cursor: pointer; font: 600 0.875rem var(--font-sans); }
-.lab-auth-google:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); }
-.lab-auth-google:disabled { cursor: not-allowed; opacity: 0.65; }
-.lab-auth-google[aria-busy="true"]:disabled { cursor: wait; }
+.lab-auth-providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.lab-auth-provider { height: auto; min-height: 2.875rem; padding: 0.65rem 0.75rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); color: var(--color-mist); background: color-mix(in srgb, var(--color-mist) 6%, transparent); font-size: 0.8125rem; line-height: 1.25; white-space: normal; text-align: center; }
+.lab-auth-provider:hover:not(:disabled) { border-color: color-mix(in srgb, var(--color-amber) 45%, transparent); background: var(--color-bench-raise); }
+.lab-auth-provider:disabled { cursor: not-allowed; opacity: 0.65; }
+.lab-auth-provider[aria-busy="true"]:disabled { cursor: wait; }
+.lab-auth-provider svg { flex: 0 0 auto; }
+@media (max-width: 899px) { .lab-auth-provider-prefix { display: none; } }
+@media (max-width: 480px) { .lab-auth-providers { gap: 0.5rem; } .lab-auth-provider { padding-inline: 0.5rem; font-size: 0.75rem; } }
 .lab-auth-provider-note { margin: 0; color: var(--color-mist-dim); font-size: 0.8125rem; line-height: 1.5; text-align: center; }
 .lab-auth-switch button, .lab-auth-switch a, .lab-auth-recovery, .lab-auth-email-actions button { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.25rem; border: 0; color: var(--color-amber); background: transparent; cursor: pointer; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2rem; }
 .lab-auth-switch a { margin-left: 0.15rem; }
@@ -426,7 +430,7 @@
   outline: 2px solid var(--color-signal-deep);
   outline-offset: 2px;
 }
-.lab-auth-switch button:focus-visible, .lab-auth-switch a:focus-visible, .lab-auth-recovery:focus-visible, .lab-auth-email-actions button:focus-visible, .lab-auth-suggestion button:focus-visible, .lab-auth-google:focus-visible, .lab-auth-error a:focus-visible, .lab-auth-legal a:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+.lab-auth-switch button:focus-visible, .lab-auth-switch a:focus-visible, .lab-auth-recovery:focus-visible, .lab-auth-email-actions button:focus-visible, .lab-auth-suggestion button:focus-visible, .lab-auth-provider:focus-visible, .lab-auth-error a:focus-visible, .lab-auth-legal a:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
 .lab-project-card:active { transform: translateY(-1px) scale(0.985); }
 @media (prefers-reduced-motion: reduce) {
   .lab-project-card, .lab-project-skeleton { animation: none; transition: none; }
@@ -690,13 +694,15 @@
 .lab-landing-guides a:hover { text-decoration: underline; text-underline-offset: 0.2rem; }
 .lab-landing-guides a svg { width: 1rem; height: 1rem; color: var(--landing-accent); }
 @media (max-width: 760px) { .lab-landing-guides { grid-template-columns: 1fr; padding: 1.3rem; } }
-.lab-auth-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 1rem; overflow-y: auto; background: rgba(19, 24, 21, .64); backdrop-filter: blur(8px); }
-.lab-auth-standalone { min-height: 100vh; }
+.lab-auth-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 1rem; overflow-y: auto; background: color-mix(in srgb, var(--color-bench-deep) 72%, transparent); backdrop-filter: blur(8px); }
+.lab-auth-standalone { display: grid; place-items: center; min-height: calc(100dvh - 8rem); padding: clamp(1rem, 3vw, 2.5rem); background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--color-amber) 12%, transparent), transparent 55%), var(--color-paper); }
+.lab-auth-standalone > [data-auth-switch] { width: 100%; }
 .lab-auth-standalone > header, .lab-auth-standalone > section, .lab-auth-standalone > footer, .lab-auth-standalone > form, .lab-auth-standalone > p { display: none; }
 .lab-auth-dialog { position: relative; max-height: calc(100vh - 2rem); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 1rem; }
 .lab-auth-dialog h2:focus { outline: none; }
 .lab-auth-close { position: absolute; top: 1rem; right: 1rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--color-bench-line); border-radius: 50%; color: var(--color-mist); background: transparent; cursor: pointer; }
-.lab-auth-close:hover { background: rgba(255,255,255,.08); }
+.lab-auth-close:hover { background: color-mix(in srgb, var(--color-mist) 8%, transparent); }
+.lab-auth-close:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
 @media (max-width: 900px) {
   #workflow, #starting-points { scroll-margin-top: 5.5rem; }
   .lab-landing-header { display: flex; padding-block: 0; }

@@ -1,6 +1,8 @@
 import { GoTrueClient, type User } from '@supabase/auth-js';
 import { supabaseBrowserConfig } from './supabaseConfig';
-import { labDestination } from '../pages/labNavigation';
+import { labDestination, type OAuthProvider } from '../pages/labNavigation';
+
+export type { OAuthProvider } from '../pages/labNavigation';
 
 export type SupabaseUser = User;
 export type EmailSignUpResult = 'signed-in' | 'confirmation-required';
@@ -176,30 +178,53 @@ export async function updatePassword(password: string): Promise<void> {
   if (!data.user || data.user.is_anonymous) throw authFailure('session_missing', 'Password recovery did not create a session.');
 }
 
-/** Uses Supabase OAuth; Google is reached through Supabase's provider redirect. */
-async function googleUrl(destination: unknown, popupFlow?: string): Promise<string> {
+const OAUTH_PROVIDER_LABELS: Record<OAuthProvider, string> = {
+  google: 'Google',
+  github: 'GitHub',
+};
+
+/** Uses Supabase OAuth; the provider is reached through Supabase's authorize redirect. */
+async function providerOAuthUrl(provider: OAuthProvider, destination: unknown, popupFlow?: string): Promise<string> {
+  const label = OAUTH_PROVIDER_LABELS[provider];
+  const config = supabaseBrowserConfig();
   const { data, error } = await requireClient().signInWithOAuth({
-    provider: 'google', options: { redirectTo: authCallbackUrl(destination, popupFlow), skipBrowserRedirect: true },
+    provider,
+    options: {
+      redirectTo: authCallbackUrl(destination, popupFlow),
+      skipBrowserRedirect: true,
+      // GitHub identity only: read the basic profile and email needed by Supabase. No repository access is requested.
+      ...(provider === 'github' ? { scopes: 'read:user user:email' } : {}),
+    },
   });
   if (error) throw error;
-  if (!data.url) throw authFailure('invalid_callback', 'Google did not return a sign-in URL.');
+  if (!data.url) throw authFailure('invalid_callback', `${label} did not return a sign-in URL.`);
   let url: URL;
-  try { url = new URL(data.url); } catch { throw authFailure('invalid_callback', 'Google returned an invalid sign-in URL.'); }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) {
-    throw authFailure('invalid_callback', 'Google returned an invalid sign-in URL.');
+  try { url = new URL(data.url); } catch { throw authFailure('invalid_callback', `${label} returned an invalid sign-in URL.`); }
+  const expectedOrigin = config ? new URL(config.url).origin : null;
+  if (url.origin !== expectedOrigin) {
+    throw authFailure('invalid_callback', `${label} returned an invalid sign-in URL.`);
   }
   return url.toString();
 }
 
-export async function redirectToGoogle(destination: unknown = '/lab'): Promise<void> {
-  const url = await googleUrl(destination);
+export async function redirectToOAuthProvider(provider: OAuthProvider, destination: unknown = '/lab'): Promise<void> {
+  const url = await providerOAuthUrl(provider, destination);
   window.location.assign(url);
 }
 
+export async function redirectToGoogle(destination: unknown = '/lab'): Promise<void> {
+  return redirectToOAuthProvider('google', destination);
+}
+
+export async function redirectToGitHub(destination: unknown = '/lab'): Promise<void> {
+  return redirectToOAuthProvider('github', destination);
+}
+
 /** The panel opens a blank popup synchronously to preserve user activation, then supplies it here. */
-export async function signInWithGoogle(destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+export async function signInWithOAuthProvider(provider: OAuthProvider, destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+  const label = OAUTH_PROVIDER_LABELS[provider];
   const opened = popup === undefined ? window.open('about:blank', '_blank') : popup;
-  if (!opened) throw authFailure('popup_blocked', 'The browser blocked the Google sign-in window.');
+  if (!opened) throw authFailure('popup_blocked', `The browser blocked the ${label} sign-in window.`);
   const flow = newPopupFlow();
   let timer: ReturnType<typeof setInterval> | undefined;
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -212,8 +237,8 @@ export async function signInWithGoogle(destination: unknown = '/lab', popup?: Wi
     subscription?.unsubscribe();
   };
   try {
-    const url = await googleUrl(destination, flow);
-    if (opened.closed) throw authFailure('popup_closed_by_user', 'Google sign-in was closed.');
+    const url = await providerOAuthUrl(provider, destination, flow);
+    if (opened.closed) throw authFailure('popup_closed_by_user', `${label} sign-in was closed.`);
     opened.location.href = url;
     await new Promise<void>((resolve, reject) => {
       subscription = requireClient().onAuthStateChange((event, session) => {
@@ -224,13 +249,13 @@ export async function signInWithGoogle(destination: unknown = '/lab', popup?: Wi
         if (event.origin !== window.location.origin || event.source !== opened || !data || typeof data !== 'object') return;
         if (!('type' in data) || data.type !== 'catalystlab:auth' || !('flow' in data) || data.flow !== flow) return;
         if ('ok' in data && data.ok === true) { cleanup(); resolve(); }
-        else { cleanup(); reject(authFailure('code' in data && typeof data.code === 'string' ? data.code : 'invalid_callback', 'Google sign-in did not finish.')); }
+        else { cleanup(); reject(authFailure('code' in data && typeof data.code === 'string' ? data.code : 'invalid_callback', `${label} sign-in did not finish.`)); }
       };
       window.addEventListener('message', listener);
       timer = setInterval(() => {
-        if (opened.closed) { cleanup(); reject(authFailure('popup_closed_by_user', 'Google sign-in was closed.')); }
+        if (opened.closed) { cleanup(); reject(authFailure('popup_closed_by_user', `${label} sign-in was closed.`)); }
       }, 500);
-      timeout = setTimeout(() => { cleanup(); reject(authFailure('popup_timeout', 'Google sign-in timed out.')); }, 120_000);
+      timeout = setTimeout(() => { cleanup(); reject(authFailure('popup_timeout', `${label} sign-in timed out.`)); }, 120_000);
     });
   } catch (error) {
     cleanup();
@@ -239,9 +264,21 @@ export async function signInWithGoogle(destination: unknown = '/lab', popup?: Wi
   }
 }
 
+export async function signInWithGoogle(destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+  return signInWithOAuthProvider('google', destination, popup);
+}
+
+export async function signInWithGitHub(destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+  return signInWithOAuthProvider('github', destination, popup);
+}
+
 /** Browser restrictions can retry with a same-tab OAuth redirect. */
-export function shouldRedirectGoogleSignIn(error: unknown): boolean {
+export function shouldRedirectOAuthSignIn(error: unknown): boolean {
   return ['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'].includes(errorCode(error));
+}
+
+export function shouldRedirectGoogleSignIn(error: unknown): boolean {
+  return shouldRedirectOAuthSignIn(error);
 }
 
 /** The access token is refreshed by Supabase and sent only to the same-origin workspace API. */
@@ -273,24 +310,25 @@ export async function signOutSupabase(): Promise<void> {
   try { await requireClient().signOut({ scope: 'local' }); } catch { /* The API still rejects stale tokens. */ }
 }
 
-export function describeSupabaseAuthError(error: unknown, provider: 'Google' | 'Email/Password' | 'Password reset' | 'Email confirmation' | 'Password update' = 'Google'): string {
+export function describeSupabaseAuthError(error: unknown, provider: 'Google' | 'GitHub' | 'Email/Password' | 'Password reset' | 'Email confirmation' | 'Password update' = 'Google'): string {
   const code = errorCode(error);
+  const oauthProvider = provider === 'GitHub' ? 'GitHub' : 'Google';
   switch (code) {
     case 'popup_closed_by_user':
     case 'access_denied':
-      return 'Google sign-in was cancelled. Try again when you are ready.';
+      return `${oauthProvider} sign-in was cancelled. Try again when you are ready.`;
     case 'popup_blocked':
-      return 'Your browser blocked the Google sign-in window. Allow pop-ups for this site and retry.';
+      return `Your browser blocked the ${oauthProvider} sign-in window. Allow pop-ups for this site and retry.`;
     case 'operation_not_supported':
-      return 'Google sign-in is unavailable in this browser context. Open this page in a new tab and try again.';
+      return `${oauthProvider} sign-in is unavailable in this browser context. Open this page in a new tab and try again.`;
     case 'web_storage_unsupported':
-      return 'Google sign-in needs browser storage. Allow site data or open this page in a regular browser tab and try again.';
+      return `${oauthProvider} sign-in needs browser storage. Allow site data or open this page in a regular browser tab and try again.`;
     case 'provider_disabled':
-      return 'Google sign-in is unavailable right now. Try email instead or try again later.';
+      return `${oauthProvider} sign-in is unavailable right now. Try email instead or try again later.`;
     case 'validation_failed':
       return 'We couldn’t complete sign-in. Please try again, or use email instead.';
     case 'provider_email_needs_verification':
-      return 'Verify your email with Google before signing in.';
+      return `Verify your email with ${oauthProvider} before signing in.`;
     case 'invalid_credentials':
       return 'That email and password combination is not recognized. Check them and try again.';
     case 'email_not_confirmed':
@@ -320,7 +358,7 @@ export function describeSupabaseAuthError(error: unknown, provider: 'Google' | '
     case 'session_missing':
       return 'Sign-in did not finish. Please try again.';
     case 'popup_timeout':
-      return 'Google sign-in timed out. Please try again.';
+      return `${oauthProvider} sign-in timed out. Please try again.`;
     case 'invalid_callback':
       return 'This sign-in link could not be completed. Please start again.';
     default:

@@ -5,7 +5,7 @@ import { MobileMenuButton, useMobileMenu } from '../components/MobileMenu';
 import { isSupabaseConfigured, prefersGoogleRedirect } from '../lib/supabaseConfig';
 import { authErrorCode, emailDomainSuggestion, emailFieldError, passwordFieldError, trackAuthEvent, type AuthField, type AuthFieldError, type AuthFieldErrors, type AuthMethod, type AuthMode } from '../lib/authForm';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
-import { clearGoogleRedirectDestination, labDestination, rememberGoogleRedirectDestination } from './labNavigation';
+import { clearOAuthRedirectDestination, labDestination, rememberOAuthRedirectDestination, type OAuthProvider } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
 import { AuthSwitch } from '../components/ui/auth-switch';
 
@@ -36,7 +36,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const viewed = useRef(false);
   const previousMode = useRef(mode);
   const [busy, setBusy] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [error, setError] = useState(initialError);
   const [errorKind, setErrorKind] = useState('');
   const [notice, setNotice] = useState('');
@@ -67,6 +67,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     setNotice('');
     setConfirmationEmail('');
     setResendCooldown(0);
+    setOauthBusy(null);
     if (!recoveryReady) setView('auth');
     startedAt.current = null;
     viewed.current = false;
@@ -335,13 +336,16 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
   }
 
-  async function submitWithGoogle() {
+  async function submitWithOAuth(provider: OAuthProvider) {
+    const label = provider === 'github' ? 'GitHub' : 'Google';
+    const startEvent = provider === 'github' ? 'auth_github_start' : 'auth_google_start';
+    const completeEvent = provider === 'github' ? 'auth_github_complete' : 'auth_google_complete';
     setError('');
     setErrorKind('');
     setNotice('');
     if (!supabaseEnabled) { setError(UNAVAILABLE); return; }
-    setGoogleBusy(true);
-    trackAuthEvent({ event: 'auth_google_start', mode, method: 'google' });
+    setOauthBusy(provider);
+    trackAuthEvent({ event: startEvent, mode, method: provider });
     const mobile = prefersGoogleRedirect();
     // Open synchronously on desktop so browser popup blockers do not reject a later dynamic import.
     let popup: Window | null = null;
@@ -353,17 +357,17 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       supabase = await import('../lib/supabase');
     } catch {
       if (popup) popup.close();
-      serviceError(null, 'google', 'Google sign-in is unavailable right now. Please try again shortly.');
-      setGoogleBusy(false);
+      serviceError(null, provider, `${label} sign-in is unavailable right now. Please try again shortly.`);
+      setOauthBusy(null);
       return;
     }
     const startRedirect = async () => {
-      rememberGoogleRedirectDestination(destination, mode);
+      rememberOAuthRedirectDestination(destination, mode, provider);
       try {
-        await supabase.redirectToGoogle(destination);
+        await supabase.redirectToOAuthProvider(provider, destination);
       } catch (redirectError) {
-        clearGoogleRedirectDestination();
-        serviceError(redirectError, 'google', supabase.describeSupabaseAuthError(redirectError));
+        clearOAuthRedirectDestination();
+        serviceError(redirectError, provider, supabase.describeSupabaseAuthError(redirectError, label));
       }
     };
     try {
@@ -371,18 +375,18 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         await startRedirect();
         return;
       }
-      await supabase.signInWithGoogle(destination, popup);
-      clearGoogleRedirectDestination();
-      trackAuthEvent({ event: 'auth_google_complete', mode, method: 'google' });
+      await supabase.signInWithOAuthProvider(provider, destination, popup);
+      clearOAuthRedirectDestination();
+      trackAuthEvent({ event: completeEvent, mode, method: provider });
       navigate(destination, { replace: true });
-    } catch (googleError) {
-      if (supabase.shouldRedirectGoogleSignIn(googleError)) {
+    } catch (oauthError) {
+      if (supabase.shouldRedirectOAuthSignIn(oauthError)) {
         await startRedirect();
       } else {
-        serviceError(googleError, 'google', supabase.describeSupabaseAuthError(googleError));
+        serviceError(oauthError, provider, supabase.describeSupabaseAuthError(oauthError, label));
       }
     } finally {
-      setGoogleBusy(false);
+      setOauthBusy(null);
     }
   }
 
@@ -392,7 +396,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const authCard = (
       <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
         <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
-        <div className="lab-auth-mark" aria-hidden="true"><LabIcon name="terminal" /></div>
+        <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></div>
         <p className="kicker kicker--amber">clab / Workspace</p>
         <h2 ref={headingRef} id="lab-auth-heading" className="type-heading-2" tabIndex={-1}>{view === 'confirmation' || view === 'reset-sent' ? 'Check your email.' : view === 'reset-request' ? 'Reset your password.' : view === 'reset-update' ? 'Choose a new password.' : mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
         <p className="lab-auth-copy">{view === 'confirmation' ? 'Open the link in your inbox to verify your address and continue to your workspace.' : view === 'reset-request' ? 'Enter your account email and we’ll send you a link to reset your password.' : view === 'reset-sent' ? 'If an account exists for this address, a reset link has been sent. Open it to choose a new password.' : view === 'reset-update' ? 'Choose a password you haven’t used here before.' : mode === 'sign-in' ? 'Sign in to pick up where you left off.' : 'Create an account to open your private React workspace.'}</p>
@@ -401,9 +405,15 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
 
         {view === 'auth' && (
           <div className="lab-auth-alt">
-            <button type="button" className="lab-auth-google" disabled={!supabaseEnabled || busy || googleBusy} aria-busy={googleBusy} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined} onClick={() => void submitWithGoogle()}>
-              {googleBusy ? 'Opening Google…' : 'Continue with Google'}
-            </button>
+            <div className="lab-auth-providers" role="group" aria-label="Social sign-in options">
+              <button type="button" className="btn btn--block lab-auth-provider lab-auth-google" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-busy={oauthBusy === 'google'} aria-label="Continue with Google" aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined} onClick={() => void submitWithOAuth('google')}>
+                <span><span className="lab-auth-provider-prefix">Continue with </span>Google</span>
+              </button>
+              <button type="button" className="btn btn--block lab-auth-provider lab-auth-github" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-busy={oauthBusy === 'github'} aria-label="Continue with GitHub" aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined} onClick={() => void submitWithOAuth('github')}>
+                <LabIcon name="github" size={18} />
+                <span><span className="lab-auth-provider-prefix">Continue with </span>GitHub</span>
+              </button>
+            </div>
             <span className="lab-auth-divider" aria-hidden="true"><span />or use email<span /></span>
           </div>
         )}
@@ -465,7 +475,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             {view === 'auth' && mode === 'sign-in' && <button className="lab-auth-recovery" type="button" onClick={openRecovery}>Forgot password?</button>}
             {error && <p className="lab-auth-error" role="alert">{error} {['user_already_exists', 'email_exists'].includes(errorKind) && <Link to="/login" state={modeState()}>Sign in instead</Link>}</p>}
             {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
-            <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || googleBusy} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
+            <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
               {busy ? 'Please wait…' : view === 'reset-request' ? 'Send reset link' : view === 'reset-update' ? 'Update password' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
               <LabIcon name="arrow_forward" slot="icon" />
             </md-filled-button></div>

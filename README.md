@@ -31,13 +31,13 @@ For a local Postgres instance, run `docker compose --profile workspace up -d wor
 
 To run the root app in Docker as well: `docker compose --profile workspace up --build -d workspace`, then `docker compose --profile workspace exec workspace npm run db:migrate`. The assessment service remains separate and is not started by the `workspace` profile.
 
-## Supabase Auth (email/password and Google)
+## Supabase Auth (email/password, Google, and GitHub)
 
-Supabase Authentication is the workspace’s only identity provider. Email/password sign-up and sign-in and Google sign-in are available when public project configuration is present. There is no application session-cookie path or Firebase dependency.
+Supabase Authentication is the workspace’s only identity provider. Email/password sign-up and sign-in, Google sign-in, and GitHub sign-in are available when public project configuration is present. There is no application session-cookie path or Firebase dependency.
 
 - `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`) — public browser settings embedded at build time. `VITE_SUPABASE_ANON_KEY` is accepted as the legacy alternative. The project URL is the HTTPS origin, for example `https://<project-ref>.supabase.co`. Without configuration, the UI reports that sign-in is unavailable and does not load the auth SDK.
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`) — Express runtime settings for verifying each bearer token through Supabase Auth. The corresponding `VITE_` values are accepted as a fallback when explicitly available at runtime. No service-role key or service account is needed; never put a secret key in a `VITE_` variable.
-- Supabase Auth uses PKCE. The browser returns to `/login` for Google and email confirmation, including when signup started on `/signup`. Deep-link destinations are sanitized and preserved. Desktop Google sign-in uses a popup when permitted; mobile and blocked popups use a same-tab redirect. Email confirmation is shown when Supabase requires it.
+- Supabase Auth uses PKCE. The browser returns to `/login` for Google/GitHub OAuth and email confirmation, including when signup started on `/signup`. Deep-link destinations are sanitized and preserved. Desktop OAuth sign-in uses a popup when permitted; mobile and blocked popups use a same-tab redirect. GitHub requests only `read:user`/`user:email` identity scopes, not repository access. Email confirmation is shown when Supabase requires it.
 - The Supabase project’s Auth URL configuration must allow the exact application callback for each origin (for example `https://www.catalystlab.tech/login**`, `https://staging.catalystlab.tech/login**`, and `http://localhost:3000/login**`). Set the Site URL to the canonical application origin. For a custom Supabase domain, add that exact origin to `public/_headers` and to the Express CSP configuration; the default static policy already allows `https://*.supabase.co`.
 
 For Cloudflare Workers, set the public values in the Workers **build environment** and rebuild the client. They are embedded by Vite; adding them only as Worker runtime variables or Express secrets does not enable browser authentication.

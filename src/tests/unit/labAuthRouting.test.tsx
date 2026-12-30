@@ -4,24 +4,24 @@ import type { User } from '@supabase/auth-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthPage } from '../../pages/AuthPage';
 import { LabAuthPanel } from '../../pages/LabAuthPanel';
-import { googleRedirectDestination, rememberGoogleRedirectDestination } from '../../pages/labNavigation';
+import { googleRedirectDestination, oauthRedirectDestination, oauthRedirectProvider, rememberGoogleRedirectDestination, rememberOAuthRedirectDestination } from '../../pages/labNavigation';
 import { prefersGoogleRedirect } from '../../lib/supabaseConfig';
-import { completeAuthRedirect, notifyAuthPopup, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '../../lib/supabase';
+import { completeAuthRedirect, notifyAuthPopup, redirectToOAuthProvider, requestPasswordReset, resendSignupConfirmation, signInWithEmail, signInWithOAuthProvider, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '../../lib/supabase';
 
 vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => true, prefersGoogleRedirect: vi.fn() }));
 vi.mock('../../lib/supabase', () => ({
-  subscribeSupabaseAuth: vi.fn(), signInWithEmail: vi.fn(), signUpWithEmail: vi.fn(), signInWithGoogle: vi.fn(),
-  redirectToGoogle: vi.fn(), completeAuthRedirect: vi.fn(), notifyAuthPopup: vi.fn(),
+  subscribeSupabaseAuth: vi.fn(), signInWithEmail: vi.fn(), signUpWithEmail: vi.fn(), signInWithOAuthProvider: vi.fn(),
+  redirectToOAuthProvider: vi.fn(), completeAuthRedirect: vi.fn(), notifyAuthPopup: vi.fn(),
   requestPasswordReset: vi.fn(), resendSignupConfirmation: vi.fn(), updatePassword: vi.fn(), signOutSupabase: vi.fn(),
-  shouldRedirectGoogleSignIn: (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && ['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'].includes(String(error.code)),
+  shouldRedirectOAuthSignIn: (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && ['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'].includes(String(error.code)),
   describeSupabaseAuthError: () => 'Sign-in failed',
 }));
 
 const subscribe = vi.mocked(subscribeSupabaseAuth);
 const email = vi.mocked(signInWithEmail);
 const signup = vi.mocked(signUpWithEmail);
-const google = vi.mocked(signInWithGoogle);
-const redirect = vi.mocked(redirectToGoogle);
+const oauth = vi.mocked(signInWithOAuthProvider);
+const redirect = vi.mocked(redirectToOAuthProvider);
 const redirectResult = vi.mocked(completeAuthRedirect);
 const prefersRedirect = vi.mocked(prefersGoogleRedirect);
 const popup = { close: vi.fn() } as unknown as Window;
@@ -47,7 +47,7 @@ beforeEach(() => {
   subscribe.mockImplementation((listener) => { listener(null); return () => undefined; });
   email.mockResolvedValue(undefined);
   signup.mockResolvedValue('signed-in');
-  google.mockResolvedValue(undefined);
+  oauth.mockResolvedValue(undefined);
   redirect.mockResolvedValue(undefined);
   redirectResult.mockResolvedValue(null);
   vi.mocked(requestPasswordReset).mockResolvedValue(undefined);
@@ -259,14 +259,14 @@ describe('authentication routing', () => {
     renderAuth();
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(google).toHaveBeenCalledWith('/lab', popup);
+    expect(oauth).toHaveBeenCalledWith('google', '/lab', popup);
   });
 
   it.each(['/login', '/signup'])('uses Google for both existing and new accounts on %s', async (path) => {
     renderAuth(path);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(google).toHaveBeenCalledWith('/lab', popup);
+    expect(oauth).toHaveBeenCalledWith('google', '/lab', popup);
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -274,18 +274,73 @@ describe('authentication routing', () => {
     prefersRedirect.mockReturnValue(true);
     render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('/lab/project-one'));
-    expect(google).not.toHaveBeenCalled();
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/lab/project-one'));
+    expect(oauth).not.toHaveBeenCalled();
     expect(googleRedirectDestination()).toBe('/lab/project-one');
   });
 
   it.each(['/login', '/signup'])('falls back to a Google redirect on %s when popups are blocked', async (path) => {
-    google.mockRejectedValue({ code: 'popup_blocked' });
+    oauth.mockRejectedValue({ code: 'popup_blocked' });
     render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(redirect).toHaveBeenCalledOnce());
     expect(googleRedirectDestination()).toBe('/lab/project-one');
     expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: path, state: { returnTo: '/lab/project-one' } });
+  });
+
+  it.each(['/login', '/signup'])('uses GitHub for both existing and new accounts on %s', async (path) => {
+    renderAuth(path);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+    expect(oauth).toHaveBeenCalledWith('github', '/lab', popup);
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it.each(['/login', '/signup'])('uses a direct GitHub redirect on mobile for %s', async (path) => {
+    prefersRedirect.mockReturnValue(true);
+    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/lab/project-one'));
+    expect(oauth).not.toHaveBeenCalled();
+    expect(oauthRedirectDestination()).toBe('/lab/project-one');
+    expect(oauthRedirectProvider()).toBe('github');
+  });
+
+  it('falls back to a GitHub redirect when popups are blocked', async () => {
+    oauth.mockRejectedValue({ code: 'popup_blocked' });
+    render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: '/lab/project-one' } }]}><LocationProbe /><Routes><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/lab/project-one'));
+    expect(oauthRedirectDestination()).toBe('/lab/project-one');
+    expect(oauthRedirectProvider()).toBe('github');
+  });
+
+  it('does not redirect when the user cancels the GitHub popup', async () => {
+    oauth.mockRejectedValue({ code: 'popup_closed_by_user' });
+    renderAuth('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sign-in failed'));
+    expect(redirect).not.toHaveBeenCalled();
+    expect(oauthRedirectDestination()).toBeNull();
+  });
+
+  it('completes a GitHub redirect and restores its safe project destination', async () => {
+    rememberOAuthRedirectDestination('/lab/project-one', 'sign-up', 'github');
+    redirectResult.mockResolvedValue({ id: 'github-user' } as User);
+    render(<MemoryRouter initialEntries={['/login']}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
+    expect(redirectResult).toHaveBeenCalledOnce();
+    expect(oauthRedirectDestination()).toBeNull();
+    expect(oauthRedirectProvider()).toBeNull();
+    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/lab/project-one', state: null });
+  });
+
+  it('reports an unfinished GitHub redirect with GitHub copy and no stale state', async () => {
+    rememberOAuthRedirectDestination('/lab/project-one', 'sign-in', 'github');
+    renderAuth('/login');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('GitHub sign-in did not finish'));
+    expect(oauthRedirectDestination()).toBeNull();
+    expect(oauthRedirectProvider()).toBeNull();
   });
 
   it('completes a Google redirect and restores its safe project destination', async () => {
@@ -339,7 +394,7 @@ describe('authentication routing', () => {
   });
 
   it('does not redirect when the user cancels the Google popup', async () => {
-    google.mockRejectedValue({ code: 'popup_closed_by_user' });
+    oauth.mockRejectedValue({ code: 'popup_closed_by_user' });
     renderAuth('/login');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sign-in failed'));
@@ -348,7 +403,7 @@ describe('authentication routing', () => {
   });
 
   it('clears the pending destination when the Google redirect cannot start', async () => {
-    google.mockRejectedValue({ code: 'popup_blocked' });
+    oauth.mockRejectedValue({ code: 'popup_blocked' });
     redirect.mockRejectedValue({ code: 'provider_disabled' });
     renderAuth('/signup');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
@@ -361,8 +416,8 @@ describe('authentication routing', () => {
     vi.mocked(window.open).mockReturnValue(null);
     renderAuth('/login');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('/lab'));
-    expect(google).not.toHaveBeenCalled();
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/lab'));
+    expect(oauth).not.toHaveBeenCalled();
   });
 
   it('restores a deep link from the safe callback query when email confirmation completes', async () => {

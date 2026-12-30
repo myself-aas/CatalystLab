@@ -43,3 +43,8 @@ The production warning persisted because the Cloudflare Workers Builds environme
 - The browser client (`src/lib/supabaseConfig.ts`) prefers valid build-time values and falls back to `window.__CLAB_PUBLIC_CONFIG__`, validating the URL and key exactly as before.
 
 The change takes effect on the next production deploy (Workers Builds from `main`, or `wrangler deploy --env production`). Supabase itself was verified healthy on 2026-12-30: project `kkmexaevkpwdobxbzbff` is `ACTIVE_HEALTHY`, email/Google/GitHub providers enabled, production site URL and `/login` redirect allow-list correct — the fault was only in the deployed bundle's missing build configuration.
+
+## GitHub OAuth and design-system alignment (2026-12-30)
+
+- Supabase already had the GitHub provider enabled with client credentials and the production `/login` redirect allow-list; the missing piece was the frontend. `/login` and `/signup` now offer **Continue with GitHub** beside Google, using the same PKCE popup-or-redirect flow, sanitized `/lab` destinations, and provider-aware error copy. GitHub requests only the `read:user` and `user:email` identity scopes — no repository access.
+- The standalone auth pages were aligned to `DESIGN.md` and `src/index.css`: semantic `--color-*` tokens instead of raw literals in auth CSS, the shared `.btn` base and `--radius-chip` for provider actions, `--radius-card` surfaces, semantic heading classes, 44px+ controls, and a centered paper shell for the switch panel. OAuth redirect markers were generalized from Google-only to provider-aware storage, with legacy Google markers still honored.
