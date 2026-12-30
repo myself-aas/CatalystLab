@@ -72,12 +72,28 @@ describe('public route and crawler policy', () => {
     const robots = await readFile('public/robots.txt', 'utf8');
     expect(robots).toContain('User-agent: Mediapartners-Google\nAllow: /');
     expect(robots).toContain('Disallow: /lab/');
+    expect(robots).toContain('Disallow: /studio/');
     expect(robots).toContain('Disallow: /api');
     expect(robots).toContain('Sitemap: https://www.catalystlab.tech/sitemap.xml');
     expect(robots).not.toContain('Disallow: /\n');
     const headers = await readFile('public/_headers', 'utf8');
     expect(headers).not.toContain('X-Robots-Tag: noindex');
     expect(robotsTxt()).toBe(robots);
+  });
+
+  it('maps studio paths to the private studio shell and rejects nested studio paths', () => {
+    const studio = PRIVATE_ROUTES.find((route) => route.path === '/studio');
+    expect(studio).toMatchObject({ path: '/studio', file: 'studio/index.html', public: false });
+    expect(navigationTarget('/studio')).toEqual({ kind: 'route', route: studio, status: 200 });
+    expect(navigationTarget('/studio/abc-123')).toEqual({ kind: 'route', route: studio, status: 200 });
+    expect(navigationTarget('/studio/a/b')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
+    expect(robotsDirectiveFor('/studio')).toBe('noindex, nofollow');
+    expect(robotsDirectiveFor('/studio/abc-123')).toBe('noindex, nofollow');
+    expect(isWorkspaceRoute('/studio')).toBe(true);
+    expect(isWorkspaceRoute('/studio/abc-123')).toBe(true);
+    expect(isWorkspaceRoute('/studio/a/b')).toBe(false);
+    expect(canonicalRoutePath('/STUDIO/AbC')).toBe('/studio/AbC');
+    expect(robotsTxt()).toContain('Disallow: /studio$\nDisallow: /studio/');
   });
 
   it('wires the optional public publisher ID through supported build paths', async () => {

@@ -1,0 +1,209 @@
+/* Agent Studio (Plan 01) — light dashboard theme shared with .lab-home. */
+
+.studio-header-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0 0.7rem;
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.studio-header-link:hover {
+  color: var(--color-signal-deep);
+}
+
+.studio-content {
+  padding-top: 2rem;
+}
+
+.studio-intro {
+  min-height: 0;
+  margin-bottom: 2.5rem;
+}
+
+.studio-section-heading {
+  margin: 0 0 1rem;
+}
+
+.studio-section-heading p {
+  margin: 0.3rem 0 0;
+  color: var(--color-ink-mute);
+  font-size: 0.82rem;
+}
+
+.studio-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+
+.studio-template-scopes {
+  font-family: var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.studio-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 0.8rem;
+}
+
+.studio-chip {
+  display: inline-flex;
+  min-height: 1.75rem;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  color: var(--color-ink-soft);
+  background: var(--color-card);
+  font: 700 0.62rem var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.studio-chip--warn {
+  border-color: var(--color-amber-deep);
+  color: var(--color-amber-deep);
+}
+
+.studio-agents-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 2.5rem;
+}
+
+.studio-loading-copy {
+  color: var(--color-ink-mute);
+  font-size: 0.82rem;
+}
+
+.studio-agent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.studio-agent-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  background: var(--color-card);
+}
+
+.studio-agent-name {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--color-ink);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.studio-agent-name:hover {
+  color: var(--color-signal-deep);
+}
+
+.studio-agent-meta {
+  color: var(--color-ink-mute);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.studio-agent-archive {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin-left: auto;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  cursor: pointer;
+  font: 700 0.68rem var(--font-sans);
+}
+
+.studio-agent-archive:hover {
+  border-color: var(--color-signal);
+}
+
+.studio-archive-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 0.75rem;
+  background: var(--color-card);
+  font-size: 0.8rem;
+}
+
+.studio-archive-confirm button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  cursor: pointer;
+  font: 700 0.68rem var(--font-sans);
+}
+
+.studio-archive-confirm button:hover {
+  border-color: var(--color-signal);
+}
+
+.studio-unavailable {
+  max-width: 32rem;
+  margin: 4rem auto;
+  text-align: center;
+}
+
+.studio-unavailable p {
+  color: var(--color-ink-mute);
+  line-height: 1.55;
+}
+
+.studio-back-link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--color-signal-deep);
+  font-weight: 700;
+}
+
+.studio-shell-note {
+  max-width: 36rem;
+  color: var(--color-ink-mute);
+  line-height: 1.55;
+}
+
+@media (max-width: 40rem) {
+  .studio-agent-row {
+    flex-wrap: wrap;
+  }
+
+  .studio-agent-meta {
+    white-space: normal;
+  }
+}

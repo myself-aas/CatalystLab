@@ -5,6 +5,8 @@ Disallow: /lab/
 Disallow: /login
 Disallow: /signup
 Disallow: /chat
+Disallow: /studio$
+Disallow: /studio/
 Disallow: /api
 Disallow: /404
 
@@ -15,6 +17,8 @@ Disallow: /lab/
 Disallow: /login
 Disallow: /signup
 Disallow: /chat
+Disallow: /studio$
+Disallow: /studio/
 Disallow: /api
 Disallow: /404
 

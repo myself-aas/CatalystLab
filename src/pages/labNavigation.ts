@@ -1,9 +1,11 @@
+const WORKSPACE_DESTINATION = /^\/(?:lab|studio)(?:\/[A-Za-z0-9_-]+)?$/;
+
 export function labDestination(value: unknown): string {
-  return typeof value === 'string' && /^\/lab(?:\/[A-Za-z0-9_-]+)?$/.test(value) ? value : '/lab';
+  return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/lab';
 }
 
 export function labCloseDestination(value: unknown): string {
-  return typeof value === 'string' && /^\/lab(?:\/[A-Za-z0-9_-]+)?$/.test(value) ? value : '/';
+  return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/';
 }
 
 export type OAuthProvider = 'google' | 'github';

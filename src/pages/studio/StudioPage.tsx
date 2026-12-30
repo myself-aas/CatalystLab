@@ -1,0 +1,120 @@
+import { lazy, Suspense } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import useSWR from 'swr';
+import type { User } from '@supabase/auth-js';
+import { BrandSplashMark } from '../../components/BrandSplashMark';
+import { usePageSEO } from '../../components/common/SEOHead';
+import { LabApiError, labFetcher } from '../labApi';
+import { useSupabaseUser } from '../useSupabaseUser';
+import { AgentList } from './AgentList';
+import '../lab.css';
+import './studio.css';
+
+const LabAuthPanel = lazy(() => import('../LabAuthPanel').then((module) => ({ default: module.LabAuthPanel })));
+
+interface CapabilitiesResponse { ok: boolean; mode: string }
+
+function displayNameFor(user: User): string {
+  return [user.user_metadata?.full_name, user.user_metadata?.name, user.user_metadata?.display_name, user.email]
+    .find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in';
+}
+
+function StudioHeader({ user }: { user: User }) {
+  function handleSignOut() {
+    void import('../../lib/supabase')
+      .then(({ signOutSupabase }) => signOutSupabase())
+      .catch(() => undefined);
+  }
+  return (
+    <header className="lab-home-header studio-header">
+      <Link className="lab-brand" to="/studio">
+        <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+        <span><strong>clab</strong>{' '}<small>AGENT STUDIO</small></span>
+      </Link>
+      <div className="lab-home-user studio-header-user">
+        <Link className="studio-header-link" to="/lab">Projects</Link>
+        <span>{displayNameFor(user)}</span>
+        <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
+      </div>
+    </header>
+  );
+}
+
+function StudioLoading() {
+  return (
+    <div className="lab-loading" role="status">
+      <BrandSplashMark />
+      <p>Opening the agent studio…</p>
+    </div>
+  );
+}
+
+/**
+ * Agent Studio shell for /studio and /studio/:agentId. Signed-out visitors
+ * get the workspace sign-in panel; when the deployment has the studio flag
+ * off, capabilities 404s and the unavailable panel shows instead of a list.
+ * The per-agent outline editor lands in the next slice — until then an
+ * agent route renders this shell with a way back to the list.
+ */
+export function StudioPage() {
+  const { agentId } = useParams();
+  const { user, ready } = useSupabaseUser();
+  usePageSEO({
+    title: 'Agent Studio',
+    description: 'Private agent studio for CatalystLab simulations.',
+    canonicalPath: '/studio',
+    robots: 'noindex, nofollow',
+  });
+  const { data: capabilities, error: capabilitiesError } = useSWR<CapabilitiesResponse>(
+    user ? ['/api/agents/capabilities', user.id] as const : null,
+    ([url]) => labFetcher<CapabilitiesResponse>(url),
+  );
+
+  if (!ready) return <StudioLoading />;
+
+  if (!user) {
+    return (
+      <Suspense fallback={<StudioLoading />}>
+        <LabAuthPanel returnTo={agentId ? `/studio/${encodeURIComponent(agentId)}` : '/studio'} />
+      </Suspense>
+    );
+  }
+
+  if (capabilitiesError) {
+    const unavailable = capabilitiesError instanceof LabApiError && capabilitiesError.status === 404;
+    return (
+      <div className="lab-home studio-page">
+        <StudioHeader user={user} />
+        <main className="lab-home-content studio-content">
+          <div className="studio-unavailable">
+            <h1>Agent Studio</h1>
+            <p>{unavailable
+              ? 'Agent Studio is not available on this deployment.'
+              : capabilitiesError instanceof Error ? capabilitiesError.message : 'Agent Studio could not be loaded.'}
+            </p>
+            <Link className="studio-back-link" to="/lab">Back to your projects</Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!capabilities) return <StudioLoading />;
+
+  return (
+    <div className="lab-home studio-page">
+      <StudioHeader user={user} />
+      {agentId ? (
+        <main className="lab-home-content studio-content">
+          <h1 className="type-heading-2">Agent editor</h1>
+          <p className="studio-shell-note">The outline editor for this agent arrives in the next slice. Your agent is saved as a draft.</p>
+          <Link className="studio-back-link" to="/studio">Back to agents</Link>
+        </main>
+      ) : (
+        <main className="lab-home-content studio-content">
+          <AgentList user={user} />
+        </main>
+      )}
+    </div>
+  );
+}

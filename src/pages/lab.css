@@ -190,6 +190,8 @@
 .lab-home-header .lab-brand { color: var(--color-ink); }
 .lab-home-header .lab-brand small { color: var(--color-ink-mute); }
 .lab-home-user { gap: 0.8rem; color: var(--color-ink-soft); font-size: 0.78rem; }
+.lab-home-agents-link { display: inline-flex; min-height: 2.75rem; align-items: center; padding: 0 0.8rem; border: 1px solid var(--color-line-strong); border-radius: 0.6rem; color: var(--color-ink); background: var(--color-card); font-weight: 700; text-decoration: none; }
+.lab-home-agents-link:hover { border-color: var(--color-signal); }
 .lab-home-user md-outlined-button { --md-sys-color-primary: var(--color-ink); }
 .lab-home-content { width: min(100% - 2rem, 72rem); margin: 0 auto; padding: 3.5rem 0 2.5rem; }
 .lab-home-intro { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 2rem; min-height: 17rem; padding: 2.6rem 3rem; border-radius: 1.25rem; color: var(--color-mist); background: var(--color-bench); overflow: hidden; }

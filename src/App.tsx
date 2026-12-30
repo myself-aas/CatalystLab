@@ -19,6 +19,9 @@ const ContactPage = React.lazy(() => import('./pages/PublicPages').then((module)
 const ConversationPage = React.lazy(() =>
   import('./pages/ConversationPage').then((module) => ({ default: module.ConversationPage })),
 );
+const StudioPage = React.lazy(() =>
+  import('./pages/studio/StudioPage').then((module) => ({ default: module.StudioPage })),
+);
 
 const PageFallback: React.FC = () => (
   <div className="lab-loading" role="status" aria-label="Loading page">
@@ -50,6 +53,8 @@ export const App: React.FC = () => {
                 <Route path="/" element={<LabPage />} />
                 <Route path="/lab" element={<LabPage />} />
                 <Route path="/lab/:projectId" element={<LabPage />} />
+                <Route path="/studio" element={<StudioPage />} />
+                <Route path="/studio/:agentId" element={<StudioPage />} />
                 <Route path="/login" element={<AuthPage />} />
                 <Route path="/signup" element={<AuthPage />} />
                 <Route path="/chat" element={<ConversationPage />} />
