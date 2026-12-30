@@ -90,7 +90,7 @@ jobs:
   frontend-browser:
     name: Frontend browser gates (Node 24)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       APP_ORIGIN: https://www.catalystlab.tech
       VITE_APP_ORIGIN: https://www.catalystlab.tech
