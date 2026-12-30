@@ -27,7 +27,12 @@
       "name": "catalystlab",
       "workers_dev": false,
       "preview_urls": false,
-      "vars": { "APP_ORIGIN": "https://www.catalystlab.tech", "ASSET_STORE": "supabase" },
+      "vars": {
+        "APP_ORIGIN": "https://www.catalystlab.tech",
+        "ASSET_STORE": "supabase",
+        "SUPABASE_URL": "https://kkmexaevkpwdobxbzbff.supabase.co",
+        "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_lEHernyv2PfAjUALS6h9PQ_B0KWYQzC"
+      },
       // These are the existing marketing Custom Domains, not zone Worker routes.
       "routes": [
         { "pattern": "catalystlab.tech", "custom_domain": true },

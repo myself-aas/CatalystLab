@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createApp } from './server/app';
 import { logger } from './server/core/logger';
 import { htmlMetadataFor } from './src/config/site';
+import { PUBLIC_CONFIG_SCRIPT_PATH, publicConfigScript, publicSupabaseConfigFromEnv } from './src/lib/supabaseShared';
 import { htmlResponseHeaders, navigationTarget } from './server/publicRoutes';
 import dotenv from 'dotenv';
 
@@ -19,6 +20,16 @@ function resolveDistDir(): string {
 
 async function startServer(): Promise<void> {
   const app = await createApp();
+
+  // Public browser config from runtime variables, so sign-in works even when
+  // the bundle was built without VITE_SUPABASE_* values. Only validated
+  // public values are emitted; secret keys result in an inert script.
+  app.get(PUBLIC_CONFIG_SCRIPT_PATH, (_req, res) => {
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(publicConfigScript(publicSupabaseConfigFromEnv(process.env)));
+  });
   const configuredPort = Number.parseInt(process.env.PORT || '', 10);
   const port = Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 3000;
   const host = process.env.HOST || '0.0.0.0';

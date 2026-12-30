@@ -19,7 +19,7 @@ const CSS_BASELINES = {
   'src/pages/lab-history.css': 0,
   'src/pages/lab-prompt-composer.css': 0,
   'src/pages/lab-prompt-proposal.css': 0,
-  'src/pages/lab.css': 185,
+  'src/pages/lab.css': 157,
 };
 const EXEMPT = /(?:^|\/)src\/(?:lib\/emailService\.ts|pages\/labStarterTemplates\.ts)$/;
 const HEX = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/gi;

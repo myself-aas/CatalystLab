@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authErrorCode, emailDomainSuggestion, emailFieldError, passwordFieldError, trackAuthEvent } from '@/lib/authForm';
+import { authErrorCode, emailDomainSuggestion, emailFieldError, passwordChecklist, passwordFieldError, trackAuthEvent } from '@/lib/authForm';
 
 afterEach(() => {
   delete (window as Window & { dataLayer?: unknown[] }).dataLayer;
@@ -19,6 +19,19 @@ describe('auth form validation', () => {
     expect(passwordFieldError('short', false)).toBeUndefined();
     expect(passwordFieldError('short', true)).toMatchObject({ code: 'password_too_short' });
     expect(passwordFieldError('eight888', true)).toBeUndefined();
+  });
+
+  it('reports password strength rules with only the length rule required', () => {
+    expect(passwordChecklist('')).toEqual([
+      { id: 'length', label: 'At least 8 characters', met: false, required: true },
+      { id: 'uppercase', label: 'One uppercase letter', met: false, required: false },
+      { id: 'number', label: 'One number', met: false, required: false },
+      { id: 'symbol', label: 'One symbol', met: false, required: false },
+    ]);
+    const strong = passwordChecklist('Correct1!');
+    expect(strong.every((rule) => rule.met)).toBe(true);
+    expect(passwordChecklist('longenough').find((rule) => rule.id === 'length')?.met).toBe(true);
+    expect(passwordChecklist('longenough').find((rule) => rule.id === 'number')?.met).toBe(false);
   });
 
   it('suggests known domains without altering valid or ambiguous addresses', () => {

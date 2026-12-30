@@ -90,21 +90,28 @@ describe('public workspace landing', () => {
     expect(screen.getByText(/local browser storage may retain unsaved project names/i)).toBeInTheDocument();
   });
 
-  it('shows the Google provider option on the dedicated sign-in page', () => {
+  it('shows Google and GitHub provider options on the dedicated sign-in page', () => {
     render(<MemoryRouter initialEntries={['/login']}><AuthPage /></MemoryRouter>);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continue with google/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /continue with github/i })).toBeInTheDocument();
   });
 
   it.each(['/login', '/signup'])('explains unavailable account services without exposing configuration details on %s', (path) => {
     render(<MemoryRouter initialEntries={[path]}><AuthPage /></MemoryRouter>);
     const google = screen.getByRole('button', { name: 'Continue with Google' });
+    const github = screen.getByRole('button', { name: 'Continue with GitHub' });
     expect(google).toBeDisabled();
     expect(google).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
+    expect(github).toBeDisabled();
+    expect(github).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
     expect(screen.getByRole('status')).toHaveTextContent('Account services are temporarily unavailable');
     expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/contact');
     expect(document.querySelector('md-filled-button')).toHaveAttribute('disabled');
+    const emailCode = screen.getByRole('button', { name: 'Continue with email code' });
+    expect(emailCode).toBeDisabled();
+    expect(emailCode).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
     expect(screen.queryByText(/Supabase project configuration/i)).not.toBeInTheDocument();
   });
 });

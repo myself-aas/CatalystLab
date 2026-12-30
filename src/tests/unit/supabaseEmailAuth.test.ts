@@ -8,13 +8,13 @@ vi.hoisted(() => {
 
 const sdk = vi.hoisted(() => ({
   GoTrueClient: vi.fn(), signInWithPassword: vi.fn(), signUp: vi.fn(), signInWithOAuth: vi.fn(),
-  exchangeCodeForSession: vi.fn(), verifyOtp: vi.fn(), setSession: vi.fn(), getSession: vi.fn(),
+  exchangeCodeForSession: vi.fn(), verifyOtp: vi.fn(), setSession: vi.fn(), getSession: vi.fn(), signInWithOtp: vi.fn(),
   resend: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(),
   onAuthStateChange: vi.fn(), signOut: vi.fn(), unsubscribe: vi.fn(),
 }));
 vi.mock('@supabase/auth-js', () => ({ GoTrueClient: sdk.GoTrueClient }));
 
-import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, shouldRedirectGoogleSignIn, signInWithEmail, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
+import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGitHub, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, sendEmailOtp, verifyEmailOtp, shouldRedirectGoogleSignIn, shouldRedirectOAuthSignIn, signInWithEmail, signInWithGitHub, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
 
 const user = { id: 'supabase-user', email: 'person@example.test', user_metadata: {} };
 const session = { access_token: 'access-token', user };
@@ -30,6 +30,7 @@ beforeEach(() => {
   sdk.verifyOtp.mockResolvedValue({ data: { user, session }, error: null });
   sdk.setSession.mockResolvedValue({ data: { user, session }, error: null });
   sdk.getSession.mockResolvedValue({ data: { session }, error: null });
+  sdk.signInWithOtp.mockResolvedValue({ data: { user, session }, error: null });
   sdk.resend.mockResolvedValue({ data: {}, error: null });
   sdk.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
   sdk.updateUser.mockResolvedValue({ data: { user }, error: null });
@@ -75,6 +76,18 @@ describe('Supabase email/password', () => {
     expect(sdk.resend).toHaveBeenCalledWith({ type: 'signup', email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup` } });
   });
 
+  it('sends a passwordless email code with a safe magic-link callback', async () => {
+    await sendEmailOtp('  person@example.test ', '/lab/project-one');
+    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`, shouldCreateUser: true } });
+  });
+
+  it('verifies an email code as type email and requires a real session', async () => {
+    await verifyEmailOtp('  person@example.test ', ' 123456 ');
+    expect(sdk.verifyOtp).toHaveBeenCalledWith({ email: 'person@example.test', token: '123456', type: 'email' });
+    sdk.verifyOtp.mockResolvedValue({ data: { user, session: null }, error: null });
+    await expect(verifyEmailOtp('person@example.test', '123456')).rejects.toMatchObject({ code: 'session_missing' });
+  });
+
   it('sends password recovery to a same-origin callback marked for recovery', async () => {
     await requestPasswordReset('  person@example.test ', '/lab/project-one');
     expect(sdk.resetPasswordForEmail).toHaveBeenCalledWith('person@example.test', { redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=recovery` });
@@ -99,6 +112,8 @@ describe('Supabase email/password', () => {
 describe('Supabase Google OAuth', () => {
   it('uses a same-origin callback and never allows an external project destination', () => {
     expect(authCallbackUrl('https://evil.test')).toBe(`${window.location.origin}/login`);
+    expect(authCallbackUrl('//evil.test/lab')).toBe(`${window.location.origin}/login`);
+    expect(authCallbackUrl('\\evil.test')).toBe(`${window.location.origin}/login`);
     expect(authCallbackUrl('/lab/project-one', 'flow12345')).toBe(`${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authPopup=flow12345`);
   });
 
@@ -131,6 +146,46 @@ describe('Supabase Google OAuth', () => {
   it.each(['popup_closed_by_user', 'validation_failed', 'provider_disabled', 'unknown'])('does not redirect for %s', (code) => expect(shouldRedirectGoogleSignIn({ code })).toBe(false));
 });
 
+describe('Supabase GitHub OAuth', () => {
+  it('requests a GitHub OAuth URL with identity-only scopes and a safe callback', async () => {
+    const failure = Object.assign(new Error('disabled'), { code: 'provider_disabled' });
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: failure });
+    await expect(redirectToGitHub('/lab/project-one')).rejects.toBe(failure);
+    expect(sdk.signInWithOAuth).toHaveBeenCalledWith({
+      provider: 'github',
+      options: {
+        redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`,
+        skipBrowserRedirect: true,
+        scopes: 'read:user user:email',
+      },
+    });
+  });
+
+  it('waits for a same-origin GitHub popup message and checks the flow ID', async () => {
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: 'https://project.supabase.co/auth/v1/authorize?provider=github' }, error: null });
+    const popup = { location: { href: 'about:blank' }, closed: false, close: vi.fn() } as unknown as Window;
+    const operation = signInWithGitHub('/lab/project-one', popup);
+    await vi.waitFor(() => expect(popup.location.href).toContain('https://project.supabase.co/auth/v1/authorize'));
+    const redirect = new URL(sdk.signInWithOAuth.mock.calls[0][0].options.redirectTo);
+    const flow = redirect.searchParams.get('authPopup');
+    expect(flow).toBeTruthy();
+    window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin, source: popup, data: { type: 'catalystlab:auth', flow, ok: true } }));
+    await expect(operation).resolves.toBeUndefined();
+  });
+
+  it('rejects a provider URL returned from an unexpected origin', async () => {
+    sdk.signInWithOAuth.mockResolvedValue({ data: { url: 'https://evil.test/auth/v1/authorize?provider=github' }, error: null });
+    await expect(redirectToGitHub('/lab')).rejects.toMatchObject({ code: 'invalid_callback' });
+  });
+
+  it.each(['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'])('falls back to a redirect for %s', (code) => expect(shouldRedirectOAuthSignIn({ code })).toBe(true));
+  it('describes GitHub failures with GitHub copy', () => {
+    expect(describeSupabaseAuthError({ code: 'popup_closed_by_user' }, 'GitHub')).toContain('GitHub sign-in was cancelled');
+    expect(describeSupabaseAuthError({ code: 'provider_disabled' }, 'GitHub')).toContain('GitHub sign-in is unavailable');
+    expect(describeSupabaseAuthError(new Error('boom'), 'GitHub')).toBe('GitHub sign-in failed. Please try again.');
+  });
+});
+
 describe('Supabase callback completion', () => {
   it('exchanges a PKCE code once and removes it from the address', async () => {
     window.history.replaceState({}, '', '/login?code=pkce-one&returnTo=%2Flab%2Fproject-one');
@@ -148,6 +203,14 @@ describe('Supabase callback completion', () => {
     await expect(completeAuthRedirect()).resolves.toEqual(user);
     expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'email-one', type: 'signup' });
     expect(window.location.search).toBe('');
+  });
+
+  it('verifies a magic-link token_hash as type email and strips it from the address', async () => {
+    window.history.replaceState({}, '', '/login?token_hash=magic-one&type=email&returnTo=%2Flab%2Fproject-one');
+    await expect(completeAuthRedirect()).resolves.toEqual(user);
+    expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'magic-one', type: 'email' });
+    expect(window.location.search).toBe('?returnTo=%2Flab%2Fproject-one');
+    expect(window.location.href).not.toContain('magic-one');
   });
 
   it('supports direct password recovery tokens', async () => {

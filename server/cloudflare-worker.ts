@@ -1,8 +1,9 @@
 import { htmlResponseHeaders, navigationTarget } from './publicRoutes';
 import { healthRoute, type HealthEnv } from '../src/health';
 import { WORKER_ROUTES } from '../src/workers/routes';
+import { PUBLIC_CONFIG_SCRIPT_PATH, publicConfigScript, publicSupabaseConfigFromEnv, type SupabaseEnvLike } from '../src/lib/supabaseShared';
 
-interface WorkerEnv extends HealthEnv {
+interface WorkerEnv extends HealthEnv, SupabaseEnvLike {
   API_ORIGIN?: string;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
@@ -25,6 +26,18 @@ function apiTarget(origin: string, requestUrl: URL): URL | null {
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    // Public browser config from runtime variables, so sign-in works even when
+    // the bundle was built without VITE_SUPABASE_* values. Only validated
+    // public values are emitted; secret keys result in an inert script.
+    if (url.pathname === PUBLIC_CONFIG_SCRIPT_PATH && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(publicConfigScript(publicSupabaseConfigFromEnv(env)), {
+        headers: {
+          'Content-Type': 'text/javascript; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
     const health = healthRoute(request, {
       worker: 'marketing', routePattern: WORKER_ROUTES.marketing,
       bindings: { assets: env.ASSETS ? 'configured' : 'missing', workspaceApi: env.API_ORIGIN ? 'configured' : 'missing' }, env,

@@ -6,7 +6,7 @@ import { trackAuthEvent } from '../lib/authForm';
 import { SEOHead } from '../components/common/SEOHead';
 import { canonicalRoutePath } from '../config/site';
 import { LabAuthPanel } from './LabAuthPanel';
-import { clearGoogleRedirectDestination, googleRedirectDestination, googleRedirectMode, labCloseDestination, labDestination } from './labNavigation';
+import { clearOAuthRedirectDestination, labCloseDestination, labDestination, oauthRedirectDestination, oauthRedirectMode, oauthRedirectProvider } from './labNavigation';
 
 /** Dedicated, linkable entry points for account creation and sign-in. */
 export function AuthPage() {
@@ -14,7 +14,7 @@ export function AuthPage() {
   const canonical = canonicalRoutePath(pathname) ?? pathname;
   const navigate = useNavigate();
   const supabaseEnabled = isSupabaseConfigured();
-  const [storedDestination] = useState(() => googleRedirectDestination());
+  const [storedDestination] = useState(() => oauthRedirectDestination());
   const queryDestination = new URLSearchParams(search).get('returnTo');
   const destination = labDestination(state?.returnTo ?? queryDestination ?? storedDestination);
   const closeDestination = labCloseDestination(state?.returnTo ?? queryDestination ?? storedDestination);
@@ -37,14 +37,16 @@ export function AuthPage() {
     let observedState = false;
     let callbackSettled = false;
     let unsubscribe: (() => void) | undefined;
-    const pending = googleRedirectDestination();
-    const googleMode = googleRedirectMode();
+    const pending = oauthRedirectDestination();
+    const oauthProvider = oauthRedirectProvider() ?? 'google';
+    const oauthLabel = oauthProvider === 'github' ? 'GitHub' : 'Google';
+    const oauthMode = oauthRedirectMode();
     const finish = (target: string) => {
       if (!active || handled) return;
       handled = true;
-      if (pending && !popupFlow) trackAuthEvent({ event: 'auth_google_complete', mode: googleMode ?? (signupFlow ? 'sign-up' : 'sign-in'), method: 'google' });
+      if (pending && !popupFlow) trackAuthEvent({ event: oauthProvider === 'github' ? 'auth_github_complete' : 'auth_google_complete', mode: oauthMode ?? (signupFlow ? 'sign-up' : 'sign-in'), method: oauthProvider });
       else if (callbackInRoute && !popupFlow) trackAuthEvent({ event: 'auth_complete', mode: signupFlow ? 'sign-up' : 'sign-in', method: 'email' });
-      clearGoogleRedirectDestination();
+      clearOAuthRedirectDestination();
       navigate(target, { replace: true });
     };
     void import('../lib/supabase').then((supabase) => {
@@ -61,8 +63,8 @@ export function AuthPage() {
           else if (!recoveryFlow && callbackSettled && !callbackInRoute && !popupFlow) finish(destination);
         } else if (callbackSettled && pending && !callbackInRoute && !popupFlow) {
           handled = true;
-          clearGoogleRedirectDestination();
-          setRedirectError('Google sign-in did not finish. Please try again.');
+          clearOAuthRedirectDestination();
+          setRedirectError(`${oauthLabel} sign-in did not finish. Please try again.`);
         }
       });
       if (active) unsubscribe = stop;
@@ -79,27 +81,27 @@ export function AuthPage() {
           else finish(destination);
         } else if (callbackInRoute) {
           handled = true;
-          clearGoogleRedirectDestination();
+          clearOAuthRedirectDestination();
           if (popupFlow && window.opener) supabase.notifyAuthPopup(popupFlow, { code: 'invalid_callback' });
           setRedirectError(recoveryFlow ? 'This reset link could not be completed. Request a new link below.' : 'Sign-in did not finish. Please try again.');
         } else if (pending && !popupFlow && observedState && !observedUser) {
           handled = true;
-          clearGoogleRedirectDestination();
-          setRedirectError('Google sign-in did not finish. Please try again.');
+          clearOAuthRedirectDestination();
+          setRedirectError(`${oauthLabel} sign-in did not finish. Please try again.`);
         }
       }).catch((error) => {
         if (!active || handled) return;
         handled = true;
         if (recoveryFlow) setRecoveryReady(false);
-        clearGoogleRedirectDestination();
+        clearOAuthRedirectDestination();
         if (popupFlow && window.opener) supabase.notifyAuthPopup(popupFlow, error);
         if (recoveryFlow && typeof error === 'object' && error !== null && 'code' in error && ['otp_expired', 'pkce_code_verifier_not_found', 'bad_code_verifier', 'invalid_callback'].includes(String(error.code))) {
           setRedirectError('This reset link expired or was opened in a different browser. Request a new link below.');
-        } else setRedirectError(supabase.describeSupabaseAuthError(error));
+        } else setRedirectError(supabase.describeSupabaseAuthError(error, oauthLabel));
       });
     }).catch(() => {
       if (active && (pending || callbackInRoute)) {
-        clearGoogleRedirectDestination();
+        clearOAuthRedirectDestination();
         setRedirectError('Sign-in is unavailable right now. Please try again shortly.');
       }
     });

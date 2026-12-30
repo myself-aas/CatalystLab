@@ -33,29 +33,15 @@
 }
 .lab-build-mode-switch button[aria-pressed="true"] { color: var(--color-on-amber); background: var(--color-amber); }
 .lab-build-mode-description { max-width: 18rem; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.4; }
-.lab-prompt-composer form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.65rem 0.8rem; }
-.lab-prompt-label { grid-column: 1 / -1; color: var(--color-mist-dim); font-size: 0.875rem; }
-.lab-prompt-composer textarea {
-  grid-column: 1 / -1;
-  width: 100%;
-  min-height: 4.5rem;
-  padding: 0.8rem 0.9rem;
-  resize: vertical;
-  border: 1px solid var(--color-bench-line);
-  border-radius: 0.65rem;
-  color: var(--color-mist);
-  background: var(--color-bench-deep);
-  font: 1rem/1.5 var(--font-sans);
-}
-.lab-prompt-composer textarea::placeholder { color: var(--color-mist-dim); }
-.lab-prompt-context-toggle { display: inline-flex; grid-column: 1; grid-row: 3; align-items: center; gap: 0.5rem; justify-self: start; min-height: 2.75rem; padding: 0.3rem 0.6rem; border: 1px solid var(--color-bench-line); border-radius: 0.55rem; color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; text-align: left; font: 650 0.875rem var(--font-sans); }
+.lab-prompt-label { display: block; margin-bottom: 0.5rem; color: var(--color-mist-dim); font-size: 0.875rem; }
+.lab-prompt-context-toggle { display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 0.65rem; min-height: 2.75rem; padding: 0.3rem 0.6rem; border: 1px solid var(--color-bench-line); border-radius: 0.55rem; color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; text-align: left; font: 650 0.875rem var(--font-sans); }
 .lab-prompt-context-toggle::before { content: '›'; color: var(--color-amber); font-size: 1.15rem; line-height: 1; }
 .lab-prompt-context-toggle[aria-expanded="true"]::before { content: '⌄'; }
 .lab-prompt-context-toggle small { color: var(--color-mist-dim); font-size: 0.75rem; font-weight: 400; }
 .lab-prompt-context-toggle:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
-.lab-prompt-context { display: grid; grid-column: 1 / -1; grid-row: 4; gap: 0.5rem; }
+.lab-prompt-context { display: grid; gap: 0.5rem; margin-top: 0.65rem; }
 .lab-prompt-context[hidden] { display: none; }
-.lab-prompt-files { grid-column: 1 / -1; min-width: 0; margin: 0; padding: 0; border: 0; }
+.lab-prompt-files { min-width: 0; margin: 0; padding: 0; border: 0; }
 .lab-prompt-files legend { margin-bottom: 0.4rem; color: var(--color-mist-dim); font-size: 0.75rem; }
 .lab-prompt-files > div { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .lab-prompt-files label {
@@ -72,33 +58,16 @@
 }
 .lab-prompt-files label:has(input:checked) { color: var(--color-mist); border-color: var(--color-amber-deep); background: color-mix(in srgb, var(--color-amber) 8%, transparent); }
 .lab-prompt-files input { accent-color: var(--color-amber); }
-.lab-prompt-attachments { display: flex; align-items: center; min-height: 2.75rem; color: var(--color-mist-dim); font-size: 0.75rem; cursor: pointer; }
-.lab-prompt-attachments input { width: min(10rem, 40vw); margin-left: 0.45rem; color: var(--color-mist-dim); font-size: 0.75rem; }
-.lab-prompt-attachment-count { grid-column: 1 / -1; margin: 0; color: var(--color-mist-dim); font-size: 0.75rem; }
-.lab-prompt-submit {
-  grid-column: 2;
-  grid-row: 3;
-  align-self: start;
-  justify-self: end;
-  min-height: 2.75rem;
-  padding: 0 0.9rem;
-  border: 1px solid var(--color-amber-deep);
-  border-radius: var(--radius-chip);
-  color: var(--color-on-amber);
-  background: var(--color-amber);
-  font: 700 0.875rem var(--font-sans);
-}
-.lab-prompt-submit:disabled { border-color: var(--color-bench-line); color: var(--color-mist-dim); background: var(--color-bench-raise); cursor: not-allowed; }
-.lab-prompt-note, .lab-prompt-error { grid-column: 1 / -1; margin: 0; font-size: 0.75rem; line-height: 1.5; }
+.lab-prompt-attachment-count { margin: 0; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.5; }
+.lab-prompt-note, .lab-prompt-error { margin: 0.65rem 0 0; font-size: 0.75rem; line-height: 1.5; }
 .lab-prompt-note { color: var(--color-mist-dim); }
 .lab-prompt-error { color: var(--color-fail-bench); }
 @media (max-width: 700px) {
-  .lab-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.75rem; }
-  .lab-prompt-composer-heading { align-items: flex-start; flex-direction: column; }
+  .lab-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.625rem; }
+  .lab-prompt-composer-heading { align-items: flex-start; flex-direction: column; margin-bottom: 0.5rem; }
+  .lab-prompt-label { margin-bottom: 0.35rem; }
+  .lab-prompt-context-toggle { margin-top: 0.5rem; }
   .lab-build-mode-control { align-items: center; flex-direction: row; }
-  .lab-prompt-attachments { flex-wrap: wrap; }
   .lab-prompt-context-toggle { flex-wrap: wrap; gap: 0 0.4rem; max-width: 100%; }
   .lab-prompt-context-toggle small { flex-basis: 100%; padding-left: 1.1rem; }
-  .lab-prompt-submit { white-space: nowrap; }
-  .lab-prompt-context { grid-row: 4; }
 }
