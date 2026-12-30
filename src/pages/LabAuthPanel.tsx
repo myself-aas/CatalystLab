@@ -10,6 +10,7 @@ import { trapDialogFocus } from './dialogFocus';
 import { PasswordChecklist, SignUpFlow } from '../components/ui/sign-up-flow';
 import { BrandLockup } from '../components/PublicChrome';
 import { BeamWordmarkFooter } from '../components/ui/beam-wordmark-footer';
+import { PromptInputBox } from '../components/ui/ai-prompt-box';
 import { PROJECT_REPOSITORY, SUPPORT_MAILBOX } from '../config/site';
 
 type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'reset-update';
@@ -661,21 +662,23 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           <p className="lab-landing-lede">Describe what you want to make, then shape a real React project with code, a live preview, and visual edits in one place.</p>
         </div>
 
-        <form className="lab-brief-composer" onSubmit={(event) => { event.preventDefault(); beginBuild(); }}>
+        <form className="lab-brief-composer" onSubmit={(event) => event.preventDefault()}>
           <label htmlFor="project-brief">What are you building?</label>
-          <textarea
+          <PromptInputBox
             id="project-brief"
-            aria-describedby="project-brief-disclosure"
+            ariaDescribedBy="project-brief-disclosure"
+            variant="light"
             value={brief}
-            maxLength={1200}
-            onChange={(event) => setBrief(event.target.value)}
+            onValueChange={setBrief}
+            onSend={(message) => beginBuild(message)}
+            clearOnSend={false}
+            allowEmptySubmit
+            sendLabel="Start a project"
             placeholder="A portfolio for a photographer who loves quiet colors…"
-            rows={3}
+            maxLength={1200}
+            features={{ attachments: false, voice: false, search: false, think: false, canvas: false }}
+            leadingActions={<span className="lab-brief-chip"><LabIcon name="code" /> React workspace</span>}
           />
-          <div className="lab-brief-footer">
-            <span><LabIcon name="code" /> React workspace</span>
-            <button className="lab-brief-submit" type="submit">Start a project <LabIcon name="arrow_forward" /></button>
-          </div>
           <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
         </form>
 

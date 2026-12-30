@@ -65,7 +65,8 @@ describe('LabBuildModeControl', () => {
     expect(screen.getByRole('checkbox', { name: 'App.js' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'styles.css' })).not.toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'styles.css' }));
-    expect(screen.getByLabelText(/attach notes or reference files/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /attach files/i })).toBeInTheDocument();
+    expect(document.querySelector('#lab-prompt-attachments')).not.toBeNull();
     fireEvent.click(toggle);
     expect(screen.queryByRole('checkbox', { name: 'styles.css' })).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('2 files');
