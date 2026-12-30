@@ -528,6 +528,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
               onSubmitPassword={async ({ email: submittedEmail, password: submittedPassword }) => { await submitEmailPassword(submittedEmail, submittedPassword); }}
               onSendEmailCode={sendEmailCode}
               onVerifyEmailCode={verifyEmailCode}
+              // Supabase project mailer_otp_length is 8; the code step must collect exactly that many digits.
+              codeLength={8}
               onForgotPassword={mode === 'sign-in' ? openRecovery : undefined}
               successStep={false}
               alert={authAlert}

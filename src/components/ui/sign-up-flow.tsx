@@ -75,6 +75,8 @@ export interface SignUpFlowProps {
   /** Passwordless email sign-in: send a 6-digit code + magic link to the controlled email. */
   onSendEmailCode?: (email: string) => Promise<void>;
   onVerifyEmailCode?: (email: string, code: string) => Promise<boolean | void>;
+  /** Digits in the verification code. Must match the backend's configured OTP length (Supabase mailer_otp_length). */
+  codeLength?: number;
   onProvider?: (id: string) => void;
   onForgotPassword?: () => void;
   onStepChange?: (step: SignUpFlowStep) => void;
@@ -119,7 +121,7 @@ const PHONE_COUNTRIES: PhoneCountry[] = [
 
 export const signUpPhoneCountries = PHONE_COUNTRIES;
 
-const CODE_LENGTH = 6;
+const DEFAULT_CODE_LENGTH = 6;
 const MAX_CODE_ATTEMPTS = 5;
 const RESEND_SECONDS = 30;
 
@@ -188,6 +190,7 @@ export function SignUpFlow({
   onVerifyCode,
   onSendEmailCode,
   onVerifyEmailCode,
+  codeLength = DEFAULT_CODE_LENGTH,
   onProvider,
   onForgotPassword,
   onStepChange,
@@ -213,7 +216,8 @@ export function SignUpFlow({
   const [countryQuery, setCountryQuery] = useState('');
   const [codeChannel, setCodeChannel] = useState<'phone' | 'email'>('phone');
   const [emailCodeError, setEmailCodeError] = useState('');
-  const [codeDigits, setCodeDigits] = useState<string[]>(() => Array.from({ length: CODE_LENGTH }, () => ''));
+  const codeSize = Math.min(10, Math.max(4, Math.floor(codeLength) || DEFAULT_CODE_LENGTH));
+  const [codeDigits, setCodeDigits] = useState<string[]>(() => Array.from({ length: codeSize }, () => ''));
   const [codeError, setCodeError] = useState('');
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_CODE_ATTEMPTS);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -269,7 +273,7 @@ export function SignUpFlow({
 
   function enterCodeStep(channel: 'phone' | 'email') {
     setCodeChannel(channel);
-    setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
+    setCodeDigits(Array.from({ length: codeSize }, () => ''));
     setAttemptsLeft(MAX_CODE_ATTEMPTS);
     setResendCooldown(RESEND_SECONDS);
     setCodeError('');
@@ -334,7 +338,7 @@ export function SignUpFlow({
   }
 
   async function verifyCode(value: string) {
-    if (value.length !== CODE_LENGTH || verifyingRef.current === value) return;
+    if (value.length !== codeSize || verifyingRef.current === value) return;
     verifyingRef.current = value;
     setSubmitting(true);
     setCodeError('');
@@ -353,7 +357,7 @@ export function SignUpFlow({
     } catch {
       const remaining = Math.max(0, attemptsLeft - 1);
       setAttemptsLeft(remaining);
-      setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
+      setCodeDigits(Array.from({ length: codeSize }, () => ''));
       verifyingRef.current = '';
       setCodeError(remaining > 0 ? `That code is not correct. ${remaining} ${remaining === 1 ? 'attempt' : 'attempts'} left.` : 'Too many incorrect codes. Start again to request a new one.');
       focusCode();
@@ -363,7 +367,7 @@ export function SignUpFlow({
   }
 
   useEffect(() => {
-    if (step === 'code' && code.length === CODE_LENGTH && !codeLocked) void verifyCode(code);
+    if (step === 'code' && code.length === codeSize && !codeLocked) void verifyCode(code);
   }, [code, step, codeLocked]);
 
   async function resendCode() {
@@ -374,7 +378,7 @@ export function SignUpFlow({
       await send();
       setAttemptsLeft(MAX_CODE_ATTEMPTS);
       setResendCooldown(RESEND_SECONDS);
-      setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
+      setCodeDigits(Array.from({ length: codeSize }, () => ''));
       verifyingRef.current = '';
       setCodeError('');
       focusCode();
@@ -425,15 +429,15 @@ export function SignUpFlow({
       next[index] = digits;
       return next;
     });
-    if (digits && index < CODE_LENGTH - 1) codeRefs.current[index + 1]?.focus();
+    if (digits && index < codeSize - 1) codeRefs.current[index + 1]?.focus();
   }
 
   function pasteCode(event: React.ClipboardEvent<HTMLInputElement>) {
-    const digits = event.clipboardData.getData('text').replace(/\D+/g, '').slice(0, CODE_LENGTH);
+    const digits = event.clipboardData.getData('text').replace(/\D+/g, '').slice(0, codeSize);
     if (!digits) return;
     event.preventDefault();
-    setCodeDigits(Array.from({ length: CODE_LENGTH }, (_, index) => digits[index] ?? ''));
-    codeRefs.current[Math.min(digits.length, CODE_LENGTH) - 1]?.focus();
+    setCodeDigits(Array.from({ length: codeSize }, (_, index) => digits[index] ?? ''));
+    codeRefs.current[Math.min(digits.length, codeSize) - 1]?.focus();
   }
 
   const contactDisplay = method === 'email' ? email.trim() : e164Phone;
@@ -448,8 +452,8 @@ export function SignUpFlow({
     ? 'Your workspace is ready.'
     : step === 'code'
       ? codeChannel === 'email'
-        ? `We sent a 6-digit code and a magic link to ${email.trim()}. Enter the code or open the link to continue.`
-        : `We sent a 6-digit code to ${e164Phone}. Enter it to continue.`
+        ? `We sent a ${codeSize}-digit code and a magic link to ${email.trim()}. Enter the code or open the link to continue.`
+        : `We sent a ${codeSize}-digit code to ${e164Phone}. Enter it to continue.`
       : step === 'password'
         ? signUp ? `For ${contactDisplay}.` : ''
         : method === 'phone'
@@ -548,7 +552,7 @@ export function SignUpFlow({
                   <LabIcon name="mail" size={18} />
                   Continue with email code
                 </button>
-                <p className="sign-up-flow__email-code-hint">We’ll email a 6-digit code and a magic link — no password needed.</p>
+                <p className="sign-up-flow__email-code-hint">We’ll email you a code and a magic link — no password needed.</p>
                 {emailCodeError && <p className="lab-auth-error" role="alert">{emailCodeError}</p>}
               </div>
             )}
@@ -643,7 +647,7 @@ export function SignUpFlow({
                       inputMode="numeric"
                       pattern="[0-9]*"
                       autoComplete={index === 0 ? 'one-time-code' : 'off'}
-                      aria-label={`Code digit ${index + 1} of ${CODE_LENGTH}`}
+                      aria-label={`Code digit ${index + 1} of ${codeSize}`}
                       value={digit}
                       disabled={codeLocked || submitting}
                       onChange={(event) => changeCode(index, event.target.value)}
@@ -711,7 +715,7 @@ export function SignUpFlow({
           {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
           {step === 'code' ? (
             <div className="lab-auth-submit">
-              <md-filled-button type="submit" disabled={disabled || submitting || code.length !== CODE_LENGTH || codeLocked} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
+              <md-filled-button type="submit" disabled={disabled || submitting || code.length !== codeSize || codeLocked} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
                 {submitting ? 'Please wait…' : 'Verify'}
                 <LabIcon name="arrow_forward" slot="icon" />
               </md-filled-button>

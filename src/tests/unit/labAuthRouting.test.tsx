@@ -148,9 +148,9 @@ describe('authentication routing', () => {
     expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
     expect(screen.getByText(/magic link to person@example.com/i)).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
-    fireEvent.paste(screen.getByLabelText('Code digit 1 of 6'), { clipboardData: { getData: () => '123456' } });
+    fireEvent.paste(screen.getByLabelText('Code digit 1 of 8'), { clipboardData: { getData: () => '12345678' } });
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(verifyEmailOtp).toHaveBeenCalledWith('person@example.com', '123456');
+    expect(verifyEmailOtp).toHaveBeenCalledWith('person@example.com', '12345678');
     expect(email).not.toHaveBeenCalled();
   });
 

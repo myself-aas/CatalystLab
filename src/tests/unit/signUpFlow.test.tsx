@@ -171,8 +171,8 @@ describe('SignUpFlow phone and code steps', () => {
 describe('SignUpFlow email code (magic link)', () => {
   it('emails a code + magic link, then completes without a password step', async () => {
     const onSendEmailCode = vi.fn(async () => undefined);
-    const onVerifyEmailCode = vi.fn(async (_email: string, code: string) => code === '654321');
-    render(<Harness methods={['email']} onSendEmailCode={onSendEmailCode} onVerifyEmailCode={onVerifyEmailCode} />);
+    const onVerifyEmailCode = vi.fn(async (_email: string, code: string) => code === '65432109');
+    render(<Harness methods={['email']} codeLength={8} onSendEmailCode={onSendEmailCode} onVerifyEmailCode={onVerifyEmailCode} />);
 
     const button = screen.getByRole('button', { name: /continue with email code/i });
     setField('email', 'not-an-email');
@@ -187,12 +187,12 @@ describe('SignUpFlow email code (magic link)', () => {
     expect(screen.getByText(/code and a magic link to person@example.com/i)).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
 
-    const firstDigit = screen.getByLabelText('Code digit 1 of 6');
-    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '111111' } });
+    const firstDigit = screen.getByLabelText('Code digit 1 of 8');
+    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '11111111' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('4 attempts left');
-    expect(onVerifyEmailCode).toHaveBeenCalledWith('person@example.com', '111111');
+    expect(onVerifyEmailCode).toHaveBeenCalledWith('person@example.com', '11111111');
 
-    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '654321' } });
+    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '65432109' } });
     expect(await screen.findByRole('heading', { name: 'You’re in.' })).toBeInTheDocument();
   });
 
