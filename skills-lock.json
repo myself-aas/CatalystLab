@@ -16,6 +16,13 @@
       "source": "mukul975/Anthropic-Cybersecurity-Skills",
       "sourceType": "github"
     },
+    "executing-plans": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "a8d6b5dbf885539b1892eebb2a7d80cc69b923cbc8c8f7c3c4ccaab59a179df9",
+      "skillPath": "skills/executing-plans/SKILL.md",
+      "source": "obra/superpowers",
+      "sourceType": "github"
+    },
     "implementing-infrastructure-as-code-security-scanning": {
       "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
       "computedHash": "4869f5826777b6d49ab36f8d8967e1b7243d6a6f3c9b50eedd5455f6b5f2d144",
@@ -62,6 +69,13 @@
       "installMode": "copy",
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
       "source": "supabase/agent-skills",
+      "sourceType": "github"
+    },
+    "writing-plans": {
+      "commit": "522986dabe61efd8bee711a6ffe30df679cf6195",
+      "computedHash": "58676190e2cbcc46fcf09e3046b68bbc9d0ef2d8efad9401ee889005a39384d3",
+      "skillPath": "skills/writing-plans/SKILL.md",
+      "source": "obra/superpowers",
       "sourceType": "github"
     }
   },
