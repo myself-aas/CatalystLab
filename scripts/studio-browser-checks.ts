@@ -57,6 +57,7 @@ const blocked: string[] = [];
 function fail(message: string) {
   failures.push(message);
   console.error(`  [FAIL] ${message}`);
+  console.log(`::error::${message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
 }
 
 function pass(message: string) {
@@ -116,6 +117,7 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
         'default-src': ["'self'"],
         'script-src': ["'self'"],
         'style-src': ["'self'"],
+        'style-src-attr': ["'unsafe-inline'"],
         'img-src': ["'self'", 'data:'],
         'font-src': ["'self'"],
         'connect-src': ["'self'", 'https://*.supabase.co', AUDIT_SUPABASE_URL],
@@ -567,7 +569,10 @@ async function main() {
   report.ok = failures.length === 0 && blocked.length === 0;
   await writeFile(path.join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`\nStudio browser audit: ${failures.length} failure(s), ${blocked.length} blocked phase(s). Report: ${path.relative(root, path.join(output, 'report.json'))}`);
-  for (const entry of blocked) console.log(`  [BLOCKED] ${entry}`);
+  for (const entry of blocked) {
+    console.log(`  [BLOCKED] ${entry}`);
+    console.log(`::error::Blocked: ${entry.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+  }
   if (failures.length || blocked.length) process.exitCode = 1;
 }
 

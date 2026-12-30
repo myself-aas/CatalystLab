@@ -110,6 +110,8 @@ export function createApp(): Promise<express.Express> {
         'default-src': ["'self'"],
         'script-src': ["'self'"],
         'style-src': ["'self'"],
+        // React style attributes position chatcn graph nodes; style elements stay 'self'-only.
+        'style-src-attr': ["'unsafe-inline'"],
         'img-src': ["'self'", 'data:'],
         'font-src': ["'self'"],
         // Supabase Auth calls its project origin directly; Google is reached by

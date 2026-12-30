@@ -37,7 +37,8 @@ async function run() {
 
   const csp = home.headers.get('content-security-policy') || '';
   check(csp.includes("script-src 'self'"), 'CSP restricts scripts to the application origin');
-  check(!csp.includes("'unsafe-inline'"), 'Production CSP does not allow unsafe inline scripts/styles');
+  check(!/script-src[^;]*'unsafe-inline'/.test(csp), 'Production CSP does not allow unsafe inline scripts');
+  check(csp.includes("style-src-attr 'unsafe-inline'"), 'CSP allows inline style attributes (positioned graph components) while style elements stay self-only');
   check(csp.includes('sandpack.codesandbox.io'), 'CSP allows the isolated Sandpack preview frame');
   check(csp.includes('https://*.supabase.co'), 'CSP allows Supabase Auth requests');
   check(home.headers.get('strict-transport-security')?.includes('max-age=63072000'), 'HSTS is enabled');

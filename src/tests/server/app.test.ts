@@ -53,7 +53,10 @@ describe('security headers', () => {
     expect(policy).not.toContain('identitytoolkit.googleapis.com');
     expect(policy).not.toContain('accounts.google.com');
     expect(policy).not.toContain('firebaseapp.com');
-    expect(policy).not.toContain("'unsafe-inline'");
+    // Scripts stay strict; inline style *attributes* are allowed for positioned
+    // chatcn graph nodes, while inline style elements remain 'self'-only.
+    expect(policy).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    expect(policy).toContain("style-src-attr 'unsafe-inline'");
     const response = await fetch(`${baseUrl}/api/health`);
     expect(response.headers.get('content-security-policy')).toContain('https://*.supabase.co');
   });
