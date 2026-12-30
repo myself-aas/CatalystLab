@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import helmet from 'helmet';
 import zlib from 'node:zlib';
 import { createLabRouter } from './core/labRoutes';
+import { createAgentRouter } from './agents/routes';
 import { requestLoggingMiddleware, logger } from './core/logger';
 import { supabaseProjectUrl } from '../src/lib/supabaseShared';
 import { frameAncestorsFromEnv } from './core/frameAncestors';
@@ -145,6 +146,7 @@ export function createApp(): Promise<express.Express> {
   // Supabase holds the browser session; project requests send its access token
   // as a Bearer header (see labApi.ts). The retired /api/auth routes stay 404.
   app.use('/api/lab', createLabRouter());
+  app.use('/api/agents', createAgentRouter());
   app.use(express.json({ limit: '24kb' }));
 
   app.get('/api/health', (_req, res) => {
