@@ -404,8 +404,9 @@ async function browserJourney(
   await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
-  assert.equal(await page.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
-  assert.equal(await page.getByLabel('Guest').inputValue(), 'Ashif Ahmed', 'guest prefilled from template sample');
+  const runRegion = page.getByRole('region', { name: 'Run' });
+  assert.equal(await runRegion.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
+  assert.equal(await runRegion.getByLabel('Guest').inputValue(), 'Ashif Ahmed', 'guest prefilled from template sample');
   steps.push('template-inputs-prefilled');
 
   await act(page.getByRole('button', { name: 'Publish version' }), 'open-publish');
