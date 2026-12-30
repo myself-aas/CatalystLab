@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import worker from '../../../server/cloudflare-worker';
 
 const assetFetch = vi.fn(async (_request: Request) => new Response('asset'));
-const env = (API_ORIGIN?: string) => ({ API_ORIGIN, ASSETS: { fetch: assetFetch } });
+const env = (API_ORIGIN?: string, supabase?: { SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string }) => ({
+  API_ORIGIN, ...supabase, ASSETS: { fetch: assetFetch },
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -66,6 +68,30 @@ describe('Cloudflare workspace routing', () => {
     expect(forwarded.headers.get('x-forwarded-host')).toBe('www.example.com');
     expect(forwarded.headers.get('x-forwarded-proto')).toBe('https');
     expect(await forwarded.text()).toBe('{"name":"test"}');
+  });
+
+  it('serves the public runtime config script without touching assets', async () => {
+    const response = await worker.fetch(
+      new Request('https://www.example.com/__clab/config.js'),
+      env(undefined, { SUPABASE_URL: 'https://project.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_x' }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/javascript');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = await response.text();
+    expect(body).toContain('window.__CLAB_PUBLIC_CONFIG__=');
+    expect(body).toContain('sb_publishable_x');
+    expect(assetFetch).not.toHaveBeenCalled();
+  });
+
+  it('never serves secret keys from the runtime config script', async () => {
+    const response = await worker.fetch(
+      new Request('https://www.example.com/__clab/config.js'),
+      env(undefined, { SUPABASE_URL: 'https://project.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_secret_do-not-leak' }),
+    );
+    const body = await response.text();
+    expect(body).not.toContain('sb_secret_do-not-leak');
+    expect(body).not.toContain('__CLAB_PUBLIC_CONFIG__=');
   });
 
   it('returns a JSON 503 when the upstream cannot be reached', async () => {

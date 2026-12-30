@@ -33,3 +33,13 @@ Date: 2026-12-24. Scope: [`/signup`](https://www.catalystlab.tech/signup) and [`
 - `npm run ci`: 270 tests in 36 files; lint, typecheck, build, bundle, Cloudflare and runtime dependency checks passed.
 - `npm run audit:frontend:ci`: 36 states, zero failures, including login/signup focus wrapping and close/Escape behavior.
 - `npm run audit:auth`: 8 Chromium flows, zero failures; 1440px, 390px and 320px, including 320×568; axe reported zero violations in the checked states. The script covers field validation, typo correction, password reveal, preservation on error, confirmation/resend/change-email, reset request/update, focus, touch targets and privacy-safe events. It uses mocked Supabase responses; it does not prove delivery by a live email provider.
+
+## Resolution update (2026-12-30)
+
+The production warning persisted because the Cloudflare Workers Builds environment had no `VITE_SUPABASE_*` build variables, so the deployed bundle contained no browser configuration. Fixed by serving the public configuration at runtime instead of depending only on build-time values:
+
+- The Cloudflare Worker (`server/cloudflare-worker.ts`) and the Express server (`server.ts`) answer `/__clab/config.js` from the `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` runtime variables; `index.html` (and therefore every prerendered route shell, including `/login` and `/signup`) loads that script before the app boots.
+- `wrangler.jsonc` now carries those public values in `vars` for both the default and `production` environments. They are public by design (the publishable key ships in every browser bundle); secret/service-role keys are refused by the same validators and produce an inert script.
+- The browser client (`src/lib/supabaseConfig.ts`) prefers valid build-time values and falls back to `window.__CLAB_PUBLIC_CONFIG__`, validating the URL and key exactly as before.
+
+The change takes effect on the next production deploy (Workers Builds from `main`, or `wrangler deploy --env production`). Supabase itself was verified healthy on 2026-12-30: project `kkmexaevkpwdobxbzbff` is `ACTIVE_HEALTHY`, email/Google/GitHub providers enabled, production site URL and `/login` redirect allow-list correct — the fault was only in the deployed bundle's missing build configuration.
