@@ -124,6 +124,8 @@ export const signUpPhoneCountries = PHONE_COUNTRIES;
 const DEFAULT_CODE_LENGTH = 6;
 const MAX_CODE_ATTEMPTS = 5;
 const RESEND_SECONDS = 30;
+// Matches Supabase's default per-address OTP request interval; the phone demo flow keeps 30s.
+const EMAIL_RESEND_SECONDS = 60;
 
 export function formatPhoneNational(digits: string, country: PhoneCountry): string {
   const parts: string[] = [];
@@ -275,7 +277,7 @@ export function SignUpFlow({
     setCodeChannel(channel);
     setCodeDigits(Array.from({ length: codeSize }, () => ''));
     setAttemptsLeft(MAX_CODE_ATTEMPTS);
-    setResendCooldown(RESEND_SECONDS);
+    setResendCooldown(channel === 'email' ? EMAIL_RESEND_SECONDS : RESEND_SECONDS);
     setCodeError('');
     verifyingRef.current = '';
     setStep('code');
@@ -377,7 +379,7 @@ export function SignUpFlow({
     try {
       await send();
       setAttemptsLeft(MAX_CODE_ATTEMPTS);
-      setResendCooldown(RESEND_SECONDS);
+      setResendCooldown(codeChannel === 'email' ? EMAIL_RESEND_SECONDS : RESEND_SECONDS);
       setCodeDigits(Array.from({ length: codeSize }, () => ''));
       verifyingRef.current = '';
       setCodeError('');
@@ -452,7 +454,7 @@ export function SignUpFlow({
     ? 'Your workspace is ready.'
     : step === 'code'
       ? codeChannel === 'email'
-        ? `We sent a ${codeSize}-digit code and a magic link to ${email.trim()}. Enter the code or open the link to continue.`
+        ? `If that email can sign in, we’ve sent it a ${codeSize}-digit code and a magic link. Enter the code or open the link to continue.`
         : `We sent a ${codeSize}-digit code to ${e164Phone}. Enter it to continue.`
       : step === 'password'
         ? signUp ? `For ${contactDisplay}.` : ''

@@ -166,14 +166,18 @@ export async function resendSignupConfirmation(email: string, destination: unkno
 }
 
 /**
- * Passwordless email sign-in: Supabase sends a 6-digit code and a magic link.
- * Verifying either one creates a session (and an account, when none exists yet).
- * The code path is verified with verifyEmailOtp below, type 'email'.
+ * Passwordless email sign-in: Supabase sends a one-time code and a magic link.
+ * Verifying either one creates a session. `shouldCreateUser` is explicit rather than
+ * defaulted: CatalystLab keeps signup enabled, and the passwordless button is offered
+ * on both sign-in and sign-up, so a first verified code creates the account (and
+ * confirms the email) exactly like the password sign-up flow's confirmation link.
+ * The redirect is the existing /login callback on this app's own origin with the
+ * destination sanitized by labDestination — never a caller-supplied URL.
  */
 export async function sendEmailOtp(email: string, destination: unknown = '/lab'): Promise<void> {
   const { error } = await requireClient().signInWithOtp({
     email: email.trim(),
-    options: { emailRedirectTo: authCallbackUrl(destination) },
+    options: { emailRedirectTo: authCallbackUrl(destination), shouldCreateUser: true },
   });
   if (error) throw error;
 }

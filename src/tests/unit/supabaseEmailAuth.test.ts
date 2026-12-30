@@ -78,7 +78,7 @@ describe('Supabase email/password', () => {
 
   it('sends a passwordless email code with a safe magic-link callback', async () => {
     await sendEmailOtp('  person@example.test ', '/lab/project-one');
-    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one` } });
+    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`, shouldCreateUser: true } });
   });
 
   it('verifies an email code as type email and requires a real session', async () => {
@@ -112,6 +112,8 @@ describe('Supabase email/password', () => {
 describe('Supabase Google OAuth', () => {
   it('uses a same-origin callback and never allows an external project destination', () => {
     expect(authCallbackUrl('https://evil.test')).toBe(`${window.location.origin}/login`);
+    expect(authCallbackUrl('//evil.test/lab')).toBe(`${window.location.origin}/login`);
+    expect(authCallbackUrl('\\evil.test')).toBe(`${window.location.origin}/login`);
     expect(authCallbackUrl('/lab/project-one', 'flow12345')).toBe(`${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authPopup=flow12345`);
   });
 
@@ -201,6 +203,14 @@ describe('Supabase callback completion', () => {
     await expect(completeAuthRedirect()).resolves.toEqual(user);
     expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'email-one', type: 'signup' });
     expect(window.location.search).toBe('');
+  });
+
+  it('verifies a magic-link token_hash as type email and strips it from the address', async () => {
+    window.history.replaceState({}, '', '/login?token_hash=magic-one&type=email&returnTo=%2Flab%2Fproject-one');
+    await expect(completeAuthRedirect()).resolves.toEqual(user);
+    expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'magic-one', type: 'email' });
+    expect(window.location.search).toBe('?returnTo=%2Flab%2Fproject-one');
+    expect(window.location.href).not.toContain('magic-one');
   });
 
   it('supports direct password recovery tokens', async () => {

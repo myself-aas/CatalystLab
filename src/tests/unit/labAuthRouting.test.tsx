@@ -141,17 +141,23 @@ describe('authentication routing', () => {
   });
 
   it('sends an email code and signs in from the code step without a password', async () => {
+    const authEvents: string[] = [];
+    const collect = (event: Event) => { authEvents.push(JSON.stringify((event as CustomEvent).detail)); };
+    window.addEventListener('catalystlab:auth-flow', collect);
     renderAuth('/login');
     input('email', 'person@example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
     await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/lab'));
     expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
-    expect(screen.getByText(/magic link to person@example.com/i)).toBeInTheDocument();
+    expect(screen.getByText(/if that email can sign in/i)).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
     fireEvent.paste(screen.getByLabelText('Code digit 1 of 8'), { clipboardData: { getData: () => '12345678' } });
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
     expect(verifyEmailOtp).toHaveBeenCalledWith('person@example.com', '12345678');
     expect(email).not.toHaveBeenCalled();
+    window.removeEventListener('catalystlab:auth-flow', collect);
+    expect(authEvents.join(' ')).not.toContain('12345678');
+    expect(authEvents.join(' ')).not.toContain('person@example.com');
   });
 
   it('shows a described error when the email code cannot be sent', async () => {
@@ -162,6 +168,35 @@ describe('authentication routing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
     expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
     expect(verifyEmailOtp).not.toHaveBeenCalled();
+  });
+
+  it('shows a recoverable error for an expired magic link and offers a fresh code', async () => {
+    redirectResult.mockRejectedValue({ code: 'otp_expired' });
+    renderAuth('/login?token_hash=expired-magic-hash&type=email');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
+    expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
+    expect(screen.queryByText('Workspace destination')).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('expired-magic-hash');
+    expect(screen.getByRole('button', { name: 'Continue with email code' })).toBeEnabled();
+  });
+
+  it('ignores repeated email-code submissions while a send is in flight', async () => {
+    vi.mocked(sendEmailOtp).mockImplementation(() => new Promise<void>(() => undefined));
+    renderAuth('/login');
+    input('email', 'person@example.com');
+    const button = screen.getByRole('button', { name: 'Continue with email code' });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    expect(sendEmailOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends a passwordless code to an external return destination', async () => {
+    render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: 'https://evil.test/phish' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    input('email', 'person@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
+    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/lab'));
   });
 
   it('reveals and hides the password without changing its value', () => {

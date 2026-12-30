@@ -184,7 +184,7 @@ describe('SignUpFlow email code (magic link)', () => {
     fireEvent.click(button);
     await waitFor(() => expect(onSendEmailCode).toHaveBeenCalledWith('person@example.com'));
     expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
-    expect(screen.getByText(/code and a magic link to person@example.com/i)).toBeInTheDocument();
+    expect(screen.getByText(/if that email can sign in, we’ve sent it an? \d+-digit code and a magic link/i)).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
 
     const firstDigit = screen.getByLabelText('Code digit 1 of 8');
