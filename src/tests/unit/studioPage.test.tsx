@@ -7,6 +7,7 @@ import { LabApiError, labMutation } from '../../pages/labApi';
 import { labCloseDestination, labDestination } from '../../pages/labNavigation';
 import { LabPage } from '../../pages/LabPage';
 import { StudioPage } from '../../pages/studio/StudioPage';
+import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentSummary } from '../../agents/apiTypes';
 
 const authState = vi.hoisted(() => ({
@@ -24,7 +25,7 @@ vi.mock('../../pages/labApi', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../pages/labApi')>();
   return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
 });
-vi.mock('swr', () => ({ default: vi.fn() }));
+vi.mock('swr', () => ({ default: vi.fn(), useSWRConfig: () => ({ mutate: vi.fn() }) }));
 
 const swr = vi.mocked(useSWR);
 const mutation = vi.mocked(labMutation);
@@ -78,6 +79,22 @@ beforeEach(() => {
     }
     if (url === '/api/lab/projects') {
       return { data: { projects: [] }, error: undefined, isLoading: false, isValidating: false, mutate: vi.fn() };
+    }
+    if (url === '/api/agents/agent-9') {
+      const manifest = structuredClone(AGENT_TEMPLATES[0].manifest);
+      return {
+        data: {
+          ok: true,
+          agent: {
+            id: 'agent-9', name: manifest.name, revision: 2, latestVersion: 2,
+            updatedAt: '2026-12-30T00:00:00.000Z', manifest, role: 'owner', issues: [],
+          },
+        },
+        error: undefined, isLoading: false, isValidating: false, mutate: vi.fn(),
+      };
+    }
+    if (url === '/api/agents/agent-9/versions') {
+      return { data: { ok: true, versions: [] }, error: undefined, isLoading: false, isValidating: false, mutate: vi.fn() };
     }
     return { data: undefined, error: undefined, isLoading: false, isValidating: false, mutate: vi.fn() };
   }) as typeof useSWR);

@@ -1,0 +1,307 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { User } from '@supabase/auth-js';
+import { SWRConfig } from 'swr';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AGENT_TEMPLATES } from '../../agents/templates';
+import type { AgentDetail } from '../../agents/apiTypes';
+import type { AgentManifest } from '../../agents/manifest';
+import { LabApiError, labFetcher, labMutation } from '../../pages/labApi';
+import { StudioPage } from '../../pages/studio/StudioPage';
+
+const authState = vi.hoisted(() => ({
+  user: { id: 'owner-a', email: 'owner@example.com' } as User | null,
+  ready: true,
+}));
+
+vi.mock('../../pages/useSupabaseUser', () => ({
+  useSupabaseUser: () => ({ user: authState.user, ready: authState.ready }),
+}));
+vi.mock('../../pages/labApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/labApi')>();
+  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+});
+
+const fetcher = vi.mocked(labFetcher);
+const mutation = vi.mocked(labMutation);
+
+interface PutCall { manifest: AgentManifest; revision: number }
+interface FakeServer {
+  detail: AgentDetail;
+  versions: { version: number; manifest: AgentManifest; publishedAt: string }[];
+  putCalls: PutCall[];
+  publishCalls: { revision: number }[];
+  failNextPutWithConflict: boolean;
+}
+
+function supportManifest(): AgentManifest {
+  return structuredClone(AGENT_TEMPLATES[0].manifest);
+}
+
+function makeDetail(manifest: AgentManifest): AgentDetail {
+  return {
+    id: 'agent-1',
+    name: manifest.name,
+    revision: 3,
+    latestVersion: 2,
+    updatedAt: '2026-12-30T00:00:00.000Z',
+    manifest: structuredClone(manifest),
+    role: 'owner',
+    issues: [],
+  };
+}
+
+let server: FakeServer;
+
+function conflictError(): LabApiError {
+  return new LabApiError('This agent was changed elsewhere.', 409);
+}
+
+function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']) {
+  server = { detail, versions, putCalls: [], publishCalls: [], failNextPutWithConflict: false };
+
+  fetcher.mockImplementation((async (url: string) => {
+    if (url === '/api/agents/capabilities') return { ok: true, mode: 'simulation' };
+    if (url === '/api/agents/agent-1') return { ok: true, agent: server.detail };
+    if (url === '/api/agents/agent-1/versions') return { ok: true, versions: server.versions };
+    throw new LabApiError('Unexpected GET in test.', 404);
+  }) as typeof labFetcher);
+
+  mutation.mockImplementation((async (url: string, method: string, body?: unknown) => {
+    if (method === 'PUT' && url === '/api/agents/agent-1') {
+      const payload = body as PutCall;
+      server.putCalls.push(payload);
+      if (server.failNextPutWithConflict) {
+        server.failNextPutWithConflict = false;
+        throw conflictError();
+      }
+      if (payload.revision !== server.detail.revision) throw conflictError();
+      server.detail = { ...server.detail, manifest: structuredClone(payload.manifest), revision: payload.revision + 1 };
+      return { ok: true, agent: server.detail };
+    }
+    if (method === 'POST' && url === '/api/agents/agent-1/publish') {
+      const payload = body as { revision: number };
+      server.publishCalls.push(payload);
+      if (payload.revision !== server.detail.revision) throw conflictError();
+      const version = Math.max(0, ...server.versions.map((entry) => entry.version)) + 1;
+      server.versions = [...server.versions, { version, manifest: structuredClone(server.detail.manifest), publishedAt: '2026-12-30T01:00:00.000Z' }];
+      server.detail = { ...server.detail, latestVersion: version };
+      return { ok: true, version };
+    }
+    if (method === 'POST' && url.startsWith('/api/agents/agent-1/versions/')) {
+      const payload = body as { expectedRevision: number };
+      if (payload.expectedRevision !== server.detail.revision) throw conflictError();
+      const version = Number(url.split('/')[4]);
+      const found = server.versions.find((entry) => entry.version === version);
+      if (!found) throw new LabApiError('Version not found.', 404);
+      server.detail = { ...server.detail, manifest: structuredClone(found.manifest), revision: payload.expectedRevision + 1 };
+      return { ok: true, agent: server.detail };
+    }
+    throw new LabApiError('Unexpected mutation in test.', 404);
+  }) as typeof labMutation);
+}
+
+function defaultServer() {
+  const manifest = supportManifest();
+  installFakeServer(makeDetail(manifest), [
+    { version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' },
+  ]);
+}
+
+function renderEditor() {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={['/studio/agent-1']}>
+        <Routes>
+          <Route path="/studio" element={<StudioPage />} />
+          <Route path="/studio/:agentId" element={<StudioPage />} />
+        </Routes>
+      </MemoryRouter>
+    </SWRConfig>,
+  );
+}
+
+function outlineRow(id: string): HTMLButtonElement {
+  const row = document.getElementById(`studio-node-row-${id}`);
+  if (!row) throw new Error(`outline row ${id} missing`);
+  return row as HTMLButtonElement;
+}
+
+function outlineLabels(): string[] {
+  const list = screen.getByRole('list', { name: 'Workflow outline' });
+  return within(list).getAllByRole('listitem').map((item) => item.querySelector('.studio-node-label')?.textContent ?? '');
+}
+
+async function selectDraftRow() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft reply (Model step)' }));
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  authState.user = { id: 'owner-a', email: 'owner@example.com' } as User;
+  authState.ready = true;
+  defaultServer();
+});
+
+describe('outline editor', () => {
+  it('adds a step after the draft node with the keyboard alone', async () => {
+    renderEditor();
+    const menuButton = await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    menuButton.focus();
+    expect(document.activeElement).toBe(menuButton);
+
+    fireEvent.click(menuButton);
+    const addItem = await screen.findByRole('menuitem', { name: 'Add step after' });
+    expect(document.activeElement).toBe(addItem);
+    fireEvent.keyDown(addItem, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Connect to…' }));
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add step after' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Model step' }));
+
+    await waitFor(() => expect(document.getElementById('studio-node-row-llm-1')).toBeTruthy());
+    const labels = outlineLabels();
+    const at = (text: string) => labels.findIndex((entry) => entry.includes(text));
+    expect(at('Draft reply')).toBeGreaterThanOrEqual(0);
+    expect(at('Model step')).toBe(at('Draft reply') + 1);
+    expect(at('Approve ticket')).toBe(at('Model step') + 1);
+    expect(await screen.findByLabelText('Prompt')).toBeInTheDocument();
+  });
+
+  it('delete moves focus to the next row and Undo restores the node and its edges', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Search knowledge base' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+
+    await waitFor(() => expect(document.activeElement).toBe(outlineRow('draft')));
+    const notice = await screen.findByText(/removed/i);
+    expect(notice).toHaveTextContent(/Undo/i);
+    expect(notice.closest('[role="status"]')).toBeTruthy();
+    expect(document.getElementById('studio-node-row-search')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('button', { name: 'Search knowledge base (Tool step)' })).toBeTruthy();
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    const saved = server.putCalls[server.putCalls.length - 1].manifest;
+    expect(saved.workflow.nodes.some((node) => node.id === 'search')).toBe(true);
+    expect(saved.workflow.edges.some((edge) => edge.id === 'e-search-draft')).toBe(true);
+    expect(saved.workflow.edges.some((edge) => edge.id === 'e-start-search')).toBe(true);
+  });
+
+  it('the trigger has no Delete item', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Support question' }));
+    expect(await screen.findByRole('menuitem', { name: 'Add step after' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).not.toBeInTheDocument();
+  });
+
+  it('disconnects an incoming edge from the row menu', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions for Create ticket' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Approve ticket/ }));
+    const issues = await screen.findAllByText(/not reachable from trigger/);
+    expect(issues.length).toBeGreaterThan(0);
+    expect(screen.getByText(/"ticket" is not reachable/)).toBeInTheDocument();
+  });
+});
+
+describe('draft autosave', () => {
+  it('typing a prompt sends one PUT with the new manifest after the debounce', async () => {
+    renderEditor();
+    await selectDraftRow();
+    const prompt = await screen.findByLabelText('Prompt');
+    fireEvent.change(prompt, { target: { value: 'Be extra helpful.' } });
+    expect(server.putCalls).toHaveLength(0);
+
+    await waitFor(() => expect(server.putCalls).toHaveLength(1), { timeout: 4000 });
+    expect(server.putCalls[0].revision).toBe(3);
+    const draftNode = server.putCalls[0].manifest.workflow.nodes.find((node) => node.id === 'draft');
+    if (!draftNode || draftNode.kind !== 'llm') throw new Error('draft node missing from PUT');
+    expect(draftNode.config.prompt).toBe('Be extra helpful.');
+    await waitFor(() => expect(screen.getByRole('status', { name: /save/i })).toHaveTextContent(/saved/i), { timeout: 4000 });
+    expect(server.putCalls).toHaveLength(1);
+  });
+
+  it('a 409 shows the conflict choices and keeps the text', async () => {
+    server.failNextPutWithConflict = true;
+    renderEditor();
+    await selectDraftRow();
+    const prompt = await screen.findByLabelText('Prompt');
+    fireEvent.change(prompt, { target: { value: 'Conflicting edit.' } });
+
+    expect(await screen.findByText(/changed elsewhere/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save my version' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Discard local changes' })).toBeInTheDocument();
+    expect((screen.getByLabelText('Prompt') as HTMLTextAreaElement).value).toBe('Conflicting edit.');
+  });
+
+  it('the saved manifest never contains selectedId', async () => {
+    renderEditor();
+    await selectDraftRow();
+    fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'No selection leak.' } });
+    await waitFor(() => expect(server.putCalls).toHaveLength(1), { timeout: 4000 });
+    expect(JSON.stringify(server.putCalls[0].manifest)).not.toContain('selectedId');
+    const stored = window.localStorage.getItem('clab.agentDraft:owner-a:agent-1');
+    if (stored) expect(stored).not.toContain('selectedId');
+  });
+});
+
+describe('inspector and issues', () => {
+  it('selecting an issue selects its node and links the error to its field', async () => {
+    const manifest = supportManifest();
+    manifest.tools = manifest.tools.filter((grant) => grant.toolId !== 'kb.search');
+    installFakeServer(makeDetail(manifest), [{ version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' }]);
+    renderEditor();
+
+    fireEvent.click(await screen.findByRole('button', { name: /not granted/ }));
+    const toolField = await screen.findByLabelText('Tool');
+    expect((toolField as HTMLSelectElement).value).toBe('');
+    const describedBy = toolField.getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy ?? '')).toHaveTextContent(/not granted/);
+  });
+
+  it('grant access clears the tool issue', async () => {
+    const manifest = supportManifest();
+    manifest.tools = manifest.tools.filter((grant) => grant.toolId !== 'kb.search');
+    installFakeServer(makeDetail(manifest), [{ version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' }]);
+    renderEditor();
+
+    fireEvent.click(await screen.findByRole('button', { name: /not granted/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Grant access' }));
+    expect(await screen.findByText('No issues. This agent can be published.')).toBeInTheDocument();
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    const saved = server.putCalls[server.putCalls.length - 1].manifest;
+    expect(saved.tools).toContainEqual({ toolId: 'kb.search', scopes: ['kb:read'] });
+  });
+});
+
+describe('version panel', () => {
+  it('Publish lists one change and posts the current revision', async () => {
+    renderEditor();
+    await selectDraftRow();
+    fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'Publish me.' } });
+    await waitFor(() => expect(server.detail.revision).toBe(4), { timeout: 4000 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Publish version' }));
+    const group = await screen.findByRole('group', { name: 'Confirm publishing' });
+    expect(within(group).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(group).getByText(/workflow\.nodes\.draft\.config\.prompt/)).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(server.publishCalls).toEqual([{ revision: 4 }]));
+    expect(await screen.findByText(/Version 3 published/)).toBeInTheDocument();
+  });
+
+  it('Publish is disabled for a manifest with an unreachable node', async () => {
+    const manifest = supportManifest();
+    manifest.workflow.edges = manifest.workflow.edges.filter((edge) => edge.id !== 'e-draft-approve');
+    installFakeServer(makeDetail(manifest), [{ version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' }]);
+    renderEditor();
+
+    expect(await screen.findByText(/"approve" is not reachable/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish version' })).toBeDisabled();
+  });
+});

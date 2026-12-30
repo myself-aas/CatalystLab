@@ -6,6 +6,8 @@ import { BrandSplashMark } from '../../components/BrandSplashMark';
 import { usePageSEO } from '../../components/common/SEOHead';
 import { LabApiError, labFetcher } from '../labApi';
 import { useSupabaseUser } from '../useSupabaseUser';
+import type { AgentDetail } from '../../agents/apiTypes';
+import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
 import '../lab.css';
 import './studio.css';
@@ -13,6 +15,7 @@ import './studio.css';
 const LabAuthPanel = lazy(() => import('../LabAuthPanel').then((module) => ({ default: module.LabAuthPanel })));
 
 interface CapabilitiesResponse { ok: boolean; mode: string }
+interface DetailResponse { ok: boolean; agent: AgentDetail }
 
 function displayNameFor(user: User): string {
   return [user.user_metadata?.full_name, user.user_metadata?.name, user.user_metadata?.display_name, user.email]
@@ -53,8 +56,8 @@ function StudioLoading() {
  * Agent Studio shell for /studio and /studio/:agentId. Signed-out visitors
  * get the workspace sign-in panel; when the deployment has the studio flag
  * off, capabilities 404s and the unavailable panel shows instead of a list.
- * The per-agent outline editor lands in the next slice — until then an
- * agent route renders this shell with a way back to the list.
+ * An agent route loads the agent detail (404 for other workspaces' agents)
+ * and renders the outline editor under the "Agent editor" heading.
  */
 export function StudioPage() {
   const { agentId } = useParams();
@@ -68,6 +71,10 @@ export function StudioPage() {
   const { data: capabilities, error: capabilitiesError } = useSWR<CapabilitiesResponse>(
     user ? ['/api/agents/capabilities', user.id] as const : null,
     ([url]) => labFetcher<CapabilitiesResponse>(url),
+  );
+  const { data: detailData, error: detailError } = useSWR<DetailResponse>(
+    user && agentId ? [`/api/agents/${encodeURIComponent(agentId)}`, user.id] as const : null,
+    ([url]) => labFetcher<DetailResponse>(url),
   );
 
   if (!ready) return <StudioLoading />;
@@ -107,8 +114,19 @@ export function StudioPage() {
       {agentId ? (
         <main className="lab-home-content studio-content">
           <h1 className="type-heading-2">Agent editor</h1>
-          <p className="studio-shell-note">The outline editor for this agent arrives in the next slice. Your agent is saved as a draft.</p>
-          <Link className="studio-back-link" to="/studio">Back to agents</Link>
+          {detailError ? (
+            <div className="studio-unavailable">
+              <p>{detailError instanceof LabApiError && detailError.status === 404
+                ? 'Agent not found. It may have been archived, or it belongs to another workspace.'
+                : detailError instanceof Error ? detailError.message : 'This agent could not be loaded.'}
+              </p>
+              <Link className="studio-back-link" to="/studio">Back to agents</Link>
+            </div>
+          ) : detailData ? (
+            <AgentEditor owner={user.id} agent={detailData.agent} />
+          ) : (
+            <StudioLoading />
+          )}
         </main>
       ) : (
         <main className="lab-home-content studio-content">
