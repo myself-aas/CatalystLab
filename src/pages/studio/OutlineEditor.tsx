@@ -309,7 +309,7 @@ export function OutlineEditor({ draft }: { draft: AgentDraft }) {
           const node = row.node;
           const count = issueCount(node.id);
           const selected = draft.selectedId === node.id;
-          const rowName = `${node.label} (${KIND_LABELS[node.kind]})${row.branchPort ? `, If ${row.branchPort}` : ''}${count ? `, ${count} issue${count === 1 ? '' : 's'}` : ''}`;
+          const rowName = `${node.label} ${KIND_LABELS[node.kind]}${row.branchPort ? ` If ${row.branchPort}` : ''}${count ? ` ${count} issue${count === 1 ? '' : 's'}` : ''}`;
           return (
             <li key={node.id} className="studio-outline-item" data-node-id={node.id}>
               <div className="studio-outline-row">
@@ -321,8 +321,8 @@ export function OutlineEditor({ draft }: { draft: AgentDraft }) {
                   aria-pressed={selected}
                   onClick={() => draft.select(node.id)}
                 >
-                  <span className="studio-kind-chip">{KIND_LABELS[node.kind]}</span>
                   <span className="studio-node-label">{node.label}</span>
+                  <span className="studio-kind-chip">{KIND_LABELS[node.kind]}</span>
                   {row.branchPort && <span className="studio-branch-label">If {row.branchPort}</span>}
                   {count > 0 && <span className="studio-issue-badge" aria-hidden="true">{count}</span>}
                 </button>

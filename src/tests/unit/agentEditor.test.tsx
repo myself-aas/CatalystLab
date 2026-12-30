@@ -133,7 +133,7 @@ function outlineLabels(): string[] {
 }
 
 async function selectDraftRow() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Draft reply (Model step)' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Draft reply Model step' }));
 }
 
 beforeEach(() => {
@@ -181,7 +181,7 @@ describe('outline editor', () => {
     expect(document.getElementById('studio-node-row-search')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByRole('button', { name: 'Search knowledge base (Tool step)' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Search knowledge base Tool step' })).toBeTruthy();
     await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
     const saved = server.putCalls[server.putCalls.length - 1].manifest;
     expect(saved.workflow.nodes.some((node) => node.id === 'search')).toBe(true);

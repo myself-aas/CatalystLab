@@ -92,7 +92,7 @@ export function StudioPage() {
     return (
       <div className="lab-home studio-page">
         <StudioHeader user={user} />
-        <main className="lab-home-content studio-content">
+        <div className="lab-home-content studio-content">
           <div className="studio-unavailable">
             <h1>Agent Studio</h1>
             <p>{unavailable
@@ -101,7 +101,7 @@ export function StudioPage() {
             </p>
             <Link className="studio-back-link" to="/lab">Back to your projects</Link>
           </div>
-        </main>
+        </div>
       </div>
     );
   }
@@ -112,7 +112,7 @@ export function StudioPage() {
     <div className="lab-home studio-page">
       <StudioHeader user={user} />
       {agentId ? (
-        <main className="lab-home-content studio-content">
+        <div className="lab-home-content studio-content">
           <h1 className="type-heading-2">Agent editor</h1>
           {detailError ? (
             <div className="studio-unavailable">
@@ -127,11 +127,11 @@ export function StudioPage() {
           ) : (
             <StudioLoading />
           )}
-        </main>
+        </div>
       ) : (
-        <main className="lab-home-content studio-content">
+        <div className="lab-home-content studio-content">
           <AgentList user={user} />
-        </main>
+        </div>
       )}
     </div>
   );

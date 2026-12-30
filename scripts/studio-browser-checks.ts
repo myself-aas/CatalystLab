@@ -384,7 +384,7 @@ async function browserJourney(
   const agentId = page.url().split('/').pop() ?? '';
   assert.ok(agentId, 'editor URL carries the agent id');
 
-  const row = page.getByRole('button', { name: 'Book hotel (Tool step)' });
+  const row = page.getByRole('button', { name: 'Book hotel Tool step' });
   await row.waitFor({ timeout: 20000 });
   await act(row, 'select-book-node');
 

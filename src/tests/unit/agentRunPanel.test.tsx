@@ -313,7 +313,7 @@ describe('run panel', () => {
 
   it('starting a run flushes autosave first', async () => {
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Draft reply (Model step)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft reply Model step' }));
     fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'Flush me first.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 
@@ -326,7 +326,7 @@ describe('run panel', () => {
   it('does not start a run when the autosave flush fails', async () => {
     server.failPuts = true;
     renderEditor();
-    fireEvent.click(await screen.findByRole('button', { name: 'Draft reply (Model step)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft reply Model step' }));
     fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'Doomed edit.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
 
