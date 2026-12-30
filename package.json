@@ -33,6 +33,7 @@
     "test:coverage": "vitest run --coverage",
     "audit:frontend": "node scripts/frontend-browser-audit.mjs",
     "audit:frontend:ci": "node scripts/frontend-browser-audit.mjs --ci",
+    "audit:studio": "tsx scripts/studio-browser-checks.ts",
     "audit:auth": "node scripts/auth-browser-checks.mjs",
     "audit:phase0": "tsx scripts/phase0-baseline.ts",
     "audit:phase1": "tsx scripts/phase1-routing.ts",
@@ -55,8 +56,8 @@
     "index:artifacts": "tsx scripts/index-artifacts.ts",
     "eval:selection": "tsx scripts/eval-selection.ts",
     "gates:static": "tsx scripts/gates-static.ts",
-  "registry:build": "tsx scripts/build-registry.ts",
-  "registry:check": "tsx scripts/build-registry.ts --check"
+    "registry:build": "tsx scripts/build-registry.ts",
+    "registry:check": "tsx scripts/build-registry.ts --check"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -117,6 +118,7 @@
     "minimatch": "^11.0.1",
     "tmp": "^0.2.7",
     "uuid": "^11.1.1",
-    "glob": "^14.0.6"
+    "glob": "^14.0.6",
+    "ws": "^8.23.4"
   }
 }

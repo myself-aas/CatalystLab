@@ -69,3 +69,36 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
 2. Redeploy the previous build (the pre-Plan-01 artifact) if the studio UI itself must disappear.
 3. Leave the new agent tables in place. They are additive, do not touch `lab_projects`, and the previous build ignores them; dropping them is a deliberate, separate, destructive operation — do not do it as part of a rollback.
 4. Verify after rollback: `/lab` projects load and save as before, `/api/health` is 200, and `/api/agents/capabilities` is 404.
+
+## Plan 01 handover (Task 15, 2026-12-30)
+
+- Tasks 1–14 are committed on this branch. Task 15 adds the browser evidence
+  harness and closes the plan's gates; the studio ships behind
+  `AGENT_STUDIO_ENABLED` (default off) with simulation-labelled runs and mock
+  tools only.
+- Evidence: `npm run ci` green; `npm run test:coverage` green (1180 passed,
+  1 skipped); `npm run sec:secrets` clean; `npm audit --audit-level=low`
+  reports 0 vulnerabilities (js-yaml fixed via `npm audit fix`, `ws` pinned
+  to `^8.23.4` by an npm override because the forced fix would downgrade
+  miniflare); `npm run verify:deploy` passed with the flag unset.
+- Executed for real in the local sandbox: the API-level hotel-booking journey
+  (create → edit label → publish → run → approve → succeeded, exactly one
+  `hotel.book` row) and the flag rollback rehearsal over a persistent PGlite
+  data directory (3011 ms; agent unchanged across off/on). See
+  `coverage/studio-browser/report.json`.
+- Not yet executed: the browser journeys (pointer, keyboard-only,
+  forced-colors) and the `studio-list`/`studio-editor` states in
+  `scripts/frontend-browser-audit.mjs`. Chromium was unavailable in the local
+  sandbox (no browser download path; system libraries missing), so these run
+  in the CI `frontend-browser` job, which now executes `npm run audit:studio`
+  after `audit:frontend:ci` and uploads `coverage/studio-browser/`
+  screenshots and the JSON report. First CI execution is the pending proof.
+- Registers: FA-03 is `Pass` on the rehearsal + verify:deploy evidence;
+  FA-04/FA-21/FA-22 are `Blocked` pending browser/AT execution; the WCAG
+  matrix stays `Not run` until axe/AT evidence exists. Simulated evidence is
+  never recorded as live, staging, or assistive-technology proof.
+- Known limitations carried from earlier tasks: sample-input prefill matches
+  by manifest name; viewers see the editor shell (writes 403); graph overlays
+  run events on the draft manifest; narrow-tab behaviour still wants the
+  browser pass above. Windows re-verification of the Task 1 path fixes is
+  still owed on a Windows machine.

@@ -22,7 +22,7 @@ const publicRoutes = [
   ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
 ];
 const extraPublic = new Set(['home', 'login', 'blog', 'chat']);
-const ciStates = new Set(['home', 'login', 'signup', 'blog', 'privacy', 'dashboard', 'workspace', 'history', 'chat', 'not-found', 'standalone-chat', 'navigation']);
+const ciStates = new Set(['home', 'login', 'signup', 'blog', 'privacy', 'dashboard', 'workspace', 'history', 'chat', 'not-found', 'standalone-chat', 'navigation', 'studio-list', 'studio-editor']);
 const project = {
   id: 'audit-project', name: 'Design audit project', framework: 'react-vite', revision: 2,
   updatedAt: '2026-12-24T08:00:00.000Z', createdAt: '2026-12-24T08:00:00.000Z',
@@ -35,6 +35,35 @@ const revision = {
   id: 'audit-revision', projectId: project.id, name: 'Initial canvas', revision: 1, source: 'manual',
   createdAt: '2026-12-23T08:00:00.000Z', files: { '/App.js': 'export default function App() { return <h1>Before</h1>; }', '/styles.css': 'body {}' },
 };
+const studioManifest = {
+  schemaVersion: 1, name: 'Support triage', description: 'Drafts a support reply.', instructions: 'Use the knowledge-base result.',
+  model: { provider: 'stub', modelId: 'stub-1', maxOutputTokens: 1024 },
+  tools: [{ toolId: 'kb.search', scopes: ['kb:read'] }, { toolId: 'ticket.create', scopes: ['ticket:write'] }],
+  workflow: {
+    nodes: [
+      { id: 'start', kind: 'trigger', label: 'Support question', config: { inputKeys: ['question'] } },
+      { id: 'search', kind: 'tool', label: 'Search knowledge base', config: { toolId: 'kb.search', input: { query: '{{question}}' }, outputKey: 'knowledge' } },
+      { id: 'draft', kind: 'llm', label: 'Draft reply', config: { prompt: 'Draft a reply.', outputKey: 'draft' } },
+      { id: 'approve', kind: 'approval', label: 'Approve ticket', config: { message: 'Approve creating a ticket?' } },
+      { id: 'ticket', kind: 'tool', label: 'Create ticket', config: { toolId: 'ticket.create', input: { subject: '{{question}}', body: '{{draft}}' }, outputKey: 'ticket' } },
+      { id: 'done', kind: 'output', label: 'Ticket created', config: { text: 'Ticket created: {{ticket}}' } },
+      { id: 'no-ticket', kind: 'output', label: 'No ticket', config: { text: 'No ticket was created.' } },
+    ],
+    edges: [
+      { id: 'e-start-search', from: 'start', fromPort: 'next', to: 'search' },
+      { id: 'e-search-draft', from: 'search', fromPort: 'next', to: 'draft' },
+      { id: 'e-draft-approve', from: 'draft', fromPort: 'next', to: 'approve' },
+      { id: 'e-approve-ticket', from: 'approve', fromPort: 'approved', to: 'ticket' },
+      { id: 'e-ticket-done', from: 'ticket', fromPort: 'next', to: 'done' },
+      { id: 'e-approve-rejected', from: 'approve', fromPort: 'rejected', to: 'no-ticket' },
+    ],
+  },
+  memory: { mode: 'none' }, knowledge: { sourceIds: [] }, channels: ['studio'], evaluation: { minPassRate: null },
+  deploymentTargets: [], permissions: { approverRoles: ['owner', 'editor'] }, limits: { maxSteps: 20, maxTokens: 10000 },
+};
+const studioAgentSummary = { id: 'audit-agent', name: 'Support triage', revision: 3, latestVersion: 2, updatedAt: '2026-12-24T08:00:00.000Z' };
+const studioAgentDetail = { ...studioAgentSummary, manifest: studioManifest, role: 'owner', issues: [] };
+const studioVersions = [{ version: 2, manifest: studioManifest, publishedAt: '2026-12-23T08:00:00.000Z' }];
 const supabaseMock = (guest = false, googleMode = 'popup') => `let user=${guest ? 'null' : "{id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'}"}; const listeners=new Set(); export function subscribeSupabaseAuth(callback){listeners.add(callback);callback(user);return ()=>{listeners.delete(callback)}}; export function signOutSupabase(){user=null;for(const callback of listeners) callback(user)}; export async function getSupabaseAccessToken(){return null}; function login(){user={id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'};for(const callback of listeners) callback(user);return user}; export async function signInWithEmail(){return login()}; export async function signUpWithEmail(){login();return 'signed-in'}; export async function resendSignupConfirmation(){}; export async function requestPasswordReset(){}; export async function updatePassword(){return login()}; export async function signInWithOAuthProvider(provider,destination,popup){if(!['google','github'].includes(provider)) throw {code:'invalid_provider'}; if('${googleMode}'==='popup-blocked'){popup?.close();throw {code:'popup_blocked'}};popup?.close();return login()}; export async function signInWithGoogle(destination,popup){return signInWithOAuthProvider('google',destination,popup)}; export async function redirectToOAuthProvider(provider){const target=new URL(location.href);target.searchParams.set('auditGoogleReturn','1');location.assign(target.href)}; export async function redirectToGoogle(){return redirectToOAuthProvider('google')}; export async function completeAuthRedirect(){return new URLSearchParams(location.search).get('auditGoogleReturn')==='1'?login():null}; export function notifyAuthPopup(){}; export function shouldRedirectOAuthSignIn(error){return ['popup_blocked','operation_not_supported','web_storage_unsupported'].includes(error?.code)}; export function shouldRedirectGoogleSignIn(error){return shouldRedirectOAuthSignIn(error)}; export function describeSupabaseAuthError(error){return String(error)};`;
 const selectors = [
   '.lab-landing-copy h1', '.lab-landing-eyebrow', '.lab-landing-lede', '.lab-brief-disclosure', '.lab-landing-nav a', '.lab-landing-signin',
@@ -60,6 +89,8 @@ for (const width of [1440, 390, 320, 768]) {
     states.push({ name: 'workspace', route: '/lab/audit-project', width, origin: base, mock: true });
   }
   states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
+  states.push({ name: 'studio-list', route: '/studio', width, origin: base, mock: true, studio: true });
+  states.push({ name: 'studio-editor', route: '/studio/audit-agent', width, origin: base, mock: true, studio: true });
 }
 
 const requested = process.env.BROWSER_AUDIT_STATES?.split(',').map((name) => name.trim()).filter(Boolean);
@@ -109,6 +140,23 @@ async function newContext(state) {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
     });
   }
+  if (state.studio) {
+    await context.route('**/api/agents/**', async (route) => {
+      const url = new URL(route.request().url());
+      const method = route.request().method();
+      let payload = { ok: true };
+      if (method === 'GET') {
+        if (url.pathname === '/api/agents/capabilities') payload = { ok: true, mode: 'simulation' };
+        else if (url.pathname === '/api/agents') payload = { ok: true, agents: [studioAgentSummary] };
+        else if (url.pathname === '/api/agents/audit-agent') payload = { ok: true, agent: studioAgentDetail };
+        else if (url.pathname === '/api/agents/audit-agent/versions') payload = { ok: true, versions: studioVersions };
+        else if (url.pathname === '/api/agents/audit-agent/runs') payload = { ok: true, runs: [] };
+      } else if (method === 'PUT' && url.pathname === '/api/agents/audit-agent') payload = { ok: true, agent: studioAgentDetail };
+      else if (method === 'POST' && url.pathname === '/api/agents/audit-agent/publish') payload = { ok: true, version: 3 };
+      else if (url.pathname.startsWith('/api/agents/audit-agent/runs')) payload = { ok: true, run: null };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
+    });
+  }
   return context;
 }
 
@@ -154,6 +202,8 @@ async function collect(page, state) {
   else if (state.name === 'login' || state.name === 'signup') await page.waitForFunction(() => document.querySelector('.lab-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
   else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
   else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
+  else if (state.name === 'studio-list') await page.locator('.studio-template-card').first().waitFor({ timeout: 20000 });
+  else if (state.name === 'studio-editor') await page.locator('.studio-outline').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
   if (state.name === 'workspace' || state.name === 'history') {
     await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });

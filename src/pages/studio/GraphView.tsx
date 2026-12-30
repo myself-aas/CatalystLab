@@ -110,7 +110,7 @@ export function GraphView({ manifest, run, selectedId, onSelect }: GraphViewProp
   const { nodes, edges } = useMemo(() => toWorkflowGraph(manifest, run), [manifest, run]);
   const running = nodes.some((node) => node.status === 'in-progress');
   return (
-    <section className="studio-panel" aria-label="Workflow graph">
+    <section className="studio-panel studio-graph-panel" aria-label="Workflow graph">
       <h2 className="type-heading-2">Graph</h2>
       <Workflow
         nodes={nodes}

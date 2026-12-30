@@ -1,0 +1,574 @@
+#!/usr/bin/env node
+/**
+ * Studio browser evidence (Plan 01 Task 15).
+ *
+ * Boots the real agents API (`createAgentRouter`) on PGlite with a fixed
+ * test user injected through `resolveUser` (inside this script only — no
+ * authentication bypass exists in `server/`), serves the built client, and
+ * runs the hotel-booking journey — create → edit a label → publish → run →
+ * approve → succeeded — with a pointer, with the keyboard only, and once
+ * more in forced-colors mode. It also rehearses flag rollback over a
+ * persistent PGlite data directory (flag on → off → on).
+ *
+ * Usage: npm run build && npm run audit:studio
+ * Env: STUDIO_AUDIT_OUTPUT (default coverage/studio-browser),
+ *      BROWSER_AUDIT_EXECUTABLE (custom Chromium path, as in the other audits).
+ * Exit 1 when any check fails or a phase is blocked (no Chromium / no build).
+ */
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { drizzle } from 'drizzle-orm/pglite';
+import express from 'express';
+import helmet from 'helmet';
+import type { AgentDb } from '../server/agents/db';
+import { createAgentRouter } from '../server/agents/routes';
+import { publicConfigScript } from '../src/lib/supabaseShared';
+
+const root = path.resolve(import.meta.dirname, '..');
+const output = path.resolve(root, process.env.STUDIO_AUDIT_OUTPUT || 'coverage/studio-browser');
+const clientRoot = path.resolve(root, 'dist/client');
+const AUDIT_USER_ID = 'studio-audit-user';
+const AUDIT_SUPABASE_URL = 'https://studio-audit.supabase.co';
+const AUDIT_SUPABASE_KEY = 'sb_publishable_studio_audit';
+
+interface JourneyReport {
+  name: string;
+  ok: boolean;
+  steps: string[];
+  screenshot?: string;
+  runId?: string;
+  hotelBookRows?: number;
+  consoleErrors: string[];
+  cspViolations: string[];
+  pageErrors: string[];
+  error?: string;
+}
+
+const failures: string[] = [];
+const blocked: string[] = [];
+
+function fail(message: string) {
+  failures.push(message);
+  console.error(`  [FAIL] ${message}`);
+}
+
+function pass(message: string) {
+  console.log(`  [PASS] ${message}`);
+}
+
+// ---------------------------------------------------------------------------
+// Test database (PGlite + every server/db migration, as in the test helper)
+// ---------------------------------------------------------------------------
+
+interface TestDb {
+  db: AgentDb;
+  client: PGlite;
+  close(): Promise<void>;
+}
+
+async function migrationSql(): Promise<string[]> {
+  const directory = path.resolve(root, 'server/db');
+  const files = (await readdir(directory)).filter((name) => /^\d+.*\.sql$/.test(name)).sort();
+  return Promise.all(files.map((file) => readFile(path.join(directory, file), 'utf8')));
+}
+
+async function createTestDb(dataDir?: string): Promise<TestDb> {
+  const client = dataDir ? new PGlite({ dataDir }) : new PGlite();
+  for (const sql of await migrationSql()) await client.exec(sql);
+  return {
+    db: drizzle(client) as unknown as AgentDb,
+    client,
+    close: () => client.close(),
+  };
+}
+
+async function hotelBookRows(client: PGlite, runId: string): Promise<number> {
+  const result = await client.query<{ count: number }>(
+    "select count(*)::int as count from run_tool_calls where run_id = $1 and tool_id = 'hotel.book'",
+    [runId],
+  );
+  return Number(result.rows[0]?.count ?? 0);
+}
+
+// ---------------------------------------------------------------------------
+// Express harness: real router + built client + runtime public config
+// ---------------------------------------------------------------------------
+
+interface Harness {
+  baseUrl: string;
+  close(): Promise<void>;
+}
+
+async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(helmet({
+    contentSecurityPolicy: {
+      useDefaults: false,
+      directives: {
+        'default-src': ["'self'"],
+        'script-src': ["'self'"],
+        'style-src': ["'self'"],
+        'img-src': ["'self'", 'data:'],
+        'font-src': ["'self'"],
+        'connect-src': ["'self'", 'https://*.supabase.co', AUDIT_SUPABASE_URL],
+        'object-src': ["'none'"],
+        'frame-ancestors': ["'self'"],
+        'base-uri': ["'self'"],
+        'form-action': ["'self'"],
+        'frame-src': ["'self'", 'https://sandpack.codesandbox.io'],
+        'upgrade-insecure-requests': [],
+      },
+    },
+    crossOriginEmbedderPolicy: false,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    strictTransportSecurity: { maxAge: 63072000, includeSubDomains: true, preload: true },
+  }));
+  app.get('/__clab/config.js', (_req, res) => {
+    res.type('application/javascript').send(publicConfigScript({
+      supabaseUrl: AUDIT_SUPABASE_URL,
+      supabasePublishableKey: AUDIT_SUPABASE_KEY,
+    }));
+  });
+  app.get('/favicon.ico', (_req, res) => { res.status(204).end(); });
+  app.use('/api/agents', createAgentRouter({
+    resolveUser: async () => AUDIT_USER_ID,
+    getDb: () => db,
+    enabled: () => enabled,
+  }));
+  app.use(express.static(clientRoot, { index: false }));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET') return next();
+    if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'Not found.' });
+    if (req.path.includes('.')) return next();
+    return res.sendFile(path.join(clientRoot, 'index.html'));
+  });
+
+  const server: Server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => { server.once('listening', resolve); });
+  const { port } = server.address() as AddressInfo;
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// API journey (runs everywhere; mirrors the browser journey step for step)
+// ---------------------------------------------------------------------------
+
+async function apiJourney(baseUrl: string, client: PGlite): Promise<{ runId: string }> {
+  const created = await fetch(`${baseUrl}/api/agents`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ templateId: 'hotel-booking' }),
+  });
+  assert.equal(created.status, 201, `create agent: HTTP ${created.status}`);
+  const createdBody = await created.json() as { agent: { id: string; revision: number; manifest: Record<string, unknown> } };
+  const agentId = createdBody.agent.id;
+  assert.ok(agentId, 'create agent returned an id');
+
+  const manifest = structuredClone(createdBody.agent.manifest) as {
+    workflow: { nodes: { id: string; label: string }[] };
+  };
+  const book = manifest.workflow.nodes.find((node) => node.id === 'book');
+  assert.ok(book, 'hotel manifest has a book node');
+  book.label = 'Book Kyoto hotel';
+
+  const saved = await fetch(`${baseUrl}/api/agents/${agentId}`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ manifest, revision: createdBody.agent.revision }),
+  });
+  assert.equal(saved.status, 200, `save label edit: HTTP ${saved.status}`);
+  const savedBody = await saved.json() as { agent: { revision: number } };
+
+  const published = await fetch(`${baseUrl}/api/agents/${agentId}/publish`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ revision: savedBody.agent.revision }),
+  });
+  assert.equal(published.status, 201, `publish: HTTP ${published.status}`);
+
+  const started = await fetch(`${baseUrl}/api/agents/${agentId}/runs`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ input: { city: 'Kyoto', checkIn: '2027-01-15', guest: 'Ashif Ahmed' } }),
+  });
+  assert.equal(started.status, 201, `start run: HTTP ${started.status}`);
+  const startedBody = await started.json() as { run: { id: string; status: string; approval: { id: string } | null } };
+  assert.equal(startedBody.run.status, 'waiting_approval', 'consequential hotel.book pauses for approval');
+  assert.ok(startedBody.run.approval, 'run carries an approval');
+
+  const decided = await fetch(`${baseUrl}/api/agents/${agentId}/runs/${startedBody.run.id}/approvals/${startedBody.run.approval.id}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ decision: 'approved' }),
+  });
+  assert.equal(decided.status, 200, `approve: HTTP ${decided.status}`);
+  const decidedBody = await decided.json() as { run: { status: string; output: string | null } };
+  assert.equal(decidedBody.run.status, 'succeeded', 'run succeeds after approval');
+  assert.match(decidedBody.run.output ?? '', /^Booked:/, 'run output reports the booking');
+
+  const rows = await hotelBookRows(client, startedBody.run.id);
+  assert.equal(rows, 1, `exactly one hotel.book row for run ${startedBody.run.id} (got ${rows})`);
+  return { runId: startedBody.run.id };
+}
+
+// ---------------------------------------------------------------------------
+// Rollback rehearsal: flag on -> off -> on over one persistent data directory
+// ---------------------------------------------------------------------------
+
+async function rollbackRehearsal(): Promise<{ elapsedMs: number; agentId: string }> {
+  const startedAt = Date.now();
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'clab-studio-rollback-'));
+  try {
+    let agentId = '';
+    let snapshot: unknown = null;
+
+    const firstDb = await createTestDb(dataDir);
+    const first = await startHarness(firstDb.db, true);
+    try {
+      const created = await fetch(`${first.baseUrl}/api/agents`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ templateId: 'support-triage' }),
+      });
+      assert.equal(created.status, 201, `rollback setup create: HTTP ${created.status}`);
+      const body = await created.json() as { agent: { id: string } };
+      agentId = body.agent.id;
+      const loaded = await fetch(`${first.baseUrl}/api/agents/${agentId}`);
+      snapshot = await loaded.json();
+    } finally {
+      await first.close();
+      await firstDb.close();
+    }
+
+    const secondDb = await createTestDb(dataDir);
+    const second = await startHarness(secondDb.db, false);
+    try {
+      const list = await fetch(`${second.baseUrl}/api/agents`);
+      assert.equal(list.status, 404, `flag off: GET /api/agents is 404 (got ${list.status})`);
+      const detail = await fetch(`${second.baseUrl}/api/agents/${agentId}`);
+      assert.equal(detail.status, 404, `flag off: GET agent is 404 (got ${detail.status})`);
+      const lab = await fetch(`${second.baseUrl}/lab`);
+      assert.equal(lab.status, 200, `flag off: /lab shell still serves (got ${lab.status})`);
+      const labHtml = await lab.text();
+      assert.ok(labHtml.includes('client') || labHtml.includes('<html'), '/lab serves the application shell');
+    } finally {
+      await second.close();
+      await secondDb.close();
+    }
+
+    const thirdDb = await createTestDb(dataDir);
+    const third = await startHarness(thirdDb.db, true);
+    try {
+      const restored = await fetch(`${third.baseUrl}/api/agents/${agentId}`);
+      assert.equal(restored.status, 200, `flag on again: agent loads (got ${restored.status})`);
+      const restoredBody = await restored.json() as { agent: { revision: number; manifest: unknown } };
+      const snapshotAgent = (snapshot as { agent: { revision: number; manifest: unknown } }).agent;
+      assert.equal(restoredBody.agent.revision, snapshotAgent.revision, 'agent revision unchanged across rollback');
+      assert.deepEqual(restoredBody.agent.manifest, snapshotAgent.manifest, 'agent manifest unchanged across rollback');
+    } finally {
+      await third.close();
+      await thirdDb.close();
+    }
+    return { elapsedMs: Date.now() - startedAt, agentId };
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Browser journey
+// ---------------------------------------------------------------------------
+
+const SUPABASE_STUB = [
+  "const auditUser = { id: 'studio-audit-user', aud: 'authenticated', role: 'authenticated', email: 'studio-audit@example.test', user_metadata: { full_name: 'Studio Audit' }, created_at: new Date().toISOString() };",
+  'export function subscribeSupabaseAuth(listener) { listener(auditUser); return () => undefined; }',
+  "export async function getSupabaseAccessToken() { return 'studio-audit-token'; }",
+  'export async function signOutSupabase() {}',
+  'export function authCallbackUrl() { return "/"; }',
+  'export async function completeAuthRedirect() { return auditUser; }',
+  'export function hasAuthCallback() { return false; }',
+  'export function popupFlowId() { return null; }',
+  'export function notifyAuthPopup() {}',
+  'export async function signInWithEmail() {}',
+  "export async function signUpWithEmail() { return 'signed-in'; }",
+  'export async function resendSignupConfirmation() {}',
+  'export async function sendEmailOtp() {}',
+  'export async function verifyEmailOtp() {}',
+  'export async function requestPasswordReset() {}',
+  'export async function updatePassword() {}',
+  'export async function redirectToOAuthProvider() {}',
+  'export async function redirectToGoogle() {}',
+  'export async function redirectToGitHub() {}',
+  'export async function signInWithOAuthProvider() {}',
+  'export async function signInWithGoogle() {}',
+  'export async function signInWithGitHub() {}',
+  'export function shouldRedirectOAuthSignIn() { return false; }',
+  'export function shouldRedirectGoogleSignIn() { return false; }',
+  'export function describeSupabaseAuthError(error) { return String(error && error.message ? error.message : error); }',
+  '',
+].join('\n');
+
+interface Recorder {
+  consoleErrors: string[];
+  cspViolations: string[];
+  pageErrors: string[];
+}
+
+function attachRecorder(page: Page): Recorder {
+  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [] };
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return;
+    recorder.consoleErrors.push(message.text());
+    if (/content security policy/i.test(message.text())) recorder.cspViolations.push(message.text());
+  });
+  page.on('pageerror', (error) => { recorder.pageErrors.push(String(error)); });
+  return recorder;
+}
+
+async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
+  await context.route('**/*.js', async (route) => {
+    const url = route.request().url();
+    if (!url.includes('/assets/')) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes('onAuthStateChange')) {
+      await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
+      return;
+    }
+    await route.fulfill({
+      status: response.status(),
+      contentType: response.headers()['content-type'] ?? 'application/javascript',
+      body,
+    });
+  });
+}
+
+type Variant = 'pointer' | 'keyboard';
+
+async function browserJourney(
+  page: Page,
+  baseUrl: string,
+  variant: Variant,
+): Promise<{ steps: string[]; agentId: string }> {
+  const steps: string[] = [];
+  const act = async (locator: ReturnType<Page['getByRole']>, name: string) => {
+    steps.push(name);
+    if (variant === 'pointer') {
+      await locator.click();
+    } else {
+      await locator.focus();
+      await page.keyboard.press('Enter');
+    }
+  };
+
+  await page.goto(`${baseUrl}/studio`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  const create = page.getByRole('button', { name: 'Create agent from template Hotel booking' });
+  await create.waitFor({ timeout: 20000 });
+  await act(create, 'create-from-template');
+
+  await page.waitForURL(/\/studio\/[^/]+$/, { timeout: 20000 });
+  const agentId = page.url().split('/').pop() ?? '';
+  assert.ok(agentId, 'editor URL carries the agent id');
+
+  const row = page.getByRole('button', { name: 'Book hotel (Tool step)' });
+  await row.waitFor({ timeout: 20000 });
+  await act(row, 'select-book-node');
+
+  const label = page.getByLabel('Label', { exact: true });
+  await label.waitFor({ timeout: 20000 });
+  if (variant === 'pointer') {
+    await label.fill('Book Kyoto hotel');
+  } else {
+    await label.focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('Book Kyoto hotel');
+  }
+  steps.push('edit-label');
+  const saveStatus = page.getByRole('status', { name: /save status/i });
+  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
+  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
+
+  assert.equal(await page.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
+  assert.equal(await page.getByLabel('Guest').inputValue(), 'Ashif Ahmed', 'guest prefilled from template sample');
+  steps.push('template-inputs-prefilled');
+
+  await act(page.getByRole('button', { name: 'Publish version' }), 'open-publish');
+  await page.getByRole('group', { name: 'Confirm publishing' }).waitFor({ timeout: 15000 });
+  await act(page.getByRole('button', { name: 'Publish', exact: true }), 'confirm-publish');
+  await page.getByText(/Version 1 published/).waitFor({ timeout: 15000 });
+
+  await act(page.getByRole('button', { name: 'Start run' }), 'start-run');
+  const runStatus = page.getByRole('status', { name: /run status/i });
+  await runStatus.filter({ hasText: 'Waiting for approval' }).waitFor({ timeout: 25000 });
+  await page.getByRole('heading', { name: 'Book hotel' }).waitFor({ timeout: 15000 });
+
+  await act(page.getByRole('button', { name: 'Approve' }), 'approve-booking');
+  await runStatus.filter({ hasText: 'Succeeded' }).waitFor({ timeout: 25000 });
+  await page.getByText(/Booked:/).first().waitFor({ timeout: 15000 });
+
+  return { steps, agentId };
+}
+
+async function runBrowserVariant(
+  browser: Browser,
+  baseUrl: string,
+  client: PGlite,
+  name: string,
+  variant: Variant,
+  forcedColors: boolean,
+): Promise<JourneyReport> {
+  const report: JourneyReport = {
+    name, ok: false, steps: [], consoleErrors: [], cspViolations: [], pageErrors: [],
+  };
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+    reducedMotion: 'reduce',
+    ...(forcedColors ? { forcedColors: 'active' as const } : {}),
+  });
+  try {
+    await stubSupabaseChunk(context);
+    const page = await context.newPage();
+    const recorder = attachRecorder(page);
+    report.consoleErrors = recorder.consoleErrors;
+    report.cspViolations = recorder.cspViolations;
+    report.pageErrors = recorder.pageErrors;
+    const { steps, agentId } = await browserJourney(page, baseUrl, variant);
+    report.steps = steps;
+
+    const runsResponse = await fetch(`${baseUrl}/api/agents/${agentId}/runs`);
+    const runsBody = await runsResponse.json() as { runs: { id: string; startedAt: string }[] };
+    const latest = runsBody.runs.reduce((best, entry) => (entry.startedAt > best.startedAt ? entry : best));
+    report.runId = latest.id;
+    report.hotelBookRows = await hotelBookRows(client, latest.id);
+    assert.equal(report.hotelBookRows, 1, `exactly one hotel.book row for run ${latest.id}`);
+
+    const shotName = `${name}.png`;
+    await page.screenshot({ path: path.join(output, shotName), fullPage: true, animations: 'disabled', timeout: 20000 });
+    report.screenshot = shotName;
+
+    assert.deepEqual(recorder.pageErrors, [], `page errors: ${recorder.pageErrors.join(' | ')}`);
+    assert.deepEqual(recorder.cspViolations, [], `CSP violations: ${recorder.cspViolations.join(' | ')}`);
+    assert.deepEqual(recorder.consoleErrors, [], `console errors: ${recorder.consoleErrors.join(' | ')}`);
+    report.ok = true;
+    pass(`${name} journey (${steps.join(' → ')})`);
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+    fail(`${name} journey: ${report.error}`);
+  } finally {
+    await context.close();
+  }
+  return report;
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+async function main() {
+  await mkdir(output, { recursive: true });
+  const report: Record<string, unknown> = {
+    generatedAt: new Date().toISOString(),
+    journeys: [] as JourneyReport[],
+    apiJourney: null,
+    rollback: null,
+  };
+
+  const builtClient = existsSync(path.join(clientRoot, 'index.html'));
+  if (!builtClient) {
+    blocked.push(`Built client missing at ${clientRoot} — run \`npm run build\` first.`);
+  }
+
+  // API journey against a fresh in-memory database.
+  const apiDb = await createTestDb();
+  const apiHarness = await startHarness(apiDb.db, true);
+  try {
+    const { runId } = await apiJourney(apiHarness.baseUrl, apiDb.client);
+    report.apiJourney = { ok: true, runId };
+    pass(`API journey create → edit → publish → run → approve → succeeded (run ${runId}, one hotel.book row)`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    report.apiJourney = { ok: false, error: message };
+    fail(`API journey: ${message}`);
+  } finally {
+    await apiHarness.close();
+    await apiDb.close();
+  }
+
+  // Rollback rehearsal over a persistent data directory.
+  try {
+    const rollback = await rollbackRehearsal();
+    report.rollback = { ok: true, ...rollback };
+    pass(`rollback rehearsal over persistent data (agent ${rollback.agentId}, ${rollback.elapsedMs} ms)`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    report.rollback = { ok: false, error: message };
+    fail(`rollback rehearsal: ${message}`);
+  }
+
+  // Browser journeys (pointer, keyboard, forced-colors).
+  if (!builtClient) {
+    blocked.push('Browser journeys skipped: built client missing.');
+  } else {
+    let browser: Browser | null = null;
+    try {
+      const executablePath = process.env.BROWSER_AUDIT_EXECUTABLE || process.env.STUDIO_AUDIT_EXECUTABLE;
+      browser = await chromium.launch({
+        ...(executablePath ? { executablePath } : {}),
+        headless: true,
+        args: executablePath ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
+      });
+    } catch (error) {
+      blocked.push(`Chromium unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (browser) {
+      try {
+        console.log(`Studio browser audit Chromium: ${browser.version()}`);
+        const browserDb = await createTestDb();
+        const harness = await startHarness(browserDb.db, true);
+        const journeys: JourneyReport[] = [];
+        try {
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true));
+        } finally {
+          await harness.close();
+          await browserDb.close();
+        }
+        report.journeys = journeys;
+        for (const journey of journeys) {
+          if (!journey.ok && !failures.some((entry) => entry.startsWith(`${journey.name} journey:`))) {
+            fail(`${journey.name} journey did not complete.`);
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  }
+
+  report.generatedAt = new Date().toISOString();
+  report.failures = failures;
+  report.blocked = blocked;
+  report.ok = failures.length === 0 && blocked.length === 0;
+  await writeFile(path.join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  console.log(`\nStudio browser audit: ${failures.length} failure(s), ${blocked.length} blocked phase(s). Report: ${path.relative(root, path.join(output, 'report.json'))}`);
+  for (const entry of blocked) console.log(`  [BLOCKED] ${entry}`);
+  if (failures.length || blocked.length) process.exitCode = 1;
+}
+
+await main();

@@ -770,3 +770,15 @@
   border-color: var(--color-signal);
   color: var(--color-ink);
 }
+
+/* Graph host: Workflow owns its own scroll region; keep it from pushing the
+   editor past the viewport (mobile tabs stack height around it). */
+.studio-graph-panel [data-chatcn="workflow"] {
+  max-height: min(70vh, 560px);
+}
+
+@media (max-width: 900px) {
+  .studio-graph-panel [data-chatcn="workflow"] {
+    max-height: 420px;
+  }
+}
