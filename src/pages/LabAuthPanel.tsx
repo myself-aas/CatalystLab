@@ -354,6 +354,47 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
   }
 
+  /** Passwordless email path: sends the 6-digit code + magic link, then the flow's code step verifies it. */
+  async function sendEmailCode(emailValue: string) {
+    if (!supabaseEnabled) throw new Error(UNAVAILABLE);
+    let supabase: typeof import('../lib/supabase');
+    try {
+      supabase = await import('../lib/supabase');
+    } catch {
+      trackAuthEvent({ event: 'auth_error', mode, method: 'email', code: 'service_unavailable' });
+      throw new Error('The sign-in service is unavailable right now. Please try again shortly.');
+    }
+    try {
+      await supabase.sendEmailOtp(emailValue, destination);
+      trackAuthEvent({ event: 'auth_email_code_sent', mode, method: 'email' });
+    } catch (error) {
+      const code = authErrorCode(error);
+      trackAuthEvent({ event: 'auth_error', mode, method: 'email', ...(code ? { code } : {}) });
+      throw new Error(supabase.describeSupabaseAuthError(error, 'Email/Password'));
+    }
+  }
+
+  async function verifyEmailCode(emailValue: string, codeValue: string) {
+    if (!supabaseEnabled) throw new Error(UNAVAILABLE);
+    let supabase: typeof import('../lib/supabase');
+    try {
+      supabase = await import('../lib/supabase');
+    } catch {
+      trackAuthEvent({ event: 'auth_error', mode, method: 'email', code: 'service_unavailable' });
+      throw new Error('The sign-in service is unavailable right now. Please try again shortly.');
+    }
+    try {
+      await supabase.verifyEmailOtp(emailValue, codeValue);
+      trackAuthEvent({ event: 'auth_email_code_complete', mode, method: 'email', duration_ms: elapsed() });
+      trackAuthEvent({ event: 'auth_complete', mode, method: 'email', duration_ms: elapsed() });
+      navigate(destination, { replace: true });
+    } catch (error) {
+      const code = authErrorCode(error);
+      trackAuthEvent({ event: 'auth_error', mode, method: 'email', ...(code ? { code } : {}) });
+      throw new Error(supabase.describeSupabaseAuthError(error, 'Email/Password'));
+    }
+  }
+
   async function resendEmail() {
     if (resendCooldown || busy) return;
     setBusy(true);
@@ -485,6 +526,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
               headingRef={headingRef}
               onContinueContact={continueFromContact}
               onSubmitPassword={async ({ email: submittedEmail, password: submittedPassword }) => { await submitEmailPassword(submittedEmail, submittedPassword); }}
+              onSendEmailCode={sendEmailCode}
+              onVerifyEmailCode={verifyEmailCode}
               onForgotPassword={mode === 'sign-in' ? openRecovery : undefined}
               successStep={false}
               alert={authAlert}

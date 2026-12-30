@@ -61,7 +61,7 @@ export function authErrorCode(error: unknown): string {
   return typeof error === 'object' && error !== null && 'code' in error ? String(error.code ?? '') : '';
 }
 
-export type AuthFlowEvent = 'auth_view' | 'auth_form_start' | 'auth_field_focus' | 'auth_field_blur' | 'auth_field_error' | 'auth_submit' | 'auth_complete' | 'auth_error' | 'auth_confirmation_required' | 'auth_confirmation_resent' | 'auth_recovery_opened' | 'auth_recovery_requested' | 'auth_password_updated' | 'auth_google_start' | 'auth_google_complete' | 'auth_github_start' | 'auth_github_complete';
+export type AuthFlowEvent = 'auth_view' | 'auth_form_start' | 'auth_field_focus' | 'auth_field_blur' | 'auth_field_error' | 'auth_submit' | 'auth_complete' | 'auth_error' | 'auth_confirmation_required' | 'auth_confirmation_resent' | 'auth_recovery_opened' | 'auth_recovery_requested' | 'auth_password_updated' | 'auth_google_start' | 'auth_google_complete' | 'auth_github_start' | 'auth_github_complete' | 'auth_email_code_sent' | 'auth_email_code_complete';
 export interface AuthFlowDetail { event: AuthFlowEvent; mode: AuthMode; method?: AuthMethod; field?: AuthField; code?: string; duration_ms?: number }
 
 /** No credentials, field values, destinations or network requests are included. */

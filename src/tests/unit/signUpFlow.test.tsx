@@ -167,3 +167,42 @@ describe('SignUpFlow phone and code steps', () => {
     expect(onVerifyCode).toHaveBeenCalledTimes(5);
   });
 });
+
+describe('SignUpFlow email code (magic link)', () => {
+  it('emails a code + magic link, then completes without a password step', async () => {
+    const onSendEmailCode = vi.fn(async () => undefined);
+    const onVerifyEmailCode = vi.fn(async (_email: string, code: string) => code === '654321');
+    render(<Harness methods={['email']} onSendEmailCode={onSendEmailCode} onVerifyEmailCode={onVerifyEmailCode} />);
+
+    const button = screen.getByRole('button', { name: /continue with email code/i });
+    setField('email', 'not-an-email');
+    fireEvent.click(button);
+    expect(onSendEmailCode).not.toHaveBeenCalled();
+    expect(document.querySelector('[name="email"]')).toHaveAttribute('error-text', 'Enter a valid email address, like name@example.com.');
+
+    setField('email', 'person@example.com');
+    fireEvent.click(button);
+    await waitFor(() => expect(onSendEmailCode).toHaveBeenCalledWith('person@example.com'));
+    expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
+    expect(screen.getByText(/code and a magic link to person@example.com/i)).toBeInTheDocument();
+    expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
+
+    const firstDigit = screen.getByLabelText('Code digit 1 of 6');
+    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '111111' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('4 attempts left');
+    expect(onVerifyEmailCode).toHaveBeenCalledWith('person@example.com', '111111');
+
+    fireEvent.paste(firstDigit, { clipboardData: { getData: () => '654321' } });
+    expect(await screen.findByRole('heading', { name: 'You’re in.' })).toBeInTheDocument();
+  });
+
+  it('shows a send failure on the contact step and stays put', async () => {
+    const onSendEmailCode = vi.fn(async () => { throw new Error('Too many attempts. Wait a moment and try again.'); });
+    render(<Harness methods={['email']} onSendEmailCode={onSendEmailCode} />);
+    setField('email', 'person@example.com');
+    fireEvent.click(screen.getByRole('button', { name: /continue with email code/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Wait a moment and try again.');
+    expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Enter your code' })).not.toBeInTheDocument();
+  });
+});

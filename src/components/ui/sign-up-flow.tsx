@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { Check } from 'lucide-react';
 import { LabIcon } from '../LabIcon';
-import { PASSWORD_HINT, passwordChecklist, passwordFieldError, type AuthFieldError } from '../../lib/authForm';
+import { PASSWORD_HINT, emailFieldError, passwordChecklist, passwordFieldError, type AuthFieldError } from '../../lib/authForm';
 
 export type SignUpFlowMethod = 'email' | 'phone';
 export type SignUpFlowMode = 'sign-in' | 'sign-up';
@@ -72,6 +72,9 @@ export interface SignUpFlowProps {
   onSubmitPassword?: (submission: SignUpFlowSubmission) => Promise<void>;
   onSendCode?: (phone: string) => Promise<void>;
   onVerifyCode?: (phone: string, code: string) => Promise<boolean | void>;
+  /** Passwordless email sign-in: send a 6-digit code + magic link to the controlled email. */
+  onSendEmailCode?: (email: string) => Promise<void>;
+  onVerifyEmailCode?: (email: string, code: string) => Promise<boolean | void>;
   onProvider?: (id: string) => void;
   onForgotPassword?: () => void;
   onStepChange?: (step: SignUpFlowStep) => void;
@@ -183,6 +186,8 @@ export function SignUpFlow({
   onSubmitPassword,
   onSendCode,
   onVerifyCode,
+  onSendEmailCode,
+  onVerifyEmailCode,
   onProvider,
   onForgotPassword,
   onStepChange,
@@ -206,6 +211,8 @@ export function SignUpFlow({
   const [phoneError, setPhoneError] = useState('');
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [countryQuery, setCountryQuery] = useState('');
+  const [codeChannel, setCodeChannel] = useState<'phone' | 'email'>('phone');
+  const [emailCodeError, setEmailCodeError] = useState('');
   const [codeDigits, setCodeDigits] = useState<string[]>(() => Array.from({ length: CODE_LENGTH }, () => ''));
   const [codeError, setCodeError] = useState('');
   const [attemptsLeft, setAttemptsLeft] = useState(MAX_CODE_ATTEMPTS);
@@ -260,6 +267,17 @@ export function SignUpFlow({
     window.requestAnimationFrame(() => (method === 'email' ? emailRef?.current : phoneRef.current)?.focus());
   }
 
+  function enterCodeStep(channel: 'phone' | 'email') {
+    setCodeChannel(channel);
+    setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
+    setAttemptsLeft(MAX_CODE_ATTEMPTS);
+    setResendCooldown(RESEND_SECONDS);
+    setCodeError('');
+    verifyingRef.current = '';
+    setStep('code');
+    focusCode();
+  }
+
   function goToContact() {
     setStep('contact');
     setCodeError('');
@@ -286,12 +304,7 @@ export function SignUpFlow({
         return;
       }
       setSubmitting(false);
-      setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
-      setAttemptsLeft(MAX_CODE_ATTEMPTS);
-      setResendCooldown(RESEND_SECONDS);
-      verifyingRef.current = '';
-      setStep('code');
-      focusCode();
+      enterCodeStep('phone');
       return;
     }
     const maybeValid = onContinueContact ? onContinueContact() : true;
@@ -301,16 +314,42 @@ export function SignUpFlow({
     focusPassword();
   }
 
+  /** "Continue with email code": validate the controlled email, send the code + magic link, then reuse the code step. */
+  async function continueWithEmailCode() {
+    if (disabled || submitting || !onSendEmailCode) return;
+    const maybeValid = onContinueContact ? onContinueContact() : !emailFieldError(email);
+    const valid = maybeValid instanceof Promise ? await maybeValid : maybeValid;
+    if (!valid) return;
+    setEmailCodeError('');
+    setSubmitting(true);
+    try {
+      await onSendEmailCode(email.trim());
+    } catch (error) {
+      setEmailCodeError(error instanceof Error && error.message ? error.message : 'We could not email you a code. Please try again.');
+      setSubmitting(false);
+      return;
+    }
+    setSubmitting(false);
+    enterCodeStep('email');
+  }
+
   async function verifyCode(value: string) {
     if (value.length !== CODE_LENGTH || verifyingRef.current === value) return;
     verifyingRef.current = value;
     setSubmitting(true);
     setCodeError('');
     try {
-      const result = await onVerifyCode?.(e164Phone, value);
+      const result = codeChannel === 'email'
+        ? await onVerifyEmailCode?.(email.trim(), value)
+        : await onVerifyCode?.(e164Phone, value);
       if (result === false) throw new Error('invalid_code');
-      setStep('password');
-      focusPassword();
+      if (codeChannel === 'email') {
+        // Passwordless: a verified code is a completed sign-in, so there is no password step.
+        if (successStep) setStep('success');
+      } else {
+        setStep('password');
+        focusPassword();
+      }
     } catch {
       const remaining = Math.max(0, attemptsLeft - 1);
       setAttemptsLeft(remaining);
@@ -328,10 +367,11 @@ export function SignUpFlow({
   }, [code, step, codeLocked]);
 
   async function resendCode() {
-    if (resendCooldown > 0 || submitting || !onSendCode) return;
+    const send = codeChannel === 'email' ? (onSendEmailCode ? () => onSendEmailCode(email.trim()) : null) : (onSendCode ? () => onSendCode(e164Phone) : null);
+    if (resendCooldown > 0 || submitting || !send) return;
     setSubmitting(true);
     try {
-      await onSendCode(e164Phone);
+      await send();
       setAttemptsLeft(MAX_CODE_ATTEMPTS);
       setResendCooldown(RESEND_SECONDS);
       setCodeDigits(Array.from({ length: CODE_LENGTH }, () => ''));
@@ -407,7 +447,9 @@ export function SignUpFlow({
   const description = step === 'success'
     ? 'Your workspace is ready.'
     : step === 'code'
-      ? `We sent a 6-digit code to ${e164Phone}. Enter it to continue.`
+      ? codeChannel === 'email'
+        ? `We sent a 6-digit code and a magic link to ${email.trim()}. Enter the code or open the link to continue.`
+        : `We sent a 6-digit code to ${e164Phone}. Enter it to continue.`
       : step === 'password'
         ? signUp ? `For ${contactDisplay}.` : ''
         : method === 'phone'
@@ -489,7 +531,7 @@ export function SignUpFlow({
                   error-text={emailError?.message ?? ''}
                   onFocus={() => onEmailFocus?.()}
                   onBlur={() => onEmailBlur?.()}
-                  oninput={(event) => onEmailChange?.((event.target as TextFieldHandle).value)}
+                  oninput={(event) => { setEmailCodeError(''); onEmailChange?.((event.target as TextFieldHandle).value); }}
                 />
                 {emailError && <span className="sr-only" aria-hidden="true">{emailError.message}</span>}
                 {emailSuggestion && (
@@ -497,6 +539,17 @@ export function SignUpFlow({
                     Did you mean <button type="button" onClick={() => onUseEmailSuggestion?.()}>Use {emailSuggestion}</button>?
                   </p>
                 )}
+              </div>
+            )}
+
+            {step === 'contact' && method === 'email' && onSendEmailCode && (
+              <div className="sign-up-flow__email-code">
+                <button type="button" className="btn btn--block sign-up-flow__email-code-button" disabled={disabled || busy || submitting} aria-describedby={disabled && unavailableId ? unavailableId : undefined} onClick={() => void continueWithEmailCode()}>
+                  <LabIcon name="mail" size={18} />
+                  Continue with email code
+                </button>
+                <p className="sign-up-flow__email-code-hint">We’ll email a 6-digit code and a magic link — no password needed.</p>
+                {emailCodeError && <p className="lab-auth-error" role="alert">{emailCodeError}</p>}
               </div>
             )}
 
@@ -578,7 +631,7 @@ export function SignUpFlow({
             {step === 'code' && (
               <>
                 <p className="sign-up-flow__contact-summary">
-                  <span>{e164Phone}</span>
+                  <span>{codeChannel === 'email' ? email.trim() : e164Phone}</span>
                   <button type="button" onClick={goToContact}>Change</button>
                 </p>
                 <div className="sign-up-flow__code-inputs" role="group" aria-label="Verification code" onPaste={pasteCode}>

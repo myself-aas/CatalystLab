@@ -385,6 +385,13 @@
 .sign-up-flow__success-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; color: var(--color-on-amber); background: var(--color-amber); }
 .sign-up-flow__method-toggle button:focus-visible, .sign-up-flow__country-button:focus-visible, .sign-up-flow__country-option:focus-visible, .sign-up-flow__country-search:focus-visible, .sign-up-flow__text-button:focus-visible, .sign-up-flow__contact-summary button:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
 
+.sign-up-flow__email-code { display: grid; gap: 0.45rem; }
+.sign-up-flow__email-code-button { border: 1px solid var(--color-bench-line); color: var(--color-mist); background: var(--color-bench-raise); }
+.sign-up-flow__email-code-button:hover:not(:disabled) { border-color: var(--color-amber); color: var(--color-amber); }
+.sign-up-flow__email-code-button:disabled { cursor: not-allowed; opacity: 0.65; }
+.sign-up-flow__email-code-button:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+.sign-up-flow__email-code-hint { margin: 0; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.5; text-align: center; }
+
 @media (max-width: 1120px) {
   .lab-editor-shell { grid-template-columns: 10rem minmax(0, 1fr) 15rem; }
   .lab-sandpack-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(25rem, 0.9fr) minmax(24rem, 1.1fr); }

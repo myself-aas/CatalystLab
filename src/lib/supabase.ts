@@ -165,6 +165,25 @@ export async function resendSignupConfirmation(email: string, destination: unkno
   if (error) throw error;
 }
 
+/**
+ * Passwordless email sign-in: Supabase sends a 6-digit code and a magic link.
+ * Verifying either one creates a session (and an account, when none exists yet).
+ * The code path is verified with verifyEmailOtp below, type 'email'.
+ */
+export async function sendEmailOtp(email: string, destination: unknown = '/lab'): Promise<void> {
+  const { error } = await requireClient().signInWithOtp({
+    email: email.trim(),
+    options: { emailRedirectTo: authCallbackUrl(destination) },
+  });
+  if (error) throw error;
+}
+
+export async function verifyEmailOtp(email: string, token: string): Promise<void> {
+  const { data, error } = await requireClient().verifyOtp({ email: email.trim(), token: token.trim(), type: 'email' });
+  if (error) throw error;
+  if (!data.session?.user || data.session.user.is_anonymous) throw authFailure('session_missing', 'Sign-in did not finish. Please try again.');
+}
+
 export async function requestPasswordReset(email: string, destination: unknown = '/lab'): Promise<void> {
   const redirect = new URL(authCallbackUrl(destination));
   redirect.searchParams.set('authAction', 'recovery');

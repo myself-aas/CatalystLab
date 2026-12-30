@@ -8,13 +8,13 @@ vi.hoisted(() => {
 
 const sdk = vi.hoisted(() => ({
   GoTrueClient: vi.fn(), signInWithPassword: vi.fn(), signUp: vi.fn(), signInWithOAuth: vi.fn(),
-  exchangeCodeForSession: vi.fn(), verifyOtp: vi.fn(), setSession: vi.fn(), getSession: vi.fn(),
+  exchangeCodeForSession: vi.fn(), verifyOtp: vi.fn(), setSession: vi.fn(), getSession: vi.fn(), signInWithOtp: vi.fn(),
   resend: vi.fn(), resetPasswordForEmail: vi.fn(), updateUser: vi.fn(),
   onAuthStateChange: vi.fn(), signOut: vi.fn(), unsubscribe: vi.fn(),
 }));
 vi.mock('@supabase/auth-js', () => ({ GoTrueClient: sdk.GoTrueClient }));
 
-import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGitHub, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, shouldRedirectGoogleSignIn, shouldRedirectOAuthSignIn, signInWithEmail, signInWithGitHub, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
+import { authCallbackUrl, completeAuthRedirect, describeSupabaseAuthError, getSupabaseAccessToken, hasAuthCallback, redirectToGitHub, redirectToGoogle, requestPasswordReset, resendSignupConfirmation, sendEmailOtp, verifyEmailOtp, shouldRedirectGoogleSignIn, shouldRedirectOAuthSignIn, signInWithEmail, signInWithGitHub, signInWithGoogle, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '@/lib/supabase';
 
 const user = { id: 'supabase-user', email: 'person@example.test', user_metadata: {} };
 const session = { access_token: 'access-token', user };
@@ -30,6 +30,7 @@ beforeEach(() => {
   sdk.verifyOtp.mockResolvedValue({ data: { user, session }, error: null });
   sdk.setSession.mockResolvedValue({ data: { user, session }, error: null });
   sdk.getSession.mockResolvedValue({ data: { session }, error: null });
+  sdk.signInWithOtp.mockResolvedValue({ data: { user, session }, error: null });
   sdk.resend.mockResolvedValue({ data: {}, error: null });
   sdk.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
   sdk.updateUser.mockResolvedValue({ data: { user }, error: null });
@@ -73,6 +74,18 @@ describe('Supabase email/password', () => {
   it('resends signup confirmation with a safe, attributable callback', async () => {
     await resendSignupConfirmation('  person@example.test ', '/lab/project-one');
     expect(sdk.resend).toHaveBeenCalledWith({ type: 'signup', email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup` } });
+  });
+
+  it('sends a passwordless email code with a safe magic-link callback', async () => {
+    await sendEmailOtp('  person@example.test ', '/lab/project-one');
+    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one` } });
+  });
+
+  it('verifies an email code as type email and requires a real session', async () => {
+    await verifyEmailOtp('  person@example.test ', ' 123456 ');
+    expect(sdk.verifyOtp).toHaveBeenCalledWith({ email: 'person@example.test', token: '123456', type: 'email' });
+    sdk.verifyOtp.mockResolvedValue({ data: { user, session: null }, error: null });
+    await expect(verifyEmailOtp('person@example.test', '123456')).rejects.toMatchObject({ code: 'session_missing' });
   });
 
   it('sends password recovery to a same-origin callback marked for recovery', async () => {

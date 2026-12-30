@@ -6,13 +6,14 @@ import { AuthPage } from '../../pages/AuthPage';
 import { LabAuthPanel } from '../../pages/LabAuthPanel';
 import { googleRedirectDestination, oauthRedirectDestination, oauthRedirectProvider, rememberGoogleRedirectDestination, rememberOAuthRedirectDestination } from '../../pages/labNavigation';
 import { prefersGoogleRedirect } from '../../lib/supabaseConfig';
-import { completeAuthRedirect, notifyAuthPopup, redirectToOAuthProvider, requestPasswordReset, resendSignupConfirmation, signInWithEmail, signInWithOAuthProvider, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword } from '../../lib/supabase';
+import { completeAuthRedirect, notifyAuthPopup, redirectToOAuthProvider, requestPasswordReset, resendSignupConfirmation, sendEmailOtp, signInWithEmail, signInWithOAuthProvider, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword, verifyEmailOtp } from '../../lib/supabase';
 
 vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => true, prefersGoogleRedirect: vi.fn() }));
 vi.mock('../../lib/supabase', () => ({
   subscribeSupabaseAuth: vi.fn(), signInWithEmail: vi.fn(), signUpWithEmail: vi.fn(), signInWithOAuthProvider: vi.fn(),
   redirectToOAuthProvider: vi.fn(), completeAuthRedirect: vi.fn(), notifyAuthPopup: vi.fn(),
   requestPasswordReset: vi.fn(), resendSignupConfirmation: vi.fn(), updatePassword: vi.fn(), signOutSupabase: vi.fn(),
+  sendEmailOtp: vi.fn(), verifyEmailOtp: vi.fn(),
   shouldRedirectOAuthSignIn: (error: unknown) => typeof error === 'object' && error !== null && 'code' in error && ['popup_blocked', 'operation_not_supported', 'web_storage_unsupported'].includes(String(error.code)),
   describeSupabaseAuthError: () => 'Sign-in failed',
 }));
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.mocked(resendSignupConfirmation).mockResolvedValue(undefined);
   vi.mocked(updatePassword).mockResolvedValue(undefined);
   vi.mocked(signOutSupabase).mockResolvedValue(undefined);
+  vi.mocked(sendEmailOtp).mockResolvedValue(undefined);
+  vi.mocked(verifyEmailOtp).mockResolvedValue(undefined);
   prefersRedirect.mockReturnValue(false);
   vi.spyOn(window, 'open').mockReturnValue(popup);
   vi.stubGlobal('scrollTo', vi.fn());
@@ -135,6 +138,30 @@ describe('authentication routing', () => {
     fireEvent.click(suggestion);
     expect((field as HTMLElement & { value: string }).value).toBe('person@gmail.com');
     expect(screen.queryByRole('button', { name: 'Use person@gmail.com' })).not.toBeInTheDocument();
+  });
+
+  it('sends an email code and signs in from the code step without a password', async () => {
+    renderAuth('/login');
+    input('email', 'person@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
+    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/lab'));
+    expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
+    expect(screen.getByText(/magic link to person@example.com/i)).toBeInTheDocument();
+    expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
+    fireEvent.paste(screen.getByLabelText('Code digit 1 of 6'), { clipboardData: { getData: () => '123456' } });
+    await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
+    expect(verifyEmailOtp).toHaveBeenCalledWith('person@example.com', '123456');
+    expect(email).not.toHaveBeenCalled();
+  });
+
+  it('shows a described error when the email code cannot be sent', async () => {
+    vi.mocked(sendEmailOtp).mockRejectedValue({ code: 'over_email_send_rate_limit' });
+    renderAuth('/signup');
+    input('email', 'person@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
+    expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
+    expect(verifyEmailOtp).not.toHaveBeenCalled();
   });
 
   it('reveals and hides the password without changing its value', () => {
