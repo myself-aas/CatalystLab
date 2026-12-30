@@ -22,10 +22,30 @@ export function emailFieldError(value: string): AuthFieldError | undefined {
   return undefined;
 }
 
+export const PASSWORD_HINT = 'At least 8 characters. A passphrase works well.';
+
 export function passwordFieldError(value: string, minimum: boolean): AuthFieldError | undefined {
   if (!value) return { code: 'password_required', message: 'Enter your password.' };
   if (minimum && value.length < 8) return { code: 'password_too_short', message: 'Use at least 8 characters for your password.' };
   return undefined;
+}
+
+export interface PasswordRule {
+  id: 'length' | 'uppercase' | 'number' | 'symbol';
+  label: string;
+  met: boolean;
+  /** Only the length rule blocks submission; the rest are strength guidance, matching the backend minimum. */
+  required: boolean;
+}
+
+/** Checklist for the sign-up-flow password step. Pure so the UI and tests share one definition. */
+export function passwordChecklist(value: string): PasswordRule[] {
+  return [
+    { id: 'length', label: 'At least 8 characters', met: value.length >= 8, required: true },
+    { id: 'uppercase', label: 'One uppercase letter', met: /[A-Z]/.test(value), required: false },
+    { id: 'number', label: 'One number', met: /\d/.test(value), required: false },
+    { id: 'symbol', label: 'One symbol', met: /[^A-Za-z0-9]/.test(value), required: false },
+  ];
 }
 
 export function emailDomainSuggestion(value: string): string | null {

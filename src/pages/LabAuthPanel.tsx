@@ -3,18 +3,17 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LabIcon } from '../components/LabIcon';
 import { MobileMenuButton, useMobileMenu } from '../components/MobileMenu';
 import { isSupabaseConfigured, prefersGoogleRedirect } from '../lib/supabaseConfig';
-import { authErrorCode, emailDomainSuggestion, emailFieldError, passwordFieldError, trackAuthEvent, type AuthField, type AuthFieldError, type AuthFieldErrors, type AuthMethod, type AuthMode } from '../lib/authForm';
+import { PASSWORD_HINT, authErrorCode, emailDomainSuggestion, emailFieldError, passwordFieldError, trackAuthEvent, type AuthField, type AuthFieldError, type AuthFieldErrors, type AuthMethod, type AuthMode } from '../lib/authForm';
 import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
 import { clearOAuthRedirectDestination, labDestination, rememberOAuthRedirectDestination, type OAuthProvider } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
-import { AuthSwitch } from '../components/ui/auth-switch';
+import { PasswordChecklist, SignUpFlow } from '../components/ui/sign-up-flow';
 import { BrandLockup } from '../components/PublicChrome';
 import { BeamWordmarkFooter } from '../components/ui/beam-wordmark-footer';
 import { PROJECT_REPOSITORY, SUPPORT_MAILBOX } from '../config/site';
 
 type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'reset-update';
 type AuthTextField = HTMLElement & { value: string; select?: () => void };
-const PASSWORD_HINT = 'At least 8 characters. A passphrase works well.';
 const UNAVAILABLE = 'Account services are temporarily unavailable. Please try again shortly.';
 
 export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/', initialError = '', recoveryReady = false }: { initialMode?: AuthMode; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string; recoveryReady?: boolean }) {
@@ -141,6 +140,27 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     if (error) { setError(''); setErrorKind(''); }
   }
 
+  function applyEmailSuggestion() {
+    if (!suggestion) return;
+    setEmail(suggestion);
+    if (emailRef.current) emailRef.current.value = suggestion;
+    setSuggestion(null);
+    setFieldErrors((current) => ({ ...current, email: undefined }));
+    focusField('email');
+  }
+
+  /** Gate for the sign-up-flow contact step: validates the controlled email and stays put on error. */
+  function continueFromContact(): boolean {
+    const issue = emailFieldError(email);
+    reportField('email', issue);
+    if (issue) {
+      focusField('email');
+      return false;
+    }
+    setSuggestion(emailDomainSuggestion(email));
+    return true;
+  }
+
   function fieldFocus(field: AuthField) {
     trackAuthEvent({ event: 'auth_field_focus', mode, method: 'email', field });
   }
@@ -240,6 +260,57 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     navigate('/signup', !trimmedBrief && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
   }
 
+  async function submitEmailPassword(emailValue: string, passwordValue: string) {
+    setError('');
+    setErrorKind('');
+    setNotice('');
+    const emailIssue = emailFieldError(emailValue);
+    const passwordIssue = passwordFieldError(passwordValue, passwordMinimum);
+    reportField('email', emailIssue);
+    reportField('password', passwordIssue);
+    if (emailIssue || passwordIssue) {
+      focusField(emailIssue ? 'email' : 'password');
+      return;
+    }
+    if (!supabaseEnabled) { setError(UNAVAILABLE); return; }
+    setBusy(true);
+    trackAuthEvent({ event: 'auth_submit', mode, method: 'email', duration_ms: elapsed() });
+    let supabase: typeof import('../lib/supabase');
+    try {
+      supabase = await import('../lib/supabase');
+    } catch {
+      serviceError(null, 'email', 'The sign-in service is unavailable right now. Please try again shortly.');
+      setBusy(false);
+      return;
+    }
+    try {
+      if (mode === 'sign-up') {
+        const result = await supabase.signUpWithEmail(emailValue.trim(), passwordValue, '', destination);
+        if (result === 'confirmation-required') {
+          setConfirmationEmail(emailValue.trim());
+          setView('confirmation');
+          setResendCooldown(60);
+          trackAuthEvent({ event: 'auth_confirmation_required', mode, method: 'email', duration_ms: elapsed() });
+          return;
+        }
+      } else {
+        await supabase.signInWithEmail(emailValue.trim(), passwordValue);
+      }
+      trackAuthEvent({ event: 'auth_complete', mode, method: 'email', duration_ms: elapsed() });
+      navigate(destination, { replace: true });
+    } catch (error) {
+      if (authErrorCode(error) === 'email_not_confirmed' && view === 'auth') {
+        setConfirmationEmail(emailValue.trim());
+        setView('confirmation');
+        setResendCooldown(0);
+        trackAuthEvent({ event: 'auth_confirmation_required', mode, method: 'email', duration_ms: elapsed() });
+      } else serviceError(error, 'email', supabase.describeSupabaseAuthError(error, 'Email/Password'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Recovery forms only; the auth view submits through the sign-up-flow password step above. */
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError('');
@@ -251,10 +322,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
       if (issue) { focusField('password'); return; }
     } else {
       const emailIssue = emailFieldError(email);
-      const passwordIssue = view === 'auth' ? passwordFieldError(password, passwordMinimum) : undefined;
       reportField('email', emailIssue);
-      if (view === 'auth') reportField('password', passwordIssue);
-      if (emailIssue || passwordIssue) { focusField(emailIssue ? 'email' : 'password'); return; }
+      if (emailIssue) { focusField('email'); return; }
     }
     if (!supabaseEnabled) { setError(UNAVAILABLE); return; }
     setBusy(true);
@@ -275,33 +344,11 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         trackAuthEvent({ event: 'auth_recovery_requested', mode, method: 'email', duration_ms: elapsed() });
         return;
       }
-      if (view === 'reset-update') {
-        await supabase.updatePassword(password);
-        trackAuthEvent({ event: 'auth_password_updated', mode, method: 'email', duration_ms: elapsed() });
-        navigate(destination, { replace: true });
-        return;
-      }
-      if (mode === 'sign-up') {
-        const result = await supabase.signUpWithEmail(email.trim(), password, '', destination);
-        if (result === 'confirmation-required') {
-          setConfirmationEmail(email.trim());
-          setView('confirmation');
-          setResendCooldown(60);
-          trackAuthEvent({ event: 'auth_confirmation_required', mode, method: 'email', duration_ms: elapsed() });
-          return;
-        }
-      } else {
-        await supabase.signInWithEmail(email.trim(), password);
-      }
-      trackAuthEvent({ event: 'auth_complete', mode, method: 'email', duration_ms: elapsed() });
+      await supabase.updatePassword(password);
+      trackAuthEvent({ event: 'auth_password_updated', mode, method: 'email', duration_ms: elapsed() });
       navigate(destination, { replace: true });
     } catch (error) {
-      if (authErrorCode(error) === 'email_not_confirmed' && view === 'auth') {
-        setConfirmationEmail(email.trim());
-        setView('confirmation');
-        setResendCooldown(0);
-        trackAuthEvent({ event: 'auth_confirmation_required', mode, method: 'email', duration_ms: elapsed() });
-      } else serviceError(error, 'email', supabase.describeSupabaseAuthError(error, view === 'reset-request' ? 'Password reset' : view === 'reset-update' ? 'Password update' : 'Email/Password'));
+      serviceError(error, 'email', supabase.describeSupabaseAuthError(error, view === 'reset-request' ? 'Password reset' : 'Password update'));
     } finally {
       setBusy(false);
     }
@@ -393,110 +440,142 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
   }
 
-  const switchMode = (next: AuthMode) => navigate(next === 'sign-up' ? '/signup' : '/login', { state: modeState() });
-
-  // The auth card. Standalone pages show it inside AuthSwitch; the landing page shows it in a modal overlay.
+  // The auth card. The auth view is the one-card sign-up flow; recovery and check-email
+  // views keep their focused forms below it. Standalone pages center the card on the
+  // paper canvas; the landing page shows the same card in a modal overlay.
+  const authAlert = error ? (
+    <p className="lab-auth-error" role="alert">{error} {['user_already_exists', 'email_exists'].includes(errorKind) && <Link to="/login" state={modeState()}>Sign in instead</Link>}</p>
+  ) : undefined;
   const authCard = (
       <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
         <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
         <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></div>
         <p className="kicker kicker--amber">clab / Workspace</p>
-        <h2 ref={headingRef} id="lab-auth-heading" className="type-heading-2" tabIndex={-1}>{view === 'confirmation' || view === 'reset-sent' ? 'Check your email.' : view === 'reset-request' ? 'Reset your password.' : view === 'reset-update' ? 'Choose a new password.' : mode === 'sign-in' ? 'Welcome back.' : 'Let’s make a first version.'}</h2>
-        <p className="lab-auth-copy">{view === 'confirmation' ? 'Open the link in your inbox to verify your address and continue to your workspace.' : view === 'reset-request' ? 'Enter your account email and we’ll send you a link to reset your password.' : view === 'reset-sent' ? 'If an account exists for this address, a reset link has been sent. Open it to choose a new password.' : view === 'reset-update' ? 'Choose a password you haven’t used here before.' : mode === 'sign-in' ? 'Sign in to pick up where you left off.' : 'Create an account to open your private React workspace.'}</p>
 
-        {!supabaseEnabled && <p className="lab-auth-error lab-auth-unavailable" id="lab-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
+        {view === 'auth' ? (
+          <>
+            {!supabaseEnabled && <p className="lab-auth-error lab-auth-unavailable" id="lab-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
+            <SignUpFlow
+              mode={mode}
+              methods={['email']}
+              providers={[
+                { id: 'google', label: 'Google', className: 'lab-auth-google', busy: oauthBusy === 'google' },
+                { id: 'github', label: 'GitHub', className: 'lab-auth-github', icon: <LabIcon name="github" size={18} />, busy: oauthBusy === 'github' },
+              ]}
+              onProvider={(id) => void submitWithOAuth(id as OAuthProvider)}
+              email={email}
+              onEmailChange={(value) => changeField('email', value)}
+              emailRef={emailRef}
+              emailError={fieldErrors.email}
+              emailSuggestion={suggestion}
+              onUseEmailSuggestion={applyEmailSuggestion}
+              onEmailFocus={() => fieldFocus('email')}
+              onEmailBlur={() => fieldBlur('email', email)}
+              password={password}
+              onPasswordChange={(value) => changeField('password', value)}
+              passwordRef={passwordRef}
+              passwordError={fieldErrors.password}
+              passwordMinimum={passwordMinimum}
+              onPasswordFocus={() => fieldFocus('password')}
+              onPasswordBlur={() => fieldBlur('password', password)}
+              disabled={!supabaseEnabled}
+              unavailableId="lab-auth-unavailable"
+              busy={busy}
+              headingId="lab-auth-heading"
+              headingRef={headingRef}
+              onContinueContact={continueFromContact}
+              onSubmitPassword={async ({ email: submittedEmail, password: submittedPassword }) => { await submitEmailPassword(submittedEmail, submittedPassword); }}
+              onForgotPassword={mode === 'sign-in' ? openRecovery : undefined}
+              successStep={false}
+              alert={authAlert}
+              notice={notice}
+            />
+          </>
+        ) : (
+          <>
+            <h2 ref={headingRef} id="lab-auth-heading" className="type-heading-2" tabIndex={-1}>{view === 'confirmation' || view === 'reset-sent' ? 'Check your email.' : view === 'reset-request' ? 'Reset your password.' : 'Choose a new password.'}</h2>
+            <p className="lab-auth-copy">{view === 'confirmation' ? 'Open the link in your inbox to verify your address and continue to your workspace.' : view === 'reset-request' ? 'Enter your account email and we’ll send you a link to reset your password.' : view === 'reset-sent' ? 'If an account exists for this address, a reset link has been sent. Open it to choose a new password.' : 'Choose a password you haven’t used here before.'}</p>
 
-        {view === 'auth' && (
-          <div className="lab-auth-alt">
-            <div className="lab-auth-providers" role="group" aria-label="Social sign-in options">
-              <button type="button" className="btn btn--block lab-auth-provider lab-auth-google" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-busy={oauthBusy === 'google'} aria-label="Continue with Google" aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined} onClick={() => void submitWithOAuth('google')}>
-                <span><span className="lab-auth-provider-prefix">Continue with </span>Google</span>
-              </button>
-              <button type="button" className="btn btn--block lab-auth-provider lab-auth-github" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-busy={oauthBusy === 'github'} aria-label="Continue with GitHub" aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined} onClick={() => void submitWithOAuth('github')}>
-                <LabIcon name="github" size={18} />
-                <span><span className="lab-auth-provider-prefix">Continue with </span>GitHub</span>
-              </button>
-            </div>
-            <span className="lab-auth-divider" aria-hidden="true"><span />or use email<span /></span>
-          </div>
-        )}
+            {!supabaseEnabled && <p className="lab-auth-error lab-auth-unavailable" id="lab-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
 
-        {(view === 'auth' || view === 'reset-request' || view === 'reset-update') && (
-          <form className="lab-auth-form" aria-label={view === 'reset-request' ? 'Password reset' : view === 'reset-update' ? 'Set a new password' : mode === 'sign-in' ? 'Email sign in' : 'Email sign up'} noValidate onSubmit={submit}>
-            {view !== 'reset-update' && (
-              <div className="lab-auth-field">
-                <md-outlined-text-field
-                  ref={emailRef}
-                  id="lab-auth-email"
-                  label="Email address"
-                  name="email"
-                  type="email"
-                  inputmode="email"
-                  autocomplete="email"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  value={email}
-                  required
-                  no-asterisk
-                  error={Boolean(fieldErrors.email)}
-                  error-text={fieldErrors.email?.message ?? ''}
-                  onFocus={() => fieldFocus('email')}
-                  onBlur={() => fieldBlur('email', email)}
-                  oninput={(event) => changeField('email', (event.target as AuthTextField).value)}
-                />
-                {fieldErrors.email && <span className="sr-only" aria-hidden="true">{fieldErrors.email.message}</span>}
-                {suggestion && <p className="lab-auth-suggestion" aria-live="polite">Did you mean <button type="button" onClick={() => { setEmail(suggestion); if (emailRef.current) emailRef.current.value = suggestion; setSuggestion(null); setFieldErrors((current) => ({ ...current, email: undefined })); focusField('email'); }}>Use {suggestion}</button>?</p>}
+            {(view === 'reset-request' || view === 'reset-update') && (
+              <form className="lab-auth-form" aria-label={view === 'reset-request' ? 'Password reset' : 'Set a new password'} noValidate onSubmit={submit}>
+                {view !== 'reset-update' && (
+                  <div className="lab-auth-field">
+                    <md-outlined-text-field
+                      ref={emailRef}
+                      id="lab-auth-email"
+                      label="Email address"
+                      name="email"
+                      type="email"
+                      inputmode="email"
+                      autocomplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={email}
+                      required
+                      no-asterisk
+                      error={Boolean(fieldErrors.email)}
+                      error-text={fieldErrors.email?.message ?? ''}
+                      onFocus={() => fieldFocus('email')}
+                      onBlur={() => fieldBlur('email', email)}
+                      oninput={(event) => changeField('email', (event.target as AuthTextField).value)}
+                    />
+                    {fieldErrors.email && <span className="sr-only" aria-hidden="true">{fieldErrors.email.message}</span>}
+                    {suggestion && <p className="lab-auth-suggestion" aria-live="polite">Did you mean <button type="button" onClick={applyEmailSuggestion}>Use {suggestion}</button>?</p>}
+                  </div>
+                )}
+                {view !== 'reset-request' && (
+                  <div className="lab-auth-field">
+                    <md-outlined-text-field
+                      ref={passwordRef}
+                      id="lab-auth-password"
+                      label="New password"
+                      name="password"
+                      type={passwordVisible ? 'text' : 'password'}
+                      autocomplete="new-password"
+                      value={password}
+                      minlength={8}
+                      required
+                      no-asterisk
+                      error={Boolean(fieldErrors.password)}
+                      error-text={fieldErrors.password?.message ?? ''}
+                      supporting-text={PASSWORD_HINT}
+                      has-trailing-icon
+                      onFocus={() => fieldFocus('password')}
+                      onBlur={() => fieldBlur('password', password)}
+                      oninput={(event) => changeField('password', (event.target as AuthTextField).value)}
+                    >
+                      <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><LabIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
+                    </md-outlined-text-field>
+                    {fieldErrors.password && <span className="sr-only" aria-hidden="true">{fieldErrors.password.message}</span>}
+                    <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>
+                    <PasswordChecklist password={password} />
+                  </div>
+                )}
+                {error && <p className="lab-auth-error" role="alert">{error}</p>}
+                {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
+                <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
+                  {busy ? 'Please wait…' : view === 'reset-request' ? 'Send reset link' : 'Update password'}
+                  <LabIcon name="arrow_forward" slot="icon" />
+                </md-filled-button></div>
+              </form>
+            )}
+
+            {(view === 'confirmation' || view === 'reset-sent') && (
+              <div className="lab-auth-check-email">
+                <p className="lab-auth-email-address"><strong>{view === 'confirmation' ? confirmationEmail : email.trim()}</strong></p>
+                <p className="lab-auth-provider-note">Can’t find it? Check your spam or junk folder.</p>
+                {error && <p className="lab-auth-error" role="alert">{error}</p>}
+                {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
+                <div className="lab-auth-email-actions">
+                  <button type="button" disabled={busy || resendCooldown > 0} onClick={() => void resendEmail()}>{busy ? 'Please wait…' : view === 'confirmation' ? 'Resend confirmation email' : 'Resend reset email'}</button>
+                  {resendCooldown > 0 && <span>Try again in {resendCooldown}s.</span>}
+                  <button type="button" onClick={changeEmail}>Use a different email</button>
+                </div>
               </div>
             )}
-            {view !== 'reset-request' && (
-              <div className="lab-auth-field">
-                <md-outlined-text-field
-                  ref={passwordRef}
-                  id="lab-auth-password"
-                  label={view === 'reset-update' ? 'New password' : 'Password'}
-                  name="password"
-                  type={passwordVisible ? 'text' : 'password'}
-                  autocomplete={passwordMinimum ? 'new-password' : 'current-password'}
-                  value={password}
-                  minlength={passwordMinimum ? 8 : undefined}
-                  required
-                  no-asterisk
-                  error={Boolean(fieldErrors.password)}
-                  error-text={fieldErrors.password?.message ?? ''}
-                  supporting-text={passwordMinimum ? PASSWORD_HINT : undefined}
-                  has-trailing-icon
-                  onFocus={() => fieldFocus('password')}
-                  onBlur={() => fieldBlur('password', password)}
-                  oninput={(event) => changeField('password', (event.target as AuthTextField).value)}
-                >
-                  <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><LabIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
-                </md-outlined-text-field>
-                {fieldErrors.password && <span className="sr-only" aria-hidden="true">{fieldErrors.password.message}</span>}
-                {passwordMinimum && <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>}
-              </div>
-            )}
-            {view === 'auth' && mode === 'sign-in' && <button className="lab-auth-recovery" type="button" onClick={openRecovery}>Forgot password?</button>}
-            {error && <p className="lab-auth-error" role="alert">{error} {['user_already_exists', 'email_exists'].includes(errorKind) && <Link to="/login" state={modeState()}>Sign in instead</Link>}</p>}
-            {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
-            <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
-              {busy ? 'Please wait…' : view === 'reset-request' ? 'Send reset link' : view === 'reset-update' ? 'Update password' : mode === 'sign-in' ? 'Sign in' : 'Create account'}
-              <LabIcon name="arrow_forward" slot="icon" />
-            </md-filled-button></div>
-          </form>
-        )}
-
-        {(view === 'confirmation' || view === 'reset-sent') && (
-          <div className="lab-auth-check-email">
-            <p className="lab-auth-email-address"><strong>{view === 'confirmation' ? confirmationEmail : email.trim()}</strong></p>
-            <p className="lab-auth-provider-note">Can’t find it? Check your spam or junk folder.</p>
-            {error && <p className="lab-auth-error" role="alert">{error}</p>}
-            {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
-            <div className="lab-auth-email-actions">
-              <button type="button" disabled={busy || resendCooldown > 0} onClick={() => void resendEmail()}>{busy ? 'Please wait…' : view === 'confirmation' ? 'Resend confirmation email' : 'Resend reset email'}</button>
-              {resendCooldown > 0 && <span>Try again in {resendCooldown}s.</span>}
-              <button type="button" onClick={changeEmail}>Use a different email</button>
-            </div>
-          </div>
+          </>
         )}
 
         {view === 'auth' && <p className="lab-auth-trust"><LabIcon name="shield_lock" /><span>No credit card required.</span></p>}
@@ -662,9 +741,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         copyright={<>© {new Date().getFullYear()} CatalystLab · clab Build Space</>}
       />
 
-      {authOpen && (standalone ? (
-        <AuthSwitch mode={mode} switchable={view === 'auth'} onModeChange={switchMode}>{authCard}</AuthSwitch>
-      ) : (
+      {authOpen && (standalone ? authCard : (
         <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>{authCard}</div>
       ))}
     </div>

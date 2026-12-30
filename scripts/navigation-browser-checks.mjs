@@ -142,6 +142,8 @@ async function guestProject(page, base) {
   await page.getByRole('dialog').getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
   await page.locator('md-outlined-text-field[name=email]').evaluate((element) => { element.value = 'audit@example.test'; element.dispatchEvent(new Event('input', { bubbles: true })); });
+  await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
+  await page.locator('md-outlined-text-field[name=password]').waitFor();
   await page.locator('md-outlined-text-field[name=password]').evaluate((element) => { element.value = 'password123'; element.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
   await page.locator('.lab-workspace').waitFor({ timeout: 15000 });

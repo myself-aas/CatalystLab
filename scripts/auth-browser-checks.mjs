@@ -57,21 +57,15 @@ async function signupFlow(width) {
   const page = await context.newPage();
   try {
     await go(page, '/signup');
-    assert.equal(await page.locator('.lab-auth-form md-outlined-text-field').count(), 2);
+    // Contact step: providers above the single email field; the password step follows validation.
+    assert.equal(await page.locator('.lab-auth-form md-outlined-text-field').count(), 1);
     assert.equal(await (await field(page, 'email')).getAttribute('autocomplete'), 'email');
     assert.equal(await (await field(page, 'email')).getAttribute('inputmode'), 'email');
-    assert.equal(await (await field(page, 'password')).getAttribute('autocomplete'), 'new-password');
-    assert.equal(await (await field(page, 'password')).getAttribute('minlength'), '8');
-    assert.match(await materialText(page, 'password'), /At least 8 characters/);
+    assert.equal(await page.locator('[name=password]').count(), 0);
     const initial = await geometry(page);
     assert.equal(initial.scrollWidth, width);
     assert.ok(initial.controls.google && initial.controls.github && initial.controls.google.y < initial.email.y && initial.controls.github.y < initial.email.y);
-    for (const name of ['google', 'github', 'submit', 'reveal', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
-    if (width <= 520) {
-      assert.ok(initial.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(initial.controls.submit)}`);
-      assert.ok(initial.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(initial.controls.trust)}`);
-      assert.ok(initial.controls.switch.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile account switch is outside the viewport: ${JSON.stringify(initial.controls.switch)}`);
-    }
+    for (const name of ['google', 'github', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
     await page.screenshot({ path: path.join(output, `signup-${width}.png`), animations: 'disabled' });
     const initialAxe = await accessibility(page);
     assert.deepEqual(initialAxe, []);
@@ -83,6 +77,18 @@ async function signupFlow(width) {
     assert.equal(await fieldValue(page, 'email'), 'person@gmial.com');
     await suggestion.click();
     assert.equal(await fieldValue(page, 'email'), 'person@gmail.com');
+
+    await submit(page, 'Continue');
+    assert.equal(await (await field(page, 'password')).getAttribute('autocomplete'), 'new-password');
+    assert.equal(await (await field(page, 'password')).getAttribute('minlength'), '8');
+    assert.match(await materialText(page, 'password'), /At least 8 characters/);
+    const passwordGeometry = await geometry(page);
+    for (const name of ['submit', 'reveal', 'switch', 'close', 'legal']) assert.ok(passwordGeometry.controls[name]?.height >= 44 && passwordGeometry.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(passwordGeometry.controls[name])}`);
+    if (width <= 520) {
+      assert.ok(passwordGeometry.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(passwordGeometry.controls.submit)}`);
+      assert.ok(passwordGeometry.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(passwordGeometry.controls.trust)}`);
+      assert.ok(passwordGeometry.controls.switch.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile account switch is outside the viewport: ${JSON.stringify(passwordGeometry.controls.switch)}`);
+    }
 
     await (await field(page, 'password')).fill('short');
     await page.getByRole('button', { name: 'Show password' }).click();
@@ -96,7 +102,10 @@ async function signupFlow(width) {
     assert.equal(await fieldValue(page, 'password'), 'short');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'password');
 
+    await page.getByRole('button', { name: 'Change' }).click();
     await (await field(page, 'email')).fill('confirm@example.test');
+    await submit(page, 'Continue');
+    assert.equal(await fieldValue(page, 'password'), 'short');
     await (await field(page, 'password')).fill('password123');
     await submit(page, 'Create account');
     await page.getByRole('heading', { name: 'Check your email.' }).waitFor();
@@ -108,8 +117,11 @@ async function signupFlow(width) {
     await page.getByRole('button', { name: 'Use a different email' }).click();
     await page.getByRole('heading', { name: 'Let’s make a first version.' }).waitFor();
     assert.equal(await fieldValue(page, 'email'), 'confirm@example.test');
+    await submit(page, 'Continue');
     assert.equal(await fieldValue(page, 'password'), 'password123');
+    await page.getByRole('button', { name: 'Change' }).click();
     await (await field(page, 'email')).fill('person@example.test');
+    await submit(page, 'Continue');
     await submit(page, 'Create account');
     await page.waitForURL((url) => url.pathname === '/lab');
     const events = await page.evaluate(() => window.__authEvents);
@@ -127,26 +139,31 @@ async function loginFlow(width) {
   const page = await context.newPage();
   try {
     await go(page, '/login');
-    assert.equal(await (await field(page, 'password')).getAttribute('autocomplete'), 'current-password');
-    assert.equal(await (await field(page, 'password')).getAttribute('minlength'), null);
+    assert.equal(await page.locator('[name=password]').count(), 0);
     const initial = await geometry(page);
     assert.ok(initial.controls.google && initial.controls.github && initial.controls.google.y < initial.email.y && initial.controls.github.y < initial.email.y);
-    for (const name of ['google', 'github', 'submit', 'reveal', 'recovery', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
+    for (const name of ['google', 'github', 'switch', 'close', 'legal']) assert.ok(initial.controls[name]?.height >= 44 && initial.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(initial.controls[name])}`);
+
+    await (await field(page, 'email')).fill('person@example.test');
+    await submit(page, 'Continue');
+    assert.equal(await (await field(page, 'password')).getAttribute('autocomplete'), 'current-password');
+    assert.equal(await (await field(page, 'password')).getAttribute('minlength'), null);
+    const passwordGeometry = await geometry(page);
+    for (const name of ['submit', 'reveal', 'recovery', 'switch', 'close', 'legal']) assert.ok(passwordGeometry.controls[name]?.height >= 44 && passwordGeometry.controls[name]?.width >= 44, `${width}: ${name} below 44px: ${JSON.stringify(passwordGeometry.controls[name])}`);
     if (width <= 520) {
-      assert.ok(initial.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(initial.controls.submit)}`);
-      assert.ok(initial.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(initial.controls.trust)}`);
-      assert.ok(initial.controls.switch.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile account switch is outside the viewport: ${JSON.stringify(initial.controls.switch)}`);
+      assert.ok(passwordGeometry.controls.submit.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile CTA is outside the viewport: ${JSON.stringify(passwordGeometry.controls.submit)}`);
+      assert.ok(passwordGeometry.controls.trust.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile trust copy is outside the viewport: ${JSON.stringify(passwordGeometry.controls.trust)}`);
+      assert.ok(passwordGeometry.controls.switch.bottom <= (width === 320 ? 568 : 844) - 8, `${width}: mobile account switch is outside the viewport: ${JSON.stringify(passwordGeometry.controls.switch)}`);
     }
     await page.screenshot({ path: path.join(output, `login-${width}.png`), animations: 'disabled' });
     const initialAxe = await accessibility(page);
     assert.deepEqual(initialAxe, []);
 
-    await (await field(page, 'email')).fill('person@example.test');
     await (await field(page, 'password')).fill('wrong');
     await submit(page, 'Sign in');
     await page.getByRole('alert').waitFor();
     assert.match(await page.getByRole('alert').textContent(), /not recognized/);
-    assert.equal(await fieldValue(page, 'email'), 'person@example.test');
+    assert.equal(await page.getByText('person@example.test').count(), 1);
     assert.equal(await fieldValue(page, 'password'), 'wrong');
     await page.getByRole('button', { name: 'Forgot password?' }).click();
     await page.getByRole('heading', { name: 'Reset your password.' }).waitFor();
@@ -182,6 +199,7 @@ async function unconfirmedFlow() {
   try {
     await go(page, '/login');
     await (await field(page, 'email')).fill('unconfirmed@example.test');
+    await submit(page, 'Continue');
     await (await field(page, 'password')).fill('password123');
     await submit(page, 'Sign in');
     await page.getByRole('heading', { name: 'Check your email.' }).waitFor();

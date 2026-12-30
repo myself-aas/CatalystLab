@@ -348,6 +348,43 @@
 .lab-auth-legal a:hover { color: var(--color-amber); }
 .lab-home-legal a:hover { color: var(--color-signal-deep); }
 
+/* One-card sign-up flow steps (src/components/ui/sign-up-flow.tsx) */
+.sign-up-flow__description { margin-bottom: 1.25rem; }
+.sign-up-flow__method-toggle { display: flex; gap: 0.25rem; padding: 0.25rem; margin-bottom: 1rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); background: var(--color-bench-deep); }
+.sign-up-flow__method-toggle button { flex: 1; min-height: 2.75rem; border: 0; border-radius: var(--radius-chip); color: var(--color-mist-dim); background: transparent; font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; }
+.sign-up-flow__method-toggle button[aria-pressed="true"] { color: var(--color-on-amber); background: var(--color-amber); }
+.sign-up-flow__step { display: flex; flex-direction: column; gap: 1rem; animation: sign-up-flow-in 240ms ease both; }
+@keyframes sign-up-flow-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sign-up-flow__step { animation: none; } }
+.sign-up-flow__contact-summary { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin: 0; padding: 0.35rem 0.85rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); color: var(--color-mist-dim); background: var(--color-bench-deep); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.sign-up-flow__contact-summary button { flex: 0 0 auto; min-width: 2.75rem; min-height: 2.75rem; border: 0; color: var(--color-amber); background: transparent; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2rem; cursor: pointer; }
+.sign-up-flow__checklist { display: grid; gap: 0.3rem; margin: 0.65rem 0 0; padding: 0; list-style: none; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.4; }
+.sign-up-flow__checklist li { display: flex; align-items: center; gap: 0.45rem; }
+.sign-up-flow__checklist li.is-met { color: var(--color-amber); }
+.sign-up-flow__checklist-icon { display: grid; place-items: center; flex: 0 0 auto; width: 1.1rem; height: 1.1rem; border: 1px solid currentColor; border-radius: 50%; }
+.sign-up-flow__phone-row { display: flex; align-items: flex-start; gap: 0.6rem; }
+.sign-up-flow__phone-row md-outlined-text-field { flex: 1; min-width: 0; }
+.sign-up-flow__country-button { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 4.75rem; min-height: 3.5rem; padding: 0 0.8rem; border: 1px solid var(--color-bench-line); border-radius: 0.75rem; color: var(--color-mist); background: var(--color-bench-deep); font: inherit; font-weight: 700; cursor: pointer; }
+.sign-up-flow__country-button svg { transform: rotate(90deg); color: var(--color-amber); }
+.sign-up-flow__country-menu { margin-top: 0.6rem; padding: 0.6rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-card); background: var(--color-bench-raise); }
+.sign-up-flow__country-search { width: 100%; min-height: 2.75rem; padding: 0 0.8rem; border: 1px solid var(--color-bench-line); border-radius: 0.75rem; color: var(--color-mist); background: var(--color-bench-deep); font: inherit; font-size: 1rem; }
+.sign-up-flow__country-search::placeholder { color: var(--color-mist-dim); }
+.sign-up-flow__country-list { display: grid; gap: 0.15rem; max-height: 12rem; margin: 0.6rem 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.sign-up-flow__country-option { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; min-height: 2.75rem; padding: 0.45rem 0.7rem; border: 0; border-radius: 0.65rem; color: var(--color-mist); background: transparent; font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
+.sign-up-flow__country-option:hover, .sign-up-flow__country-option[aria-selected="true"] { background: var(--color-bench-deep); }
+.sign-up-flow__country-option span:last-child { color: var(--color-amber); font-weight: 700; }
+.sign-up-flow__country-empty { padding: 0.6rem; color: var(--color-mist-dim); font-size: 0.8125rem; }
+.sign-up-flow__code-inputs { display: flex; gap: 0.5rem; }
+.sign-up-flow__code-inputs input { flex: 1; min-width: 0; min-height: 3.5rem; padding: 0; border: 1px solid var(--color-bench-line); border-radius: 0.85rem; color: var(--color-mist); background: var(--color-bench-deep); font: inherit; font-size: 1.35rem; font-weight: 700; text-align: center; caret-color: var(--color-amber); }
+.sign-up-flow__code-inputs input:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; border-color: var(--color-amber); }
+.sign-up-flow__code-inputs input:disabled { opacity: 0.55; }
+.sign-up-flow__code-actions { margin: 0; text-align: center; }
+.sign-up-flow__text-button { display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.4rem; border: 0; color: var(--color-amber); background: transparent; font: inherit; font-size: 0.875rem; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2rem; cursor: pointer; }
+.sign-up-flow__text-button:disabled { color: var(--color-mist-dim); cursor: not-allowed; text-decoration: none; }
+.sign-up-flow__success { display: grid; gap: 1.1rem; justify-items: center; padding: 0.5rem 0 0.2rem; }
+.sign-up-flow__success-icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; color: var(--color-on-amber); background: var(--color-amber); }
+.sign-up-flow__method-toggle button:focus-visible, .sign-up-flow__country-button:focus-visible, .sign-up-flow__country-option:focus-visible, .sign-up-flow__country-search:focus-visible, .sign-up-flow__text-button:focus-visible, .sign-up-flow__contact-summary button:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+
 @media (max-width: 1120px) {
   .lab-editor-shell { grid-template-columns: 10rem minmax(0, 1fr) 15rem; }
   .lab-sandpack-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(25rem, 0.9fr) minmax(24rem, 1.1fr); }
@@ -710,9 +747,8 @@
 .lab-landing-guides a svg { width: 1rem; height: 1rem; color: var(--landing-accent); }
 @media (max-width: 760px) { .lab-landing-guides { grid-template-columns: 1fr; padding: 1.3rem; } }
 .lab-auth-overlay { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 1rem; overflow-y: auto; background: color-mix(in srgb, var(--color-bench-deep) 72%, transparent); backdrop-filter: blur(8px); }
-.lab-auth-standalone { display: grid; place-items: center; min-height: calc(100dvh - 8rem); padding: clamp(1rem, 3vw, 2.5rem); background: radial-gradient(ellipse at 50% -10%, color-mix(in srgb, var(--color-amber) 12%, transparent), transparent 55%), var(--color-paper); }
-.lab-auth-standalone > [data-auth-switch] { width: 100%; }
-.lab-auth-standalone > header, .lab-auth-standalone > section, .lab-auth-standalone > footer, .lab-auth-standalone > form, .lab-auth-standalone > p { display: none; }
+.lab-auth-standalone { display: grid; place-items: center; min-height: calc(100dvh - 8rem); padding: clamp(1rem, 3vw, 2.5rem); background-image: radial-gradient(circle at 1px 1px, var(--color-line) 1px, transparent 1px); background-size: 20px 13px; background-color: var(--color-paper); }
+.lab-auth-standalone > header, .lab-auth-standalone > section:not(.lab-auth-card), .lab-auth-standalone > footer, .lab-auth-standalone > form, .lab-auth-standalone > p { display: none; }
 .lab-auth-dialog { position: relative; max-height: calc(100vh - 2rem); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: 1rem; }
 .lab-auth-dialog h2:focus { outline: none; }
 .lab-auth-close { position: absolute; top: 1rem; right: 1rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--color-bench-line); border-radius: 50%; color: var(--color-mist); background: transparent; cursor: pointer; }
