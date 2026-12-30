@@ -321,9 +321,9 @@ export function OutlineEditor({ draft }: { draft: AgentDraft }) {
                   aria-pressed={selected}
                   onClick={() => draft.select(node.id)}
                 >
-                  <span className="studio-node-label">{node.label}</span>
-                  <span className="studio-kind-chip">{KIND_LABELS[node.kind]}</span>
-                  {row.branchPort && <span className="studio-branch-label">If {row.branchPort}</span>}
+                  <span className="studio-node-label">{node.label}{' '}</span>
+                  <span className="studio-kind-chip">{KIND_LABELS[node.kind]}{' '}</span>
+                  {row.branchPort && <span className="studio-branch-label">If {row.branchPort}{' '}</span>}
                   {count > 0 && <span className="studio-issue-badge" aria-hidden="true">{count}</span>}
                 </button>
                 <button
