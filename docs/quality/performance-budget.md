@@ -20,3 +20,17 @@ recorded there.
 | Availability | >= 99.9% monthly for control plane after production hardening | SLO dashboard and incident records | Blocked | | No hosted production environment or SLO dashboard exists yet; requires paid hosting decision by the owner |
 | Error rate | < 1% 5xx under nominal load; no data-integrity failures | Load test + audit verification | Not run | | |
 | Deployment | >= 99% successful verified installs for supported test environments | Deployment adapter E2E runs | Not run | | |
+
+## Route-level JS bundle budgets (enforced by `npm run check:bundle`)
+
+Per-route gzip ceilings replaced the single total budget (Plan 01 Task 3): an unvisited route
+should not limit another route. A route's size excludes chunks already in `initial`.
+Measured 2026-12-30 on the sandbox build (Node zlib gzip level 9, kB = bytes/1024);
+ceilings for `workspace`/`chat` are the measured value + 5%, rounded up.
+
+| Route | Entry | Measured gzip kB | Ceiling gzip kB |
+| --- | --- | --- | --- |
+| initial | `index.html` | 203 | 215 |
+| workspace | `src/pages/LabWorkspace.tsx` | 202 | 212 |
+| chat | `src/pages/ConversationPage.tsx` | 243 | 256 |
+| studio | `src/pages/studio/StudioPage.tsx` | — (entry absent, skipped) | 90 |
