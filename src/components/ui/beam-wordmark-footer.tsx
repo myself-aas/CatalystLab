@@ -85,7 +85,7 @@ export function BeamWordmarkFooter({
             <nav aria-label={navLabel} className="beam-wordmark-footer__nav">
               {columns.map((column) => (
                 <div key={column.label} className="beam-wordmark-footer__column">
-                  <h3>{column.label}</h3>
+                  <p className="beam-wordmark-footer__column-title">{column.label}</p>
                   <div className="beam-wordmark-footer__links">{column.links}</div>
                 </div>
               ))}

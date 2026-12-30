@@ -174,7 +174,7 @@
 .beam-wordmark-footer a:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 3px; }
 .beam-wordmark-footer__nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; }
 @media (min-width: 40rem) { .beam-wordmark-footer__nav { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-.beam-wordmark-footer__column h3 { margin: 0 0 0.75rem; color: var(--color-amber); font: 700 0.75rem var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.beam-wordmark-footer__column-title { margin: 0 0 0.75rem; color: var(--color-amber); font: 700 0.75rem var(--font-mono); letter-spacing: 0.14em; text-transform: uppercase; }
 .beam-wordmark-footer__links { display: flex; flex-direction: column; }
 .beam-wordmark-footer__links > a { display: flex; align-items: center; min-height: 2.75rem; color: var(--color-mist-dim); font-size: 0.875rem; font-weight: 650; text-decoration: none; }
 .beam-wordmark-footer__links > a:hover { color: var(--color-mist); text-decoration: underline; text-underline-offset: 0.2rem; }

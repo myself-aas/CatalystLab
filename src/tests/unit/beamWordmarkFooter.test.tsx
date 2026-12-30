@@ -31,6 +31,8 @@ describe('BeamWordmarkFooter', () => {
     expect(screen.getByRole('link', { name: 'Example on GitHub' })).toHaveAttribute('target', '_blank');
     expect(screen.getByRole('link', { name: 'Example on GitHub' })).toHaveAttribute('rel', 'noreferrer');
     expect(screen.getByText('Legal')).toBeInTheDocument();
+    // Column labels are styled paragraphs, not headings: an <h3> here breaks axe heading-order on pages without an <h2> (e.g. 404).
+    expect(screen.queryByRole('heading', { name: 'Legal' })).not.toBeInTheDocument();
   });
 
   it('keeps the giant wordmark decorative and updates pointer glow variables', () => {
