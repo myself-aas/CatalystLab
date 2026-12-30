@@ -41,7 +41,7 @@ async function publicNavigation(page, base) {
   await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: guides }).waitFor();
   const guidesFocus = await headingFocus(page);
-  const guidesCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .lab-public-footer a[aria-current="page"]').allTextContents();
+  const guidesCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
   await page.evaluate(() => window.scrollTo({ top: 250, behavior: 'instant' }));
   await page.waitForFunction(() => scrollY === 250);
   const scrollBefore = await page.evaluate(() => scrollY);
@@ -49,10 +49,10 @@ async function publicNavigation(page, base) {
   await page.locator('.lab-public-nav').getByRole('link', { name: 'About' }).click();
   await page.getByRole('heading', { name: about }).waitFor();
   const aboutFocus = await headingFocus(page);
-  await page.locator('.lab-public-footer').getByRole('link', { name: 'Privacy' }).click();
+  await page.locator('.beam-wordmark-footer').getByRole('link', { name: 'Privacy' }).click();
   await page.getByRole('heading', { name: privacy }).waitFor();
   const privacyFocus = await headingFocus(page);
-  const privacyCurrent = await page.locator('.lab-public-footer a[aria-current="page"]').allTextContents();
+  const privacyCurrent = await page.locator('.beam-wordmark-footer a[aria-current="page"]').allTextContents();
   await page.goBack();
   await page.getByRole('heading', { name: about }).waitFor();
   const backFocus = await headingFocus(page);
@@ -62,7 +62,7 @@ async function publicNavigation(page, base) {
   const scrollBack = await page.evaluate(() => scrollY);
   await go(page, base, '/blog/first-react-project');
   await page.locator('.lab-public-article h1').waitFor();
-  const articleCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .lab-public-footer a[aria-current="page"]').allTextContents();
+  const articleCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
   return { guidesFocus, aboutFocus, privacyFocus, backFocus, guidesCurrent, privacyCurrent, articleCurrent, scrollBefore, scrollBack };
 }
 
@@ -106,7 +106,7 @@ async function casing(page, base) {
   const signup = await page.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, title: document.querySelector('.lab-auth-dialog h2')?.textContent, chrome: Boolean(document.querySelector('.lab-legal-header')), focus: document.activeElement === document.querySelector('.lab-auth-close') }));
   const nested = await go(page, base, '/lab/id/extra');
   await page.getByRole('heading', { name: 'This canvas is empty.' }).waitFor();
-  const unknown = await page.evaluate(() => ({ header: Boolean(document.querySelector('.lab-legal-header')), footer: Boolean(document.querySelector('.lab-public-footer')) }));
+  const unknown = await page.evaluate(() => ({ header: Boolean(document.querySelector('.lab-legal-header')), footer: Boolean(document.querySelector('.beam-wordmark-footer')) }));
   return { status: response?.status(), signup, nestedStatus: nested?.status(), unknown };
 }
 

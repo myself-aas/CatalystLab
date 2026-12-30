@@ -10,6 +10,7 @@ import {
   Monitor,
   MousePointer2,
   History,
+  Mail,
   Download,
   CopyPlus,
   Network,
@@ -55,6 +56,7 @@ const icons = {
   delete: Trash2,
   close: X,
   history: History,
+  mail: Mail,
   download: Download,
   copy: CopyPlus,
 } satisfies Record<string, LucideIcon>;

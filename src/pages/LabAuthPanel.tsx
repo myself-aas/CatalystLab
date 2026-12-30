@@ -8,6 +8,9 @@ import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTe
 import { clearOAuthRedirectDestination, labDestination, rememberOAuthRedirectDestination, type OAuthProvider } from './labNavigation';
 import { trapDialogFocus } from './dialogFocus';
 import { AuthSwitch } from '../components/ui/auth-switch';
+import { BrandLockup } from '../components/PublicChrome';
+import { BeamWordmarkFooter } from '../components/ui/beam-wordmark-footer';
+import { PROJECT_REPOSITORY, SUPPORT_MAILBOX } from '../config/site';
 
 type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'reset-update';
 type AuthTextField = HTMLElement & { value: string; select?: () => void };
@@ -511,8 +514,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
       <header className="lab-landing-header">
         <Link className="lab-brand" to="/">
-          <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
+          <BrandLockup />
         </Link>
         <nav ref={menu.navRef} id="lab-landing-navigation" className="lab-landing-nav" aria-label="Main navigation" data-open={menu.open} onClick={menu.closeOnLink} inert={menu.mobile && !menu.open ? true : undefined}>
           <a href="#workflow">How it works</a>
@@ -621,14 +623,44 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         <div><Link to="/blog/first-react-project">Build your first React project <LabIcon name="arrow_forward" /></Link><Link to="/blog/visual-inspector">Edit styles without losing your CSS <LabIcon name="arrow_forward" /></Link><Link to="/blog">Browse all guides <LabIcon name="arrow_forward" /></Link></div>
       </section>
 
-      <footer className="lab-landing-footer">
-        <Link className="lab-brand" to="/">
-          <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-          <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
-        </Link>
-        <p>Private projects · Revisioned autosave · Sandboxed live preview</p>
-        <div><Link to="/blog">Guides</Link><Link to="/about">About</Link><Link to="/contact">Contact</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/chat">Conversation demo</Link></div>
-      </footer>
+      <BeamWordmarkFooter
+        brand={<Link className="lab-brand" to="/"><BrandLockup /></Link>}
+        description="Private projects · Revisioned autosave · Sandboxed live preview"
+        columns={[
+          {
+            label: 'Explore',
+            links: (
+              <>
+                <Link to="/blog">Guides</Link>
+                <Link to="/about">About</Link>
+                <Link to="/contact">Contact</Link>
+              </>
+            ),
+          },
+          {
+            label: 'Legal',
+            links: (
+              <>
+                <Link to="/privacy">Privacy</Link>
+                <Link to="/terms">Terms</Link>
+              </>
+            ),
+          },
+          {
+            label: 'Workspace',
+            links: (
+              <>
+                <Link to="/chat">Conversation demo</Link>
+              </>
+            ),
+          },
+        ]}
+        socials={[
+          { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <LabIcon name="github" size={18} />, external: true },
+          { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <LabIcon name="mail" size={18} /> },
+        ]}
+        copyright={<>© {new Date().getFullYear()} CatalystLab · clab Build Space</>}
+      />
 
       {authOpen && (standalone ? (
         <AuthSwitch mode={mode} switchable={view === 'auth'} onModeChange={switchMode}>{authCard}</AuthSwitch>
