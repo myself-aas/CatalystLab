@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { AgentManifest } from '../../src/agents/manifest';
 import {
-  approvals, executionRuns, runEvents, runToolCalls,
+  agentVersions, approvals, auditEvents, executionRuns, runEvents, runToolCalls,
   type ApprovalStatus, type RunErrorCode, type RunEventType, type RunStatus, type ToolCallStatus,
 } from '../db/agentSchema';
 import type { AgentDb } from './db';
@@ -435,6 +436,62 @@ export async function decideApprovalRecord(
     if (error instanceof RollbackSignal) return 'conflict';
     throw error;
   }
+}
+
+/** Runs still in flight (queued, running or waiting for approval) in a workspace. */
+export async function countActiveRuns(db: AgentDb, workspaceId: string): Promise<number> {
+  const [row] = await db.select({ total: count() })
+    .from(executionRuns)
+    .where(and(
+      eq(executionRuns.workspaceId, workspaceId),
+      inArray(executionRuns.status, ['queued', 'running', 'waiting_approval']),
+    ));
+  return row?.total ?? 0;
+}
+
+export async function listRunsForAgent(db: AgentDb, agentId: string, limit: number): Promise<RunRecord[]> {
+  const rows = await db.select().from(executionRuns)
+    .where(eq(executionRuns.agentId, agentId))
+    .orderBy(desc(executionRuns.startedAt))
+    .limit(limit);
+  return rows.map(toRunRecord);
+}
+
+/** The run's still-pending approval, if any (at most one exists by construction). */
+export async function findPendingApprovalForRun(db: AgentDb, runId: string): Promise<ApprovalRecord | null> {
+  const [row] = await db.select().from(approvals)
+    .where(and(eq(approvals.runId, runId), eq(approvals.status, 'pending')))
+    .orderBy(desc(approvals.createdAt))
+    .limit(1);
+  return row ? toApprovalRecord(row) : null;
+}
+
+export async function getVersionManifest(
+  db: AgentDb,
+  agentId: string,
+  version: number,
+): Promise<AgentManifest | null> {
+  const [row] = await db.select({ manifest: agentVersions.manifest })
+    .from(agentVersions)
+    .where(and(eq(agentVersions.agentId, agentId), eq(agentVersions.version, version)))
+    .limit(1);
+  return row?.manifest ?? null;
+}
+
+/** One audit row for a run lifecycle action. Detail carries ids and decisions only — never run input. */
+export async function insertRunAudit(
+  db: AgentDb,
+  input: { workspaceId: string; actorId: string; action: string; runId: string; detail: Record<string, unknown> },
+): Promise<void> {
+  await db.insert(auditEvents).values({
+    id: randomUUID(),
+    workspaceId: input.workspaceId,
+    actorId: input.actorId,
+    action: input.action,
+    targetType: 'run',
+    targetId: input.runId,
+    detail: input.detail,
+  });
 }
 
 /**
