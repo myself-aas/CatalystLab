@@ -641,3 +641,72 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
 - Rollback: revert of the `serverAuth.ts` change restores getUser
   verification; `jose` becomes an unused dependency (removable in the
   same revert). No schema or env changes.
+
+## Plan 11 status (follow-on slices A–D, 2026-12-31)
+
+The four queued code-only slices from the Plan 09 `[!]` disposition
+inventory, shipped as one PR with a commit per slice
+(`docs/superpowers/plans/2026-12-31-followon-slices.md`).
+
+- **Slice A — PDF/DOCX ingestion (WS-10).** Knowledge kinds `pdf`/`docx`
+  join text/markdown/html end-to-end (migration 014 widens the kind
+  CHECK; Drizzle + apiTypes unions). The ingest body is now a
+  discriminated union: text kinds carry `text`, binary kinds carry
+  strict-base64 `contentBase64`; quotas always measure the decoded size.
+  Extraction loads lazily (`mammoth` for docx, the `pdfjs-dist` legacy
+  build for pdf with verbosity silenced) so server start never pays for
+  the parsers; both stay external in the server bundle (runtime deps)
+  and never enter the client bundle. Structural extraction failures are
+  a typed `KnowledgeExtractionError` mapped to a fixed 422 (no parser
+  detail leaks); a valid-but-empty extraction (e.g. scanned PDF) is
+  `ready` with zero chunks, honestly. The workspace guards' 256kb parser
+  skips exactly the router-relative ingest path — the route mounts its
+  own 2mb parser — while the same-origin, JSON-only, and in-handler auth
+  checks are unchanged. The panel swaps the textarea for a file input
+  on binary kinds with a client-side 1MB guard validated before create.
+  Contract flips: the two tests asserting pdf refusal now assert `epub`
+  refusal, and the knowledge-routes harness dropped its pre-parser to
+  mirror production mounting (guards parse).
+- **Slice B — generic server idempotency keys (IDEMP).** `POST
+  /:id/runs` accepts an optional `idempotencyKey` (1–128 chars).
+  Migration 015 adds `execution_runs.idempotency_key` and a partial
+  unique index on `(workspace_id, key)`. A keyed retry replays the
+  original run with 200 — no second row, no second audit — while the
+  same key against a different agent in the workspace conflicts with
+  409. The authoritative check sits inside the existing per-workspace
+  advisory-locked transaction (an unlocked fast-path read covers
+  sequential retries), so concurrent same-key starts create exactly one
+  run, proven by a Promise.all race test. The key is server-internal
+  and never serialized; unkeyed starts are unchanged. RunPanel sends a
+  fresh `crypto.randomUUID()` per Start click.
+- **Slice C — full offline reconciliation journey (OFFLINE).** Browser
+  leg in pointer + keyboard journeys (skipped under forced-colors):
+  agent writes are made unreachable (PUTs fulfilled 503 at the route
+  layer — a socket-level offline context would also block the document
+  reload this leg proves, and exercises no additional client logic),
+  an edit fails its autosave with the Retry affordance and persists to
+  the localStorage draft, a full page reload reapplies the draft and
+  re-surfaces the failure, then connectivity returns while the server
+  revision has moved: Retry collides (409) and "Save my version"
+  reconciles, verified against server state. The 409 contract itself
+  was already proven locally (`agentRoutes.test.ts` stale-revision
+  case); this leg proves the wiring in a real browser (CI evidence —
+  no local browser in the authoring sandbox).
+- **Slice D — Firefox/WebKit browser matrices (BROWSER).**
+  `STUDIO_BROWSER` selects the Playwright engine in the studio audit
+  (unset preserves the historical Chromium job exactly; unknown values
+  fall back to Chromium with a visible blocked note). The forced-colors
+  variant is skipped on WebKit (emulation unsupported), recorded in
+  `blocked`. New `studio-browser-engines` CI job matrices firefox +
+  webkit with `fail-fast: false`, same Node 24 pinning and action SHAs
+  as the Chromium job. Engine pass/fail evidence is CI-only by
+  construction here.
+- Verification: knowledge suites 43/43 (9 new), run routes 19/19
+  (6 new), panel suites green; tsc 0; ESLint clean on touched files;
+  build + bundle budgets hold; full `npm run ci` and production
+  `verify:deploy` green (see PR). Rollback per slice: A = revert +
+  migration 014 down (CHECK narrowing is safe only with no pdf/docx
+  rows); B = revert (column/index inert without writers); C/D = revert
+  (test/CI only). Not claimed: embeddings/live-eval/1GB load test
+  (still `[!]`), scanned-PDF OCR, idempotency keys on write surfaces
+  beyond run creation.
