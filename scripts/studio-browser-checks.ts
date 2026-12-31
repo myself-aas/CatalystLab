@@ -130,7 +130,11 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
         'frame-src': ["'self'", 'https://sandpack.codesandbox.io'],
-        'upgrade-insecure-requests': [],
+        // No upgrade-insecure-requests here (production keeps it): this
+        // harness is plain HTTP on loopback, and WebKit honors UIR there
+        // by upgrading subresources to HTTPS against the HTTP server —
+        // the entry module never loads and React never mounts (probe-
+        // verified). Chromium/Firefox exempt loopback; WebKit does not.
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -467,6 +471,7 @@ async function browserJourney(
   variant: Variant,
   client: PGlite,
   includeOffline: boolean,
+  recorder: Recorder,
 ): Promise<{ steps: string[]; agentId: string }> {
   const steps: string[] = [];
   const act = async (locator: ReturnType<Page['getByRole']>, name: string) => {
@@ -532,12 +537,17 @@ async function browserJourney(
         const region = document.querySelector('[aria-label="Generated interface preview"]');
         const rect = region?.getBoundingClientRect();
         const nav = performance.getEntriesByType('navigation')[0];
+        const root = document.getElementById('root');
         return {
           ready: document.readyState,
           url: location.href,
           navName: nav?.name ?? null,
           navRedirects: nav?.redirectCount ?? null,
-          rootChildren: document.getElementById('root')?.childElementCount ?? -1,
+          rootChildren: root?.childElementCount ?? -1,
+          reactKeys: root ? Object.getOwnPropertyNames(root).filter((k) => k.includes('react')) : [],
+          entryResources: performance.getEntriesByType('resource')
+            .filter((r) => r.name.includes('/assets/index-'))
+            .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
           regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
           rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
           bodyTextStart: (document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 200),
@@ -545,7 +555,9 @@ async function browserJourney(
       }),
       new Promise((_resolve, reject) => setTimeout(() => reject(new Error('probe-timeout-10s')), 10_000)),
     ]);
-    console.log(`::error::probe-before-genui ${JSON.stringify(probe)}`);
+    const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
+    const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
+    console.log(`::error::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}]`);
   } catch (probeError) {
     console.log(`::error::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
   }
@@ -1121,7 +1133,7 @@ async function runBrowserVariant(
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
     report.pageErrors = recorder.pageErrors;
-    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors);
+    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors, recorder);
     report.steps = steps;
 
     const runsResponse = await fetch(`${baseUrl}/api/agents/${agentId}/runs`);
