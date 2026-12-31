@@ -494,6 +494,11 @@ async function browserJourney(
     '2027-01-15',
     'genui-checkin-filled',
   );
+  await fillText(
+    genuiPanel.getByLabel('Check-out', { exact: true }),
+    '2027-01-18',
+    'genui-checkout-filled',
+  );
   await act(
     genuiPanel.getByRole('button', { name: 'Check availability', exact: true }),
     'genui-submit',
