@@ -82,6 +82,18 @@ simulated-as-live.
 - Token refresh scheduling against live providers: the sealed-reference
   model supports it; activation waits on the live adapter.
 
+## Addendum (Task 7, panel bridge)
+
+The studio panel's Connect flow needs the mock provider's redirect
+result (code+state) without navigating to `mock.invalid`. A mock-only
+endpoint (`POST /connections/:id/oauth/mock-redirect`) resolves an
+authorize URL through the mock adapter's `simulateRedirect`. It refuses
+non-mock providers (`503`) and adapters without the mock bridge, and is
+labelled as simulation everywhere it surfaces. It never touches the
+live adapter path, which remains fail-closed. `mcp_servers.connection_id`
+(backing connection) was added in Task 5 so grants can resolve tools
+through connections; the column is nullable and additive.
+
 ## Consequences
 
 - Sealed rows are inert while `AGENT_STUDIO_ENABLED=false` (no
