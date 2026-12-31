@@ -4,21 +4,21 @@ import type { User } from '@supabase/auth-js';
 import useSWR from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { subscribeSupabaseAuth } from '../../lib/supabase';
-import { labMutation } from '../../pages/labApi';
-import { LabPage } from '../../pages/LabPage';
+import { workspaceMutation } from '../../pages/workspaceApi';
+import { WorkspacePage } from '../../pages/WorkspacePage';
 
 vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => true, prefersGoogleRedirect: () => false }));
 vi.mock('../../lib/supabase', () => ({ subscribeSupabaseAuth: vi.fn(), signOutSupabase: vi.fn() }));
-vi.mock('../../pages/labApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../pages/labApi')>();
-  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+vi.mock('../../pages/workspaceApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/workspaceApi')>();
+  return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 vi.mock('swr', () => ({ default: vi.fn() }));
-vi.mock('../../pages/LabWorkspace', () => ({ LabWorkspace: ({ onClose }: { onClose: () => void }) => <button type="button" onClick={onClose}>Close project</button> }));
+vi.mock('../../pages/ProjectWorkspace', () => ({ ProjectWorkspace: ({ onClose }: { onClose: () => void }) => <button type="button" onClick={onClose}>Close project</button> }));
 
 const swr = vi.mocked(useSWR);
 const subscribe = vi.mocked(subscribeSupabaseAuth);
-const mutation = vi.mocked(labMutation);
+const mutation = vi.mocked(workspaceMutation);
 const mutateList = vi.fn();
 let listener: ((user: User | null) => void) | undefined;
 const project = { id: 'one', name: 'One', framework: 'react-vite', revision: 1, updatedAt: '2026-01-01', createdAt: '2026-01-01', files: { '/App.js': 'export default function App() { return null; }' } };
@@ -31,7 +31,7 @@ function HistoryProbe() {
 
 function renderProjectHistory(initialEntries: string[]) {
   swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/workspace/projects' ? { projects: [project] } : Array.isArray(key) && key[0] === '/api/workspace/projects/one' ? { project } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
-  return render(<MemoryRouter initialEntries={initialEntries}><HistoryProbe /><Routes><Route path="/start" element={<p>Start destination</p>} /><Route path="/workspace" element={<LabPage />} /><Route path="/workspace/:projectId" element={<LabPage />} /></Routes></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={initialEntries}><HistoryProbe /><Routes><Route path="/start" element={<p>Start destination</p>} /><Route path="/workspace" element={<WorkspacePage />} /><Route path="/workspace/:projectId" element={<WorkspacePage />} /></Routes></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -46,7 +46,7 @@ beforeEach(() => {
 
 describe('account-scoped project list', () => {
   it('uses distinct SWR keys when the authenticated account changes', async () => {
-    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><WorkspacePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     const projectsHeading = screen.getByRole('heading', { name: 'Your projects' });
@@ -83,7 +83,7 @@ describe('account-scoped project list', () => {
 
   it('requires confirmation before deleting and refreshes the owner-scoped list', async () => {
     localStorage.setItem('clab.projectDraft:owner-a:one', '{"name":"draft"}');
-    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><WorkspacePage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Delete One' }));
     expect(mutation).not.toHaveBeenCalled();

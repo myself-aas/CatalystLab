@@ -1,4 +1,4 @@
-import type { LabFiles } from './labTemplates';
+import type { ProjectFiles } from './workspaceTemplates';
 
 export type BuildMode = 'plan' | 'build';
 
@@ -19,9 +19,9 @@ const ALLOWED_ATTACHMENT_TYPES = new Set([
 export async function createPromptContext(input: {
   prompt: string;
   selectedPaths: string[];
-  files: LabFiles;
+  files: ProjectFiles;
   attachments: File[];
-}): Promise<{ prompt: string; files: LabFiles; attachments: File[] }> {
+}): Promise<{ prompt: string; files: ProjectFiles; attachments: File[] }> {
   if (input.attachments.length > MAX_ATTACHMENTS) {
     throw new Error(`Attach up to ${MAX_ATTACHMENTS} files at a time.`);
   }
@@ -43,7 +43,7 @@ export async function createPromptContext(input: {
   const selected = new Set(input.selectedPaths);
   const files = Object.fromEntries(
     Object.entries(input.files).filter(([path]) => selected.has(path)),
-  ) as LabFiles;
+  ) as ProjectFiles;
 
   return {
     prompt: input.prompt,

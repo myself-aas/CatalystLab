@@ -5,17 +5,17 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { createLabRouter, validateProjectFiles, type LabRouterDependencies } from '../../../server/core/labRoutes';
+import { createWorkspaceRouter, validateProjectFiles, type WorkspaceRouterDependencies } from '../../../server/core/workspaceRoutes';
 import { getDb } from '../../../server/db';
 import { projectRevisions } from '../../../server/db/schema';
-import type { LabFiles } from '../../pages/labTemplates';
+import type { ProjectFiles } from '../../pages/workspaceTemplates';
 
 interface ProjectRow {
   id: string;
   userId: string;
   name: string;
   framework: 'react-vite';
-  files: LabFiles;
+  files: ProjectFiles;
   revision: number;
   createdAt: Date;
   updatedAt: Date;
@@ -27,7 +27,7 @@ interface RevisionRow {
   ownerId: string;
   revision: number;
   name: string;
-  files: LabFiles;
+  files: ProjectFiles;
   source: 'manual' | 'ai' | 'restore' | 'import';
   createdAt: Date;
 }
@@ -151,11 +151,11 @@ let baseUrl: string;
 
 beforeAll(async () => {
   const app = express();
-  const dependencies: LabRouterDependencies = {
+  const dependencies: WorkspaceRouterDependencies = {
     resolveUser: async () => activeUserId,
     getDb: () => fakeDb,
   };
-  app.use('/api/workspace', createLabRouter(dependencies));
+  app.use('/api/workspace', createWorkspaceRouter(dependencies));
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => resolve());
   });

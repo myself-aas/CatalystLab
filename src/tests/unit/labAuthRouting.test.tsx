@@ -3,8 +3,8 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthPage } from '../../pages/AuthPage';
-import { LabAuthPanel } from '../../pages/LabAuthPanel';
-import { googleRedirectDestination, oauthRedirectDestination, oauthRedirectProvider, rememberGoogleRedirectDestination, rememberOAuthRedirectDestination } from '../../pages/labNavigation';
+import { WorkspaceAuthPanel } from '../../pages/WorkspaceAuthPanel';
+import { googleRedirectDestination, oauthRedirectDestination, oauthRedirectProvider, rememberGoogleRedirectDestination, rememberOAuthRedirectDestination } from '../../pages/workspaceNavigation';
 import { prefersGoogleRedirect } from '../../lib/supabaseConfig';
 import { completeAuthRedirect, notifyAuthPopup, redirectToOAuthProvider, requestPasswordReset, resendSignupConfirmation, sendEmailOtp, signInWithEmail, signInWithOAuthProvider, signOutSupabase, signUpWithEmail, subscribeSupabaseAuth, updatePassword, verifyEmailOtp } from '../../lib/supabase';
 
@@ -566,7 +566,7 @@ describe('authentication routing', () => {
     [undefined, '/workspace'],
     ['https://example.test', '/workspace'],
   ])('opens the header account action and preserves a safe destination through both modes (%s)', async (returnTo, expected) => {
-    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<WorkspaceAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('link', { name: 'Try now' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/login', state: { returnTo: expected } }));
     expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
@@ -581,7 +581,7 @@ describe('authentication routing', () => {
   });
 
   it('preserves a project return destination for an empty landing CTA and close', async () => {
-    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<WorkspaceAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: { returnTo: '/workspace/project-one' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
@@ -589,7 +589,7 @@ describe('authentication routing', () => {
   });
 
   it('keeps an explicit brief or starter as a new-project action', async () => {
-    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<WorkspaceAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.change(screen.getByLabelText(/what are you building/i), { target: { value: 'A new project' } });
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: null }));

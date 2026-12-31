@@ -7,17 +7,17 @@ import {
   SANDBOX_TEMPLATES,
   useSandpack,
 } from '@codesandbox/sandpack-react/unstyled';
-import type { LabFiles } from './labTemplates';
-import { cssVariableValue } from './labTemplates';
-import { FRAMEWORK_ADAPTERS } from './labFrameworks';
-import type { LabProject } from './labTypes';
+import type { ProjectFiles } from './workspaceTemplates';
+import { cssVariableValue } from './workspaceTemplates';
+import { FRAMEWORK_ADAPTERS } from './workspaceFrameworks';
+import type { WorkspaceProject } from './workspaceTypes';
 import type { ProjectSnapshot, SaveStatus } from './useProjectAutosave';
-import { LabIcon } from '../components/LabIcon';
-import { LabPromptComposer } from './LabPromptComposer';
-import { LabHistoryPanel } from './LabHistoryPanel';
-import { restoreLabRevision } from './labHistory';
-import type { LabProjectRevision } from './labHistory';
-import { labFetcher, labMutation } from './labApi';
+import { AppIcon } from '../components/AppIcon';
+import { PromptComposer } from './PromptComposer';
+import { ProjectHistoryPanel } from './ProjectHistoryPanel';
+import { restoreProjectRevision } from './workspaceHistory';
+import type { ProjectRevision } from './workspaceHistory';
+import { workspaceFetcher, workspaceMutation } from './workspaceApi';
 import { PreviewToolbar, PREVIEW_VIEWPORTS, type PreviewAnnotation, type PreviewViewport } from './PreviewToolbar';
 import { applyVisualEdit, isTrustedPreviewSelectionMessage, type VisualEditInput } from './previewEdits';
 type SelectableNode = 'hero' | 'feature-card' | 'call-to-action';
@@ -76,13 +76,13 @@ function sizeValue(value: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-interface LabWorkspaceProps {
-  project: LabProject;
+interface ProjectWorkspaceProps {
+  project: WorkspaceProject;
   initialSnapshot?: ProjectSnapshot | null;
   saveStatus: SaveStatus;
   saveError: string;
   conflict?: boolean;
-  onProjectChange: (files: LabFiles, name: string, restoredRevision?: number) => void;
+  onProjectChange: (files: ProjectFiles, name: string, restoredRevision?: number) => void;
   onRetry?: () => void;
   onOverwrite?: () => void;
   onDiscard?: () => void;
@@ -92,7 +92,7 @@ interface LabWorkspaceProps {
   onClose: () => void;
 }
 
-function editableProjectFiles(files: LabFiles): LabFiles {
+function editableProjectFiles(files: ProjectFiles): ProjectFiles {
   const generated = SANDBOX_TEMPLATES.react.files;
   return Object.fromEntries(Object.entries(files).filter(([path, code]) => {
     if (path === '/package.json') return code !== generated['/package.json'].code;
@@ -101,15 +101,15 @@ function editableProjectFiles(files: LabFiles): LabFiles {
   }));
 }
 
-function sandpackFiles(files: LabFiles) {
+function sandpackFiles(files: ProjectFiles) {
   return Object.fromEntries(Object.entries(files).map(([path, code]) => [path, { code }]));
 }
 
-function sourceFiles(files: Record<string, { code: string }>, paths: string[]): LabFiles {
+function sourceFiles(files: Record<string, { code: string }>, paths: string[]): ProjectFiles {
   return Object.fromEntries(paths.filter((path) => files[path]).map((path) => [path, files[path].code]));
 }
 
-export function LabWorkspace(props: LabWorkspaceProps) {
+export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   const adapter = FRAMEWORK_ADAPTERS[props.project.framework];
   if (adapter.status !== 'ready' || !adapter.previewTemplate) {
     return (
@@ -124,7 +124,7 @@ export function LabWorkspace(props: LabWorkspaceProps) {
   return <WorkspaceProvider key={props.project.id} {...props} />;
 }
 
-function WorkspaceProvider(props: LabWorkspaceProps) {
+function WorkspaceProvider(props: ProjectWorkspaceProps) {
   const [initial] = useState(() => {
     const snapshot = props.initialSnapshot ?? props.project;
     const editable = editableProjectFiles(snapshot.files);
@@ -145,7 +145,7 @@ function WorkspaceProvider(props: LabWorkspaceProps) {
   );
 }
 
-function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conflict, onProjectChange, onRetry, onOverwrite, onDiscard, onLeave, beforeRestore, getRevision, onClose, paths }: LabWorkspaceProps & { paths: string[] }) {
+function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conflict, onProjectChange, onRetry, onOverwrite, onDiscard, onLeave, beforeRestore, getRevision, onClose, paths }: ProjectWorkspaceProps & { paths: string[] }) {
   const { sandpack } = useSandpack();
   const [projectName, setProjectName] = useState(initialSnapshot?.name ?? project.name);
   const projectNameRef = useRef(projectName);
@@ -158,9 +158,9 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   const [activePanel, setActivePanel] = useState<WorkspacePanel>('editor');
   const panelTabs = useRef<Partial<Record<WorkspacePanel, HTMLButtonElement | null>>>({});
   const [annotations, setAnnotations] = useState<PreviewAnnotation[]>([]);
-  const [visualEditDraft, setVisualEditDraft] = useState<{ files: LabFiles; input: VisualEditInput } | null>(null);
+  const [visualEditDraft, setVisualEditDraft] = useState<{ files: ProjectFiles; input: VisualEditInput } | null>(null);
   const [visualEditError, setVisualEditError] = useState('');
-  const [revisions, setRevisions] = useState<LabProjectRevision[]>([]);
+  const [revisions, setRevisions] = useState<ProjectRevision[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
@@ -298,7 +298,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
     setHistoryOpen(true);
     setHistoryError('');
     try {
-      const payload = await labFetcher<{ revisions: LabProjectRevision[] }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions`);
+      const payload = await workspaceFetcher<{ revisions: ProjectRevision[] }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions`);
       setRevisions(payload.revisions ?? []);
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : 'Revision history is unavailable.');
@@ -310,18 +310,18 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
     historyTriggerRef.current?.focus({ preventScroll: true });
   }
 
-  async function restoreRevision(revision: LabProjectRevision) {
+  async function restoreRevision(revision: ProjectRevision) {
     try {
       if (beforeRestore && !await beforeRestore()) {
         setHistoryError('Resolve pending save changes before restoring a revision.');
         return;
       }
       const expectedRevision = getRevision?.() ?? project.revision;
-      const payload = await labMutation<{ project: LabProject }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(revision.id)}/restore`, 'POST', {
+      const payload = await workspaceMutation<{ project: WorkspaceProject }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(revision.id)}/restore`, 'POST', {
         expectedRevision,
       });
       const restoredFiles = editableProjectFiles(payload.project.files);
-      const next = restoreLabRevision({ name: payload.project.name, files: restoredFiles }, expectedRevision);
+      const next = restoreProjectRevision({ name: payload.project.name, files: restoredFiles }, expectedRevision);
       const nextPaths = Object.keys(restoredFiles);
       for (const path of filePathsRef.current) if (!(path in restoredFiles)) sandpack.deleteFile(path);
       for (const [path, code] of Object.entries(restoredFiles)) sandpack.updateFile(path, code);
@@ -362,7 +362,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
       <header className="lab-workspace-header">
         <div className="lab-header-left">
           <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">
-            <LabIcon name="arrow_back" />
+            <AppIcon name="arrow_back" />
           </button>
           <a className="lab-brand" href="/workspace" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
             <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
@@ -387,9 +387,9 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           <span className={`lab-save-indicator lab-save-indicator--${saveStatus}`} role="status">
             <span className="lab-save-dot" />{visibleStatus}
           </span>
-          <button ref={historyTriggerRef} className="lab-tool-button" type="button" aria-expanded={historyOpen} aria-controls="lab-project-history" onClick={() => historyOpen ? closeHistory() : void openHistory()}><LabIcon name="history" /><span>History</span></button>
+          <button ref={historyTriggerRef} className="lab-tool-button" type="button" aria-expanded={historyOpen} aria-controls="lab-project-history" onClick={() => historyOpen ? closeHistory() : void openHistory()}><AppIcon name="history" /><span>History</span></button>
           <md-outlined-button onclick={onClose}>
-            <LabIcon name="folder_open" slot="icon" /> Projects
+            <AppIcon name="folder_open" slot="icon" /> Projects
           </md-outlined-button>
         </div>
       </header>
@@ -399,14 +399,14 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           <span className="lab-tool-label">Workspace</span>
           <span className="lab-toolbar-divider" aria-hidden="true" />
           <button type="button" className={`lab-tool-button ${selectMode ? 'is-active' : ''}`} aria-pressed={selectMode} onClick={() => changeSelection(!selectMode)}>
-            <LabIcon name="ads_click" /><span>Select</span>
+            <AppIcon name="ads_click" /><span>Select</span>
           </button>
           <span className="lab-tool-hint">Click an element in the preview to edit its style</span>
         </div>
         <span className="lab-view-size-label">{PREVIEW_VIEWPORTS[viewport].width} × {PREVIEW_VIEWPORTS[viewport].height}</span>
       </div>
 
-      <LabPromptComposer
+      <PromptComposer
         files={currentFiles}
         activePath={sandpack.activeFile ?? '/App.js'}
         onContextReady={() => undefined}
@@ -422,21 +422,21 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
             {files.map((path) => (
               <li key={path}>
                 <button type="button" className={sandpack.activeFile === path ? 'is-active' : ''} onClick={() => sandpack.setActiveFile(path)}>
-                  <LabIcon name={path.endsWith('.css') ? 'palette' : 'code'} /><span>{path.replace(/^\//, '')}</span>
+                  <AppIcon name={path.endsWith('.css') ? 'palette' : 'code'} /><span>{path.replace(/^\//, '')}</span>
                 </button>
               </li>
             ))}
           </ul>
-          <div className="lab-file-rail-footer"><LabIcon name="shield_lock" /><span>Sandpack preview is isolated. Keep secrets out of source.</span></div>
+          <div className="lab-file-rail-footer"><AppIcon name="shield_lock" /><span>Sandpack preview is isolated. Keep secrets out of source.</span></div>
         </aside>
 
         <SandpackLayout className="lab-sandpack-layout">
           <section id="lab-workspace-panel-editor" className="lab-editor-panel" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Code editor'} aria-labelledby={narrow ? 'lab-workspace-tab-editor' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'editor'}>
-            <div className="lab-panel-heading"><span><LabIcon name="code" /> {sandpack.activeFile?.replace(/^\//, '') ?? 'App.js'}</span><span className="lab-lang-badge">{sandpack.activeFile?.endsWith('.css') ? 'CSS' : 'JSX'}</span></div>
+            <div className="lab-panel-heading"><span><AppIcon name="code" /> {sandpack.activeFile?.replace(/^\//, '') ?? 'App.js'}</span><span className="lab-lang-badge">{sandpack.activeFile?.endsWith('.css') ? 'CSS' : 'JSX'}</span></div>
             <SandpackCodeEditor showLineNumbers showTabs={false} wrapContent />
           </section>
           <section id="lab-workspace-panel-preview" className="lab-preview-panel" data-viewport={viewport} role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Live preview'} aria-labelledby={narrow ? 'lab-workspace-tab-preview' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'preview'}>
-            <div className="lab-panel-heading"><span><LabIcon name="visibility" /> Live preview</span><span className="lab-preview-ready"><span className="lab-status-dot" /> Live</span></div>
+            <div className="lab-panel-heading"><span><AppIcon name="visibility" /> Live preview</span><span className="lab-preview-ready"><span className="lab-status-dot" /> Live</span></div>
             <PreviewToolbar viewport={viewport} onViewportChange={setViewport} availableWidth={previewAvailableWidth} selectedNode={selectedNode} onComment={addAnnotation} annotations={annotations} editDraft={visualEditDraft ? { files: visualEditDraft.files, property: visualEditDraft.input.property, value: visualEditDraft.input.value } : null} onApplyEdit={applyVisualDraft} onDiscardEdit={() => setVisualEditDraft(null)} />
             {visualEditError && <p className="lab-preview-error" role="alert">{visualEditError}</p>}
             <div ref={previewStageRef} className="lab-preview-stage">
@@ -446,7 +446,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         </SandpackLayout>
 
         <aside id="lab-workspace-panel-inspector" className="lab-inspector" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Visual properties'} aria-labelledby={narrow ? 'lab-workspace-tab-inspector' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'inspector'}>
-          <div className="lab-inspector-title"><div><span className="lab-inspector-icon"><LabIcon name="tune" /></span><div><strong>Inspector</strong><small>VISUAL PROPERTIES</small></div></div></div>
+          <div className="lab-inspector-title"><div><span className="lab-inspector-icon"><AppIcon name="tune" /></span><div><strong>Inspector</strong><small>VISUAL PROPERTIES</small></div></div></div>
           {selectedNode ? (
             <div className="lab-inspector-content">
               <p className="lab-inspector-selected"><span className="lab-inspector-selection-dot" />{SELECTABLE_NODES[selectedNode]}</p>
@@ -469,7 +469,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
             </div>
           ) : (
             <div className="lab-inspector-empty">
-              <span className="lab-inspector-empty-icon"><LabIcon name="ads_click" /></span>
+              <span className="lab-inspector-empty-icon"><AppIcon name="ads_click" /></span>
               <strong>Select an element</strong>
               <p>Turn on Select, then choose a marked element in the live preview.</p>
               <button type="button" className="lab-inspector-enable" onClick={() => changeSelection(true)}>Enable selection</button>
@@ -495,7 +495,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           </div>
         </div>
       )}
-      <LabHistoryPanel revisions={revisions} currentFiles={currentFiles} open={historyOpen} error={historyError} onClose={closeHistory} onRestore={(revision) => void restoreRevision(revision)} />
+      <ProjectHistoryPanel revisions={revisions} currentFiles={currentFiles} open={historyOpen} error={historyError} onClose={closeHistory} onRestore={(revision) => void restoreRevision(revision)} />
     </div>
   );
 }

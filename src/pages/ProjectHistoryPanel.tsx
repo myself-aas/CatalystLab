@@ -1,18 +1,18 @@
 import { useEffect, useRef } from 'react';
-import type { LabFiles } from './labTemplates';
-import { compareRevisionFiles, type LabProjectRevision } from './labHistory';
-import './lab-history.css';
+import type { ProjectFiles } from './workspaceTemplates';
+import { compareRevisionFiles, type ProjectRevision } from './workspaceHistory';
+import './workspace-history.css';
 
-interface LabHistoryPanelProps {
-  revisions: LabProjectRevision[];
-  currentFiles: LabFiles;
-  onRestore: (revision: LabProjectRevision) => void;
+interface ProjectHistoryPanelProps {
+  revisions: ProjectRevision[];
+  currentFiles: ProjectFiles;
+  onRestore: (revision: ProjectRevision) => void;
   open: boolean;
   error: string;
   onClose: () => void;
 }
 
-export function LabHistoryPanel({ revisions, currentFiles, onRestore, open, error, onClose }: LabHistoryPanelProps) {
+export function ProjectHistoryPanel({ revisions, currentFiles, onRestore, open, error, onClose }: ProjectHistoryPanelProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!open || !headingRef.current) return;

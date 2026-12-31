@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { applyVisualEdit, isTrustedPreviewSelectionMessage } from '@/pages/previewEdits';
-import type { LabFiles } from '@/pages/labTemplates';
+import type { ProjectFiles } from '@/pages/workspaceTemplates';
 
-const starter: LabFiles = {
-  '/App.js': '<section data-lab-node="hero"><h1 data-lab-text="hero-title">Hello there</h1></section>',
+const starter: ProjectFiles = {
+  '/App.js': '<section data-workspace-node="hero"><h1 data-lab-text="hero-title">Hello there</h1></section>',
   '/styles.css': ':root { --lab-hero-surface: rgb(19 36 44); --lab-hero-padding: 24px; --lab-hero-radius: 12px; }',
 };
 

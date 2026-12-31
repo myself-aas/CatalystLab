@@ -1,7 +1,7 @@
 /**
  * The clab kinetic tile mark with its one-shot 1.4s reveal: tiles fly in
  * from their corners with an overshoot, then lock in around the cross.
- * Keyframes live in `src/pages/lab.css` (`.lab-splash-mark-*`), mirroring
+ * Keyframes live in `src/pages/workspace.css` (`.lab-splash-mark-*`), mirroring
  * `public/brand/clab-mark.svg`. Reduced motion shows the settled mark.
  * Used as the app splash/loading mark.
  */

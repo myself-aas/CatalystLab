@@ -1,6 +1,6 @@
-export type LabFiles = Record<string, string>;
+export type ProjectFiles = Record<string, string>;
 
-export const REACT_STARTER_FILES: LabFiles = {
+export const REACT_STARTER_FILES: ProjectFiles = {
   '/App.js': `import { useEffect, useState } from 'react';
 
 const INSPECTOR_CHANNEL = 'catalystlab-inspector';
@@ -21,8 +21,8 @@ export default function App() {
 
     const onClick = (event) => {
       if (!selecting) return;
-      const element = event.target.closest('[data-lab-node]');
-      const id = element?.dataset.labNode;
+      const element = event.target.closest('[data-workspace-node]');
+      const id = element?.dataset.workspaceNode;
       if (!id || !SELECTABLE_NODES.has(id)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -31,21 +31,21 @@ export default function App() {
 
     const onPointerOver = (event) => {
       if (!selecting) return;
-      const element = event.target.closest('[data-lab-node]');
-      document.querySelectorAll('[data-lab-hover]').forEach((node) => node.removeAttribute('data-lab-hover'));
-      if (element && SELECTABLE_NODES.has(element.dataset.labNode)) element.setAttribute('data-lab-hover', 'true');
+      const element = event.target.closest('[data-workspace-node]');
+      document.querySelectorAll('[data-workspace-hover]').forEach((node) => node.removeAttribute('data-workspace-hover'));
+      if (element && SELECTABLE_NODES.has(element.dataset.workspaceNode)) element.setAttribute('data-workspace-hover', 'true');
     };
 
     window.addEventListener('message', onMessage);
     document.addEventListener('click', onClick, true);
     document.addEventListener('pointerover', onPointerOver, true);
-    document.body.dataset.labSelecting = String(selecting);
+    document.body.dataset.workspaceSelecting = String(selecting);
 
     return () => {
       window.removeEventListener('message', onMessage);
       document.removeEventListener('click', onClick, true);
       document.removeEventListener('pointerover', onPointerOver, true);
-      delete document.body.dataset.labSelecting;
+      delete document.body.dataset.workspaceSelecting;
     };
   }, [selecting]);
 
@@ -55,18 +55,18 @@ export default function App() {
         <span className="preview-mark">NORTHSTAR</span>
         <nav aria-label="Preview navigation"><a href="#work">Work</a><a href="#about">About</a><a href="#contact">Contact</a></nav>
       </header>
-      <section className="hero" data-lab-node="hero">
+      <section className="hero" data-workspace-node="hero">
         <div className="hero-copy">
           <p className="eyebrow">Independent digital studio</p>
           <h1 data-lab-text="hero-title">Build a little<br />more boldly.</h1>
           <p className="hero-description">A thoughtful online home for ideas that deserve to be seen.</p>
-          <a className="preview-cta" data-lab-node="call-to-action" href="#work">Explore the work <span aria-hidden="true">↗</span></a>
+          <a className="preview-cta" data-workspace-node="call-to-action" href="#work">Explore the work <span aria-hidden="true">↗</span></a>
         </div>
         <div className="hero-art" aria-hidden="true"><div className="art-orbit"><span></span><span></span><span></span></div><div className="art-caption">FORM / FUNCTION<br />EST. 2024</div></div>
       </section>
       <section className="work-section" id="work">
         <div className="section-heading"><p className="eyebrow">Selected work</p><h2>Ideas, made tangible.</h2></div>
-        <article className="feature-card" data-lab-node="feature-card">
+        <article className="feature-card" data-workspace-node="feature-card">
           <div className="feature-image"><span className="feature-shape"></span><span className="feature-stamp">01 — 03</span></div>
           <div className="feature-copy"><span className="eyebrow">Brand / Digital</span><h3 data-lab-text="feature-title">Small details.<br />Big point of view.</h3><p>A flexible component-led canvas, ready for your first edit.</p></div>
         </article>
@@ -134,8 +134,8 @@ a { color: inherit; }
 .feature-copy h3 { font-size: clamp(28px, 4vw, 42px); line-height: 1.04; letter-spacing: -.06em; margin: 18px 0; }
 .feature-copy p { color: rgb(80 86 84); line-height: 1.6; max-width: 34ch; }
 .preview-footer { display: flex; justify-content: space-between; padding: 24px 0; border-top: 1px solid rgb(24 29 32 / 12%); font: 10px ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; }
-body[data-lab-selecting='true'] [data-lab-node] { cursor: crosshair; }
-body[data-lab-selecting='true'] [data-lab-hover='true'] { outline: 2px solid rgb(245 179 1); outline-offset: 4px; }
+body[data-workspace-selecting='true'] [data-workspace-node] { cursor: crosshair; }
+body[data-workspace-selecting='true'] [data-workspace-hover='true'] { outline: 2px solid rgb(245 179 1); outline-offset: 4px; }
 @media (max-width: 680px) {
   .portfolio-shell { padding: 0 18px; }
   .preview-nav nav { gap: 13px; font-size: 11px; }

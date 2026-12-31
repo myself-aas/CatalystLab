@@ -1,30 +1,30 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
-import { LabIcon } from '../components/LabIcon';
+import { AppIcon } from '../components/AppIcon';
 import { usePageSEO } from '../components/common/SEOHead';
 import { PUBLIC_ROUTES } from '../config/site';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
-import { LabAuthPanel } from './LabAuthPanel';
-import { LabCapabilityOverview } from './LabCapabilityOverview';
-import { labFetcher, labMutation } from './labApi';
-import { isLabStarterTemplateId, LAB_STARTER_TEMPLATES, starterFilesForTemplate, type LabStarterTemplateId } from './labStarterTemplates';
+import { WorkspaceAuthPanel } from './WorkspaceAuthPanel';
+import { CapabilityOverview } from './CapabilityOverview';
+import { workspaceFetcher, workspaceMutation } from './workspaceApi';
+import { isWorkspaceStarterTemplateId, WORKSPACE_STARTER_TEMPLATES, starterFilesForTemplate, type WorkspaceStarterTemplateId } from './workspaceStarterTemplates';
 import { exportProjectArchive, importProjectArchive, validateArchiveReferenceUrl } from './projectArchive';
-import { remixProject } from './labGallery';
-import { openedFromProjects, PROJECTS_ORIGIN_STATE } from './labNavigation';
-import type { LabProject, LabProjectSummary } from './labTypes';
+import { remixProject } from './workspaceGallery';
+import { openedFromProjects, PROJECTS_ORIGIN_STATE } from './workspaceNavigation';
+import type { WorkspaceProject, WorkspaceProjectSummary } from './workspaceTypes';
 import { clearProjectDraft, useProjectAutosave } from './useProjectAutosave';
 import { useSupabaseUser } from './useSupabaseUser';
-import './lab.css';
+import './workspace.css';
 
-interface ProjectsResponse { projects: LabProjectSummary[] }
-interface ProjectResponse { project: LabProject }
+interface ProjectsResponse { projects: WorkspaceProjectSummary[] }
+interface ProjectResponse { project: WorkspaceProject }
 interface AgentCapabilitiesResponse { ok: boolean; mode: string }
 
-const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ default: module.LabWorkspace })));
+const ProjectWorkspace = lazy(() => import('./ProjectWorkspace').then((module) => ({ default: module.ProjectWorkspace })));
 
-export function LabPage() {
+export function WorkspacePage() {
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
   const { projectId } = useParams();
@@ -38,15 +38,15 @@ export function LabPage() {
   const owner = supabaseUser?.id;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
     owner ? ['/api/workspace/projects', owner] as const : null,
-    ([url]) => labFetcher<ProjectsResponse>(url),
+    ([url]) => workspaceFetcher<ProjectsResponse>(url),
   );
   const { data: selectedResponse, error: projectError, isLoading: projectLoading, mutate: mutateProject } = useSWR<ProjectResponse>(
     owner && projectId ? [`/api/workspace/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
-    ([url]) => labFetcher<ProjectResponse>(url),
+    ([url]) => workspaceFetcher<ProjectResponse>(url),
   );
   const { data: agentCapabilities } = useSWR<AgentCapabilitiesResponse>(
     owner ? ['/api/agents/capabilities', owner] as const : null,
-    ([url]) => labFetcher<AgentCapabilitiesResponse>(url),
+    ([url]) => workspaceFetcher<AgentCapabilitiesResponse>(url),
   );
   const publicHome = pathname === '/' && !signedIn;
   usePageSEO({
@@ -71,10 +71,10 @@ export function LabPage() {
   const [referenceDraft, setReferenceDraft] = useState('');
   const [referenceUrl, setReferenceUrl] = useState('');
   const [ownsReference, setOwnsReference] = useState(false);
-  const [pendingTemplateId, setPendingTemplateId] = useState<LabStarterTemplateId>(() => {
+  const [pendingTemplateId, setPendingTemplateId] = useState<WorkspaceStarterTemplateId>(() => {
     try {
       const stored = window.sessionStorage.getItem('clab.pendingTemplateId');
-      return isLabStarterTemplateId(stored) ? stored : 'designer-portfolio';
+      return isWorkspaceStarterTemplateId(stored) ? stored : 'designer-portfolio';
     } catch {
       return 'designer-portfolio';
     }
@@ -82,20 +82,20 @@ export function LabPage() {
   const pendingBriefAutoStarted = useRef(false);
   const project = selectedResponse?.project;
 
-  const createProject = useCallback(async (brief = '', templateId: LabStarterTemplateId = pendingTemplateId) => {
+  const createProject = useCallback(async (brief = '', templateId: WorkspaceStarterTemplateId = pendingTemplateId) => {
     setCreating(true);
     setPageError('');
     try {
       const starterFiles = starterFilesForTemplate(templateId);
       const normalizedBrief = brief.trim().slice(0, 1200);
-      const template = LAB_STARTER_TEMPLATES.find((item) => item.id === templateId);
+      const template = WORKSPACE_STARTER_TEMPLATES.find((item) => item.id === templateId);
       const projectName = normalizedBrief
         ? normalizedBrief.split(/\s+/).slice(0, 5).join(' ').replace(/[.!?,;:]+$/, '').slice(0, 48)
         : template?.title ?? 'Untitled React app';
       const files = normalizedBrief
         ? { ...starterFiles, '/README.md': `# ${projectName}\n\n${normalizedBrief}\n\nThis ready-to-use starter is yours to edit and preview.` }
         : starterFiles;
-      const response = await labMutation<ProjectResponse>('/api/workspace/projects', 'POST', {
+      const response = await workspaceMutation<ProjectResponse>('/api/workspace/projects', 'POST', {
         name: projectName || 'Untitled React app',
         framework: 'react-vite',
         files,
@@ -126,7 +126,7 @@ export function LabPage() {
     setDeletingId(id);
     setPageError('');
     try {
-      await labMutation<void>(`/api/workspace/projects/${encodeURIComponent(id)}`, 'DELETE');
+      await workspaceMutation<void>(`/api/workspace/projects/${encodeURIComponent(id)}`, 'DELETE');
       if (owner) clearProjectDraft(owner, id);
       await mutateList();
       setConfirmDeleteId(null);
@@ -143,7 +143,7 @@ export function LabPage() {
     setPageError('');
     try {
       const projectData = await importProjectArchive(file);
-      const response = await labMutation<ProjectResponse>('/api/workspace/projects', 'POST', { ...projectData, source: 'import' });
+      const response = await workspaceMutation<ProjectResponse>('/api/workspace/projects', 'POST', { ...projectData, source: 'import' });
       await mutateList();
       navigate(`/workspace/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
@@ -170,7 +170,7 @@ export function LabPage() {
   async function exportExistingProject(projectId: string) {
     setPageError('');
     try {
-      const response = await labFetcher<ProjectResponse>(`/api/workspace/projects/${encodeURIComponent(projectId)}`);
+      const response = await workspaceFetcher<ProjectResponse>(`/api/workspace/projects/${encodeURIComponent(projectId)}`);
       const archive = await exportProjectArchive(response.project);
       const objectUrl = URL.createObjectURL(archive);
       const link = document.createElement('a');
@@ -209,7 +209,7 @@ export function LabPage() {
     return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
-  if (!supabaseUser) return <LabAuthPanel returnTo={projectId ? `/workspace/${encodeURIComponent(projectId)}` : '/workspace'} />;
+  if (!supabaseUser) return <WorkspaceAuthPanel returnTo={projectId ? `/workspace/${encodeURIComponent(projectId)}` : '/workspace'} />;
 
   if (projectId) {
     if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
@@ -256,17 +256,17 @@ export function LabPage() {
             <p className="kicker kicker--amber">Your creative workbench</p>
             <h1 className="type-heading-1">Make something<br />worth keeping.</h1>
             <p className="lede">Start with a React canvas. Edit code, select elements in the preview, and your work saves as you go.</p>
-            <a className="lab-projects-jump" href="#lab-projects">Jump to your projects <LabIcon name="arrow_forward" /></a>
+            <a className="lab-projects-jump" href="#lab-projects">Jump to your projects <AppIcon name="arrow_forward" /></a>
           </div>
           <div className="lab-home-visual" aria-hidden="true"><span className="lab-visual-orbit lab-visual-orbit--one" /><span className="lab-visual-orbit lab-visual-orbit--two" /><span className="lab-visual-dot" /><span className="lab-visual-caption">IDEAS → INTERFACES</span></div>
         </div>
 
-        <LabCapabilityOverview />
+        <CapabilityOverview />
 
         <section className="lab-template-gallery" aria-label="Starter gallery">
           <div className="lab-template-gallery-heading"><div><h2 className="type-heading-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
           <div className="lab-template-gallery-grid">
-            {LAB_STARTER_TEMPLATES.map((template) => (
+            {WORKSPACE_STARTER_TEMPLATES.map((template) => (
               <article key={template.id} className="lab-template-card">
                 <span className="lab-template-card-kicker">REACT + VITE STARTER</span>
                 <h3>{template.title}</h3><p>{template.description}</p>
@@ -294,7 +294,7 @@ export function LabPage() {
               <input type="file" accept=".zip,application/zip" disabled={creating} onChange={(event) => { void importArchive(event.target.files?.[0]); event.currentTarget.value = ''; }} />
             </label>
             <md-filled-button disabled={creating} onclick={() => void createProject()}>
-              <LabIcon name="add" slot="icon" />{creating ? 'Creating…' : 'New React project'}
+              <AppIcon name="add" slot="icon" />{creating ? 'Creating…' : 'New React project'}
             </md-filled-button>
           </div>
         </div>
@@ -303,19 +303,19 @@ export function LabPage() {
         {listLoading ? (
           <div className="lab-project-grid" aria-label="Loading projects"><div className="lab-project-skeleton" /><div className="lab-project-skeleton" /></div>
         ) : listError ? (
-          <div className="lab-empty-state"><LabIcon name="cloud_off" /><h3>Projects aren&apos;t available yet</h3><p>{listError.message}</p></div>
+          <div className="lab-empty-state"><AppIcon name="cloud_off" /><h3>Projects aren&apos;t available yet</h3><p>{listError.message}</p></div>
         ) : projects.length ? (
           <div className="lab-project-grid">
             {projects.map((item) => (
               <article key={item.id} className="lab-project-card-shell lab-project-card-wrap">
                 <Link className="lab-project-card" to={`/workspace/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
                   <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / SANDPACK</span></span>
-                  <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
+                  <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><AppIcon name="arrow_forward" /></span>
                 </Link>
-                <button type="button" className="lab-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><LabIcon name="delete" /></button>
+                <button type="button" className="lab-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><AppIcon name="delete" /></button>
                 <div className="lab-project-card-actions">
-                  <button type="button" disabled={creating} onClick={() => void remixExistingProject(item.id)}><LabIcon name="copy" /> Remix</button>
-                  <button type="button" disabled={creating} onClick={() => void exportExistingProject(item.id)}><LabIcon name="download" /> Export ZIP</button>
+                  <button type="button" disabled={creating} onClick={() => void remixExistingProject(item.id)}><AppIcon name="copy" /> Remix</button>
+                  <button type="button" disabled={creating} onClick={() => void exportExistingProject(item.id)}><AppIcon name="download" /> Export ZIP</button>
                 </div>
                 {confirmDeleteId === item.id && (
                   <div className="lab-project-delete-confirm" role="group" aria-label={`Confirm deletion of ${item.name}`}>
@@ -328,15 +328,15 @@ export function LabPage() {
           </div>
         ) : (
           <div className="lab-empty-state">
-            <span className="lab-empty-icon"><LabIcon name="deployed_code" /></span>
+            <span className="lab-empty-icon"><AppIcon name="deployed_code" /></span>
             <h3>A clean canvas is waiting.</h3>
             <p>Create your first React project to open the live editor and preview.</p>
-            <md-filled-button disabled={creating} onclick={() => void createProject()}><LabIcon name="add" slot="icon" />Create your first project</md-filled-button>
+            <md-filled-button disabled={creating} onclick={() => void createProject()}><AppIcon name="add" slot="icon" />Create your first project</md-filled-button>
           </div>
         )}
 
         <section className="lab-roadmap" aria-label="Framework support">
-          <div><span className="lab-roadmap-icon"><LabIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React is live in Sandpack; Next.js and Angular adapters are planned next.</p></div></div>
+          <div><span className="lab-roadmap-icon"><AppIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React is live in Sandpack; Next.js and Angular adapters are planned next.</p></div></div>
           <span className="lab-roadmap-status">IN DEVELOPMENT</span>
         </section>
         <p className="lab-home-note">
@@ -350,14 +350,14 @@ export function LabPage() {
 
 function ProjectEditor({ owner, project, onSaved, onReload, onClose }: {
   owner: string;
-  project: LabProject;
+  project: WorkspaceProject;
   onSaved: () => void;
   onReload: () => void;
   onClose: () => void;
 }) {
   const autosave = useProjectAutosave(owner, project, onSaved);
   const [editorKey, setEditorKey] = useState(0);
-  const [latestProject, setLatestProject] = useState<LabProject | null>(null);
+  const [latestProject, setLatestProject] = useState<WorkspaceProject | null>(null);
 
   async function close() {
     if (await autosave.flush()) onClose();
@@ -372,7 +372,7 @@ function ProjectEditor({ owner, project, onSaved, onReload, onClose }: {
   }
 
   return (
-    <LabWorkspace
+    <ProjectWorkspace
       key={editorKey}
       project={latestProject ?? project}
       initialSnapshot={editorKey ? null : autosave.initialSnapshot}

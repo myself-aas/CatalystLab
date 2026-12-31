@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import type { AgentDetail, RunDetail } from '../../agents/apiTypes';
-import { labFetcher } from '../labApi';
+import { workspaceFetcher } from '../workspaceApi';
 import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
 import { OutlineEditor } from './OutlineEditor';
@@ -45,7 +45,7 @@ function useNarrowStudio() {
 /**
  * The per-agent editor: outline + inspector + issues + versions. At narrow
  * widths the outline, inspector and run panels become keyboard-operable tabs
- * (the LabWorkspace pattern); issues and versions stay below either way.
+ * (the ProjectWorkspace pattern); issues and versions stay below either way.
  */
 export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetail }) {
   const draft = useAgentDraft(owner, agent);
@@ -63,7 +63,7 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   // tab is hidden, or when no run is selected.
   const { data: runData } = useSWR<RunDetailResponse>(
     runId ? [`/api/agents/${encodeURIComponent(agent.id)}/runs/${encodeURIComponent(runId)}`, owner] as const : null,
-    ([url]) => labFetcher<RunDetailResponse>(url),
+    ([url]) => workspaceFetcher<RunDetailResponse>(url),
     {
       refreshInterval: (latest) => {
         const status = latest?.run?.status;

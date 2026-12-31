@@ -50,10 +50,10 @@ describe('raw color ratchet', () => {
 
   it('exempts email and generated starter source but not authored UI CSS', () => {
     expect(isExempt('src/lib/emailService.ts')).toBe(true);
-    expect(isExempt('/home/user/CatalystLab/src/pages/labStarterTemplates.ts')).toBe(true);
-    expect(isExempt('src\\pages\\labStarterTemplates.ts')).toBe(true);
+    expect(isExempt('/home/user/CatalystLab/src/pages/workspaceStarterTemplates.ts')).toBe(true);
+    expect(isExempt('src\\pages\\workspaceStarterTemplates.ts')).toBe(true);
     expect(isExempt('src/types/example.d.ts')).toBe(true);
-    expect(isExempt('src/pages/lab.css')).toBe(false);
+    expect(isExempt('src/pages/workspace.css')).toBe(false);
     expect(isExempt('apps/cloudflare-ai-chat/src/styles.css')).toBe(false);
   });
 });

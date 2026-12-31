@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { LabFiles } from './labTemplates';
+import type { ProjectFiles } from './workspaceTemplates';
 
 export type PreviewViewport = 'phone' | 'tablet' | 'desktop';
 export const PREVIEW_VIEWPORTS: Record<PreviewViewport, { label: string; width: number; height: number }> = {
@@ -21,7 +21,7 @@ interface PreviewToolbarProps {
   selectedNode: string | null;
   onComment: (comment: { nodeId: string; text: string }) => void;
   annotations: PreviewAnnotation[];
-  editDraft?: { files: LabFiles; property: string; value: string } | null;
+  editDraft?: { files: ProjectFiles; property: string; value: string } | null;
   onApplyEdit?: () => void;
   onDiscardEdit?: () => void;
 }

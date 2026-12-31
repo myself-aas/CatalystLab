@@ -1,4 +1,4 @@
-import './lab-capabilities.css';
+import './workspace-capabilities.css';
 
 const CAPABILITIES = [
   {
@@ -35,7 +35,7 @@ const CAPABILITIES = [
   },
 ] as const;
 
-export function LabCapabilityOverview() {
+export function CapabilityOverview() {
   return (
     <section className="lab-capabilities" aria-labelledby="lab-capabilities-title">
       <div className="lab-capabilities-heading">

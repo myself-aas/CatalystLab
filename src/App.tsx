@@ -6,7 +6,7 @@ import { BrandSplashMark } from './components/BrandSplashMark';
 import { PublicFooter, PublicHeader } from './components/PublicChrome';
 import { RouteNavigation } from './components/RouteNavigation';
 import { canonicalRoutePath, isWorkspaceRoute } from './config/site';
-import { LabPage } from './pages/LabPage';
+import { WorkspacePage } from './pages/WorkspacePage';
 import { AuthPage } from './pages/AuthPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 
@@ -50,9 +50,9 @@ export const App: React.FC = () => {
           <Suspense fallback={<PageFallback />}>
             {redirect ? <Navigate to={{ pathname: canonical, search: location.search, hash: location.hash }} replace state={location.state} /> : (
               <Routes location={location} key={location.pathname}>
-                <Route path="/" element={<LabPage />} />
-                <Route path="/workspace" element={<LabPage />} />
-                <Route path="/workspace/:projectId" element={<LabPage />} />
+                <Route path="/" element={<WorkspacePage />} />
+                <Route path="/workspace" element={<WorkspacePage />} />
+                <Route path="/workspace/:projectId" element={<WorkspacePage />} />
                 <Route path="/studio" element={<StudioPage />} />
                 <Route path="/studio/:agentId" element={<StudioPage />} />
                 <Route path="/login" element={<AuthPage />} />

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LAB_GALLERY, createRemixSnapshot, remixProject } from '@/pages/labGallery';
+import { WORKSPACE_GALLERY, createRemixSnapshot, remixProject } from '@/pages/workspaceGallery';
 
 describe('starter gallery and remix', () => {
   it('provides metadata for the available starters', () => {
-    expect(LAB_GALLERY.map(({ id }) => id)).toEqual(['designer-portfolio', 'team-dashboard', 'coffee-launch']);
-    expect(LAB_GALLERY.every((item) => item.title && item.description)).toBe(true);
+    expect(WORKSPACE_GALLERY.map(({ id }) => id)).toEqual(['designer-portfolio', 'team-dashboard', 'coffee-launch']);
+    expect(WORKSPACE_GALLERY.every((item) => item.title && item.description)).toBe(true);
   });
   it('remixes through authenticated owner-scoped project APIs', async () => {
     const source = { id: 'source-1', name: 'Source', framework: 'react-vite', revision: 4, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', files: { '/App.js': 'source' } };

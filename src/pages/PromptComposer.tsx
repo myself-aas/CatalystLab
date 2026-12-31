@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LabFiles } from './labTemplates';
-import { createPromptContext, type BuildMode } from './labBuildModes';
-import { LabBuildModeControl } from './LabBuildModeControl';
+import type { ProjectFiles } from './workspaceTemplates';
+import { createPromptContext, type BuildMode } from './workspaceBuildModes';
+import { BuildModeControl } from './BuildModeControl';
 import { PromptInputBox } from '../components/ui/ai-prompt-box';
-import './lab-prompt-composer.css';
-import './lab-prompt-proposal.css';
+import './workspace-prompt-composer.css';
+import './workspace-prompt-proposal.css';
 
 export interface PromptContext {
   prompt: string;
-  files: LabFiles;
+  files: ProjectFiles;
   attachments: File[];
 }
 
@@ -16,8 +16,8 @@ export interface PromptProposal {
   changes: Array<{ path: string; before: string; after: string }>;
 }
 
-interface LabPromptComposerProps {
-  files: LabFiles;
+interface PromptComposerProps {
+  files: ProjectFiles;
   activePath: string;
   onContextReady: (context: PromptContext) => void;
   onGenerate?: (context: PromptContext) => Promise<PromptProposal>;
@@ -26,7 +26,7 @@ interface LabPromptComposerProps {
 
 const ACCEPTED_ATTACHMENTS = '.txt,.md,.json,.css,.html,.js,.jsx,.ts,.tsx,.yaml,.yml,.xml';
 
-export function LabPromptComposer({ files, activePath, onContextReady, onGenerate, onApply }: LabPromptComposerProps) {
+export function PromptComposer({ files, activePath, onContextReady, onGenerate, onApply }: PromptComposerProps) {
   const paths = useMemo(() => Object.keys(files), [files]);
   const [mode, setMode] = useState<BuildMode>('plan');
   const [prompt, setPrompt] = useState('');
@@ -107,7 +107,7 @@ export function LabPromptComposer({ files, activePath, onContextReady, onGenerat
     <section className="lab-prompt-composer" aria-label="AI builder">
       <div className="lab-prompt-composer-heading">
         <div><span className="lab-prompt-composer-mark" aria-hidden="true">✳</span><div><strong>Work with a brief</strong><small>Choose context before asking for changes</small></div></div>
-        <LabBuildModeControl mode={mode} onModeChange={(nextMode) => { setMode(nextMode); invalidateDraft(); setError(''); }} />
+        <BuildModeControl mode={mode} onModeChange={(nextMode) => { setMode(nextMode); invalidateDraft(); setError(''); }} />
       </div>
       <label className="lab-prompt-label" htmlFor="lab-build-prompt">What should we work on?</label>
       <PromptInputBox

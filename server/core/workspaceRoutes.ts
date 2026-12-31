@@ -4,7 +4,7 @@ import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
-import { projectRevisions, projects, type LabProjectRevisionSource } from '../db/schema';
+import { projectRevisions, projects, type ProjectRevisionSource } from '../db/schema';
 import { validateProjectFiles } from '../../src/lib/projectFileValidation';
 import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from './requestGuards';
 
@@ -50,12 +50,12 @@ function projectPayload(project: typeof projects.$inferSelect) {
   return { ...project, userId: undefined };
 }
 
-export interface LabRouterDependencies {
+export interface WorkspaceRouterDependencies {
   resolveUser?: ResolveUser;
   getDb?: typeof getDb;
 }
 
-export function createLabRouter(dependencies: LabRouterDependencies = {}): Router {
+export function createWorkspaceRouter(dependencies: WorkspaceRouterDependencies = {}): Router {
   const router = Router();
   const database = dependencies.getDb ?? getDb;
   const resolveUser: ResolveUser = dependencies.resolveUser ?? ((req: Request, res: Response) => requireVerifiedOwner(req, res, database));
@@ -161,7 +161,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
 
     try {
       const db = database();
-      const source: LabProjectRevisionSource = parsed.data.source ?? 'manual';
+      const source: ProjectRevisionSource = parsed.data.source ?? 'manual';
       const updated = await db.transaction(async (tx) => {
         const [row] = await tx
           .update(projects)

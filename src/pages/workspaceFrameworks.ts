@@ -1,7 +1,7 @@
-import { REACT_STARTER_FILES, type LabFiles } from './labTemplates';
-import type { FrameworkAdapter, LabFramework } from './labTypes';
+import { REACT_STARTER_FILES, type ProjectFiles } from './workspaceTemplates';
+import type { FrameworkAdapter, ProjectFramework } from './workspaceTypes';
 
-export const FRAMEWORK_ADAPTERS: Record<LabFramework, FrameworkAdapter> = {
+export const FRAMEWORK_ADAPTERS: Record<ProjectFramework, FrameworkAdapter> = {
   'react-vite': {
     framework: 'react-vite',
     label: 'React (Sandpack)',
@@ -21,7 +21,7 @@ export const FRAMEWORK_ADAPTERS: Record<LabFramework, FrameworkAdapter> = {
   },
 };
 
-export function starterFilesFor(framework: LabFramework): LabFiles | null {
+export function starterFilesFor(framework: ProjectFramework): ProjectFiles | null {
   const adapter = FRAMEWORK_ADAPTERS[framework];
   if (adapter.status !== 'ready' || !adapter.createStarterFiles) return null;
   return adapter.createStarterFiles();

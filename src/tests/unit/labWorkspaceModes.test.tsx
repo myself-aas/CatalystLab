@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LabWorkspace } from '@/pages/LabWorkspace';
-import type { LabProject } from '@/pages/labTypes';
+import { ProjectWorkspace } from '@/pages/ProjectWorkspace';
+import type { WorkspaceProject } from '@/pages/workspaceTypes';
 
-const project: LabProject = {
+const project: WorkspaceProject = {
   id: 'project-1',
   name: 'A small starter',
   framework: 'react-vite',
@@ -16,10 +16,10 @@ const project: LabProject = {
   },
 };
 
-describe('LabWorkspace builder modes', () => {
+describe('ProjectWorkspace builder modes', () => {
   it('offers accessible Plan and Build modes without changing saved files', () => {
     const onProjectChange = vi.fn();
-    render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} onClose={() => undefined} />);
+    render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} onClose={() => undefined} />);
     const initialSaveCalls = onProjectChange.mock.calls.length;
 
     const modeGroup = screen.getByRole('group', { name: 'Builder mode' });
@@ -34,7 +34,7 @@ describe('LabWorkspace builder modes', () => {
   it('uses roving keyboard tabs on narrow screens without removing editor or inspector actions', () => {
     const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({ matches: query === '(max-width: 900px)', media: query, onchange: null, addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => false }));
     try {
-      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+      render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
       const editor = screen.getByRole('tab', { name: 'Editor' });
       const preview = screen.getByRole('tab', { name: 'Preview' });
       const inspector = screen.getByRole('tab', { name: 'Inspector' });
@@ -68,7 +68,7 @@ describe('LabWorkspace builder modes', () => {
     const beforeRestore = vi.fn().mockResolvedValue(true);
     const onProjectChange = vi.fn();
     try {
-      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} beforeRestore={beforeRestore} getRevision={() => 3} onClose={() => undefined} />);
+      render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={onProjectChange} beforeRestore={beforeRestore} getRevision={() => 3} onClose={() => undefined} />);
       fireEvent.click(screen.getByRole('button', { name: /history/i }));
       fireEvent.click(await screen.findByRole('button', { name: /restore a small starter/i }));
       await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(restored.files, restored.name, restored.revision));
@@ -83,7 +83,7 @@ describe('LabWorkspace builder modes', () => {
   it('exposes history disclosure state and returns focus to its trigger', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ revisions: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     try {
-      render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+      render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
       const trigger = screen.getByRole('button', { name: 'History' });
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
       expect(trigger).toHaveAttribute('aria-controls', 'lab-project-history');
@@ -104,7 +104,7 @@ describe('LabWorkspace builder modes', () => {
       files: project.files, source: 'manual', createdAt: '2026-12-17T00:00:00.000Z',
     }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
-    render(<LabWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
+    render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
 
     fireEvent.click(screen.getByRole('button', { name: /history/i }));
 

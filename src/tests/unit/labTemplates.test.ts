@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { cssVariableValue, cssWithVariable, REACT_STARTER_FILES } from '../../pages/labTemplates';
-import { LAB_STARTER_TEMPLATES, starterFilesForTemplate } from '../../pages/labStarterTemplates';
-import { starterFilesFor } from '../../pages/labFrameworks';
+import { cssVariableValue, cssWithVariable, REACT_STARTER_FILES } from '../../pages/workspaceTemplates';
+import { WORKSPACE_STARTER_TEMPLATES, starterFilesForTemplate } from '../../pages/workspaceStarterTemplates';
+import { starterFilesFor } from '../../pages/workspaceFrameworks';
 
 describe('CSS-backed visual edits', () => {
   it('updates an existing safe token declaration', () => {
@@ -26,7 +26,7 @@ describe('CSS-backed visual edits', () => {
   });
 
   it('wires every inspector token into each starter and preserves its defaults', () => {
-    for (const template of LAB_STARTER_TEMPLATES) {
+    for (const template of WORKSPACE_STARTER_TEMPLATES) {
       const css = starterFilesForTemplate(template.id)['/styles.css'];
       for (const node of ['hero', 'feature-card', 'call-to-action']) {
         for (const property of ['surface', 'padding', 'radius']) {
@@ -41,9 +41,9 @@ describe('CSS-backed visual edits', () => {
 
   it('marks only one dashboard metric and one coffee CTA as independently selectable', () => {
     const dashboard = starterFilesForTemplate('team-dashboard')['/App.js'];
-    expect(dashboard).toContain("data-lab-node={index === 0 ? 'feature-card' : undefined}");
+    expect(dashboard).toContain("data-workspace-node={index === 0 ? 'feature-card' : undefined}");
     const coffee = starterFilesForTemplate('coffee-launch')['/App.js'];
-    expect(coffee.match(/data-lab-node="call-to-action"/g)).toHaveLength(1);
+    expect(coffee.match(/data-workspace-node="call-to-action"/g)).toHaveLength(1);
   });
 });
 

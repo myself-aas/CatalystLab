@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareRevisionFiles, prepareRevisionRestore } from '@/pages/labHistory';
+import { compareRevisionFiles, prepareRevisionRestore } from '@/pages/workspaceHistory';
 
 type Revision = { id: string; name: string; revision: number; files: Record<string, string>; source: 'manual' | 'ai' | 'restore' | 'import'; createdAt: string };
 type RestoreResult<T> = (current: T, target: Revision, expectedRevision: number) => T & { name: string; files: Record<string, string>; revision: number };

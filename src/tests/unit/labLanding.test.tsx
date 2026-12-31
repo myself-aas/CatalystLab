@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LabAuthPanel } from '@/pages/LabAuthPanel';
+import { WorkspaceAuthPanel } from '@/pages/WorkspaceAuthPanel';
 import { AuthPage } from '@/pages/AuthPage';
 import { PrivacyPage } from '@/pages/PrivacyPage';
 
 vi.mock('@/lib/supabaseConfig', () => ({ isSupabaseConfigured: () => false, prefersGoogleRedirect: () => false }));
 
-const renderLanding = () => render(<MemoryRouter><LabAuthPanel /></MemoryRouter>);
+const renderLanding = () => render(<MemoryRouter><WorkspaceAuthPanel /></MemoryRouter>);
 
 beforeEach(() => {
   sessionStorage.clear();

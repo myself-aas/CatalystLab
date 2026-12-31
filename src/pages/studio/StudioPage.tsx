@@ -4,15 +4,15 @@ import useSWR from 'swr';
 import type { User } from '@supabase/auth-js';
 import { BrandSplashMark } from '../../components/BrandSplashMark';
 import { usePageSEO } from '../../components/common/SEOHead';
-import { LabApiError, labFetcher } from '../labApi';
+import { WorkspaceApiError, workspaceFetcher } from '../workspaceApi';
 import { useSupabaseUser } from '../useSupabaseUser';
 import type { AgentDetail } from '../../agents/apiTypes';
 import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
-import '../lab.css';
+import '../workspace.css';
 import './studio.css';
 
-const LabAuthPanel = lazy(() => import('../LabAuthPanel').then((module) => ({ default: module.LabAuthPanel })));
+const WorkspaceAuthPanel = lazy(() => import('../WorkspaceAuthPanel').then((module) => ({ default: module.WorkspaceAuthPanel })));
 
 interface CapabilitiesResponse { ok: boolean; mode: string }
 interface DetailResponse { ok: boolean; agent: AgentDetail }
@@ -70,11 +70,11 @@ export function StudioPage() {
   });
   const { data: capabilities, error: capabilitiesError } = useSWR<CapabilitiesResponse>(
     user ? ['/api/agents/capabilities', user.id] as const : null,
-    ([url]) => labFetcher<CapabilitiesResponse>(url),
+    ([url]) => workspaceFetcher<CapabilitiesResponse>(url),
   );
   const { data: detailData, error: detailError } = useSWR<DetailResponse>(
     user && agentId ? [`/api/agents/${encodeURIComponent(agentId)}`, user.id] as const : null,
-    ([url]) => labFetcher<DetailResponse>(url),
+    ([url]) => workspaceFetcher<DetailResponse>(url),
   );
 
   if (!ready) return <StudioLoading />;
@@ -82,13 +82,13 @@ export function StudioPage() {
   if (!user) {
     return (
       <Suspense fallback={<StudioLoading />}>
-        <LabAuthPanel returnTo={agentId ? `/studio/${encodeURIComponent(agentId)}` : '/studio'} />
+        <WorkspaceAuthPanel returnTo={agentId ? `/studio/${encodeURIComponent(agentId)}` : '/studio'} />
       </Suspense>
     );
   }
 
   if (capabilitiesError) {
-    const unavailable = capabilitiesError instanceof LabApiError && capabilitiesError.status === 404;
+    const unavailable = capabilitiesError instanceof WorkspaceApiError && capabilitiesError.status === 404;
     return (
       <div className="lab-home studio-page">
         <StudioHeader user={user} />
@@ -116,7 +116,7 @@ export function StudioPage() {
           <h1 className="type-heading-2">Agent editor</h1>
           {detailError ? (
             <div className="studio-unavailable">
-              <p>{detailError instanceof LabApiError && detailError.status === 404
+              <p>{detailError instanceof WorkspaceApiError && detailError.status === 404
                 ? 'Agent not found. It may have been archived, or it belongs to another workspace.'
                 : detailError instanceof Error ? detailError.message : 'This agent could not be loaded.'}
               </p>

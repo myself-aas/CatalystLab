@@ -1,5 +1,5 @@
-import type { LabFiles } from './labTemplates';
-import { cssWithVariable } from './labTemplates';
+import type { ProjectFiles } from './workspaceTemplates';
+import { cssWithVariable } from './workspaceTemplates';
 
 export type VisualEditProperty = 'text' | 'surface' | 'padding' | 'radius';
 export interface VisualEditInput { nodeId: string; property: VisualEditProperty; value: string }
@@ -12,7 +12,7 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 }
 
-export function applyVisualEdit(files: LabFiles, input: VisualEditInput): LabFiles {
+export function applyVisualEdit(files: ProjectFiles, input: VisualEditInput): ProjectFiles {
   if (input.property === 'text') {
     const tag = TEXT_TARGETS[input.nodeId];
     const source = files['/App.js'];

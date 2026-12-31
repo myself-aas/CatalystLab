@@ -1,11 +1,11 @@
-import type { BuildMode } from './labBuildModes';
+import type { BuildMode } from './workspaceBuildModes';
 
-interface LabBuildModeControlProps {
+interface BuildModeControlProps {
   mode: BuildMode;
   onModeChange: (mode: BuildMode) => void;
 }
 
-export function LabBuildModeControl({ mode, onModeChange }: LabBuildModeControlProps) {
+export function BuildModeControl({ mode, onModeChange }: BuildModeControlProps) {
   return (
     <div className="lab-build-mode-control">
       <div className="lab-build-mode-switch" role="group" aria-label="Builder mode">

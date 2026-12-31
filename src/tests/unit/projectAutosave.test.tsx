@@ -1,17 +1,17 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LabApiError, labFetcher, labMutation } from '../../pages/labApi';
-import type { LabProject } from '../../pages/labTypes';
+import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
+import type { WorkspaceProject } from '../../pages/workspaceTypes';
 import { useProjectAutosave } from '../../pages/useProjectAutosave';
 
-vi.mock('../../pages/labApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../pages/labApi')>();
-  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+vi.mock('../../pages/workspaceApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/workspaceApi')>();
+  return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 
-const project: LabProject = { id: 'project', name: 'Original', framework: 'react-vite', revision: 1, files: { '/App.js': 'original' }, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
-const mutation = vi.mocked(labMutation);
-const fetcher = vi.mocked(labFetcher);
+const project: WorkspaceProject = { id: 'project', name: 'Original', framework: 'react-vite', revision: 1, files: { '/App.js': 'original' }, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
+const mutation = vi.mocked(workspaceMutation);
+const fetcher = vi.mocked(workspaceFetcher);
 const response = (revision: number) => ({ project: { ...project, revision } });
 
 beforeEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('project autosave', () => {
   it('serializes edits made during an in-flight save and uses the returned revision', async () => {
-    let finishFirst!: (value: { project: LabProject }) => void;
+    let finishFirst!: (value: { project: WorkspaceProject }) => void;
     mutation.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
     mutation.mockResolvedValueOnce(response(3));
     const onSaved = vi.fn();
@@ -87,7 +87,7 @@ describe('project autosave', () => {
   });
 
   it('surfaces revision conflicts and overwrites only after an explicit choice', async () => {
-    mutation.mockRejectedValueOnce(new LabApiError('conflict', 409));
+    mutation.mockRejectedValueOnce(new WorkspaceApiError('conflict', 409));
     mutation.mockResolvedValueOnce(response(4));
     fetcher.mockResolvedValueOnce(response(3));
     const { result } = renderHook(() => useProjectAutosave('owner', project, vi.fn()));

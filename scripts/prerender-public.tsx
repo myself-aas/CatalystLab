@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PublicFooter, PublicHeader } from '../src/components/PublicChrome';
 import { adsTxtFor, htmlMetadataFor, NOT_FOUND_ROUTE, PRIVATE_ROUTES, PUBLIC_ROUTES, robotsTxt, sitemapXml } from '../src/config/site';
 import { PUBLIC_ARTICLES } from '../src/content/publicArticles';
-import { LabAuthPanel } from '../src/pages/LabAuthPanel';
+import { WorkspaceAuthPanel } from '../src/pages/WorkspaceAuthPanel';
 import { NotFoundPage } from '../src/pages/NotFoundPage';
 import { PrivacyPage } from '../src/pages/PrivacyPage';
 import { TermsPage } from '../src/pages/TermsPage';
@@ -34,7 +34,7 @@ function shell(route: string, content: ReactNode, workspace = false): string {
 }
 
 function contentFor(route: string): ReactNode {
-  if (route === '/') return <LabAuthPanel />;
+  if (route === '/') return <WorkspaceAuthPanel />;
   if (route === '/blog') return <BlogIndex />;
   if (route === '/about') return <AboutContent />;
   if (route === '/contact') return <ContactContent />;

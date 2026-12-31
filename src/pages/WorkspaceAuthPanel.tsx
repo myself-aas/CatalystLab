@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LabIcon } from '../components/LabIcon';
+import { AppIcon } from '../components/AppIcon';
 import { MobileMenuButton, useMobileMenu } from '../components/MobileMenu';
 import { isSupabaseConfigured, prefersGoogleRedirect } from '../lib/supabaseConfig';
 import { PASSWORD_HINT, authErrorCode, emailDomainSuggestion, emailFieldError, passwordFieldError, trackAuthEvent, type AuthField, type AuthFieldError, type AuthFieldErrors, type AuthMethod, type AuthMode } from '../lib/authForm';
-import { LAB_STARTER_TEMPLATES, type LabStarterTemplateId } from './labStarterTemplates';
-import { clearOAuthRedirectDestination, labDestination, rememberOAuthRedirectDestination, type OAuthProvider } from './labNavigation';
+import { WORKSPACE_STARTER_TEMPLATES, type WorkspaceStarterTemplateId } from './workspaceStarterTemplates';
+import { clearOAuthRedirectDestination, workspaceDestination, rememberOAuthRedirectDestination, type OAuthProvider } from './workspaceNavigation';
 import { trapDialogFocus } from './dialogFocus';
 import { PasswordChecklist, SignUpFlow } from '../components/ui/sign-up-flow';
 import { BrandLockup } from '../components/PublicChrome';
@@ -17,7 +17,7 @@ type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'rese
 type AuthTextField = HTMLElement & { value: string; select?: () => void };
 const UNAVAILABLE = 'Account services are temporarily unavailable. Please try again shortly.';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/workspace', closeTo = '/', initialError = '', recoveryReady = false }: { initialMode?: AuthMode; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string; recoveryReady?: boolean }) {
+export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/workspace', closeTo = '/', initialError = '', recoveryReady = false }: { initialMode?: AuthMode; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string; recoveryReady?: boolean }) {
   const mode = initialMode;
   const location = useLocation();
   const [email, setEmail] = useState(() => typeof location.state?.authEmail === 'string' ? location.state.authEmail.slice(0, 254) : '');
@@ -46,7 +46,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const menu = useMobileMenu();
   const navigate = useNavigate();
   const supabaseEnabled = isSupabaseConfigured();
-  const destination = labDestination(returnTo);
+  const destination = workspaceDestination(returnTo);
   const modeState = () => ({ returnTo: destination, ...(email.trim() ? { authEmail: email.trim() } : {}) });
   const passwordMinimum = mode === 'sign-up' || view === 'reset-update';
 
@@ -247,7 +247,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     return trapDialogFocus(dialogRef.current, closeButtonRef.current, closeAuth);
   }, [authOpen, closeAuth]);
 
-  function beginBuild(briefOverride = brief.trim(), templateId: LabStarterTemplateId = 'designer-portfolio') {
+  function beginBuild(briefOverride = brief.trim(), templateId: WorkspaceStarterTemplateId = 'designer-portfolio') {
     const trimmedBrief = briefOverride.trim();
     try {
       if (trimmedBrief) sessionStorage.setItem('clab.pendingBrief', trimmedBrief);
@@ -490,7 +490,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   ) : undefined;
   const authCard = (
       <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
-        <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
+        <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><AppIcon name="close" /></button>
         <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></div>
         <p className="kicker kicker--amber">clab / Workspace</p>
 
@@ -502,7 +502,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
               methods={['email']}
               providers={[
                 { id: 'google', label: 'Google', className: 'lab-auth-google', busy: oauthBusy === 'google' },
-                { id: 'github', label: 'GitHub', className: 'lab-auth-github', icon: <LabIcon name="github" size={18} />, busy: oauthBusy === 'github' },
+                { id: 'github', label: 'GitHub', className: 'lab-auth-github', icon: <AppIcon name="github" size={18} />, busy: oauthBusy === 'github' },
               ]}
               onProvider={(id) => void submitWithOAuth(id as OAuthProvider)}
               email={email}
@@ -592,7 +592,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                       onBlur={() => fieldBlur('password', password)}
                       oninput={(event) => changeField('password', (event.target as AuthTextField).value)}
                     >
-                      <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><LabIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
+                      <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
                     </md-outlined-text-field>
                     {fieldErrors.password && <span className="sr-only" aria-hidden="true">{fieldErrors.password.message}</span>}
                     <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>
@@ -603,7 +603,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                 {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
                 <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
                   {busy ? 'Please wait…' : view === 'reset-request' ? 'Send reset link' : 'Update password'}
-                  <LabIcon name="arrow_forward" slot="icon" />
+                  <AppIcon name="arrow_forward" slot="icon" />
                 </md-filled-button></div>
               </form>
             )}
@@ -624,7 +624,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           </>
         )}
 
-        {view === 'auth' && <p className="lab-auth-trust"><LabIcon name="shield_lock" /><span>No credit card required.</span></p>}
+        {view === 'auth' && <p className="lab-auth-trust"><AppIcon name="shield_lock" /><span>No credit card required.</span></p>}
         {view === 'auth' ? (
           <p className="lab-auth-switch">{mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}<Link to={mode === 'sign-in' ? '/signup' : '/login'} state={modeState()}>{mode === 'sign-in' ? 'Create an account' : 'Sign in'}</Link></p>
         ) : (
@@ -649,7 +649,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
         <div className="lab-auth-header-actions">
           <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>
             <span>Try now</span>
-            <LabIcon name="arrow_forward" />
+            <AppIcon name="arrow_forward" />
           </Link>
         </div>
         <MobileMenuButton controls="lab-landing-navigation" open={menu.open} buttonRef={menu.buttonRef} onClick={menu.toggle} />
@@ -677,7 +677,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
             placeholder="A portfolio for a photographer who loves quiet colors…"
             maxLength={1200}
             features={{ attachments: false, voice: false, search: false, think: false, canvas: false }}
-            leadingActions={<span className="lab-brief-chip"><LabIcon name="code" /> React workspace</span>}
+            leadingActions={<span className="lab-brief-chip"><AppIcon name="code" /> React workspace</span>}
           />
           <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
         </form>
@@ -690,7 +690,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           </div>
           <div className="lab-preview-body">
             <div className="lab-preview-code" aria-hidden="true">
-              <div className="lab-preview-file"><LabIcon name="code" /> App.js</div>
+              <div className="lab-preview-file"><AppIcon name="code" /> App.js</div>
               <p><span>01</span><i>import</i> React <i>from</i> <b>'react'</b></p>
               <p><span>02</span></p>
               <p><span>03</span><i>export default function</i> App() {'{'}</p>
@@ -707,7 +707,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
               <span className="lab-canvas-selection" />
             </div>
           </div>
-          <div className="lab-preview-caption"><span><LabIcon name="ads_click" /> Select an element to edit</span><span>Live preview · Autosave</span></div>
+          <div className="lab-preview-caption"><span><AppIcon name="ads_click" /> Select an element to edit</span><span>Live preview · Autosave</span></div>
         </div>
       </section>
 
@@ -717,9 +717,9 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           <h2 id="workflow-title">Keep the making part simple.</h2>
         </div>
         <div className="lab-workflow-grid">
-          <article><span>01</span><LabIcon name="tune" /><h3>Bring a brief</h3><p>Start with a thought, a sketch in words, or a project you want to explore.</p></article>
-          <article><span>02</span><LabIcon name="code" /><h3>Build in the open</h3><p>Edit a working React starter and see each change in an isolated live preview.</p></article>
-          <article><span>03</span><LabIcon name="tune" /><h3>Refine as you go</h3><p>Select marked elements, adjust their styles, and keep your revisions saved.</p></article>
+          <article><span>01</span><AppIcon name="tune" /><h3>Bring a brief</h3><p>Start with a thought, a sketch in words, or a project you want to explore.</p></article>
+          <article><span>02</span><AppIcon name="code" /><h3>Build in the open</h3><p>Edit a working React starter and see each change in an isolated live preview.</p></article>
+          <article><span>03</span><AppIcon name="tune" /><h3>Refine as you go</h3><p>Select marked elements, adjust their styles, and keep your revisions saved.</p></article>
         </div>
       </section>
 
@@ -729,7 +729,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           <h2 id="starting-title">Start with a direction.</h2>
         </div>
         <div className="lab-example-grid">
-          {LAB_STARTER_TEMPLATES.map((template, index) => (
+          {WORKSPACE_STARTER_TEMPLATES.map((template, index) => (
             <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
               <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
                 <span className="starter-preview-window">
@@ -739,7 +739,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
                   {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
                 </span>
               </span>
-              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="lab-example-description">{template.description}</span>{' '}<span className="lab-example-action">Use this starter <LabIcon name="arrow_forward" /></span></span>
+              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="lab-example-description">{template.description}</span>{' '}<span className="lab-example-action">Use this starter <AppIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
@@ -747,7 +747,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
 
       <section className="lab-landing-guides" aria-labelledby="landing-guides-title">
         <div><p className="lab-landing-eyebrow">A little help when you need it</p><h2 id="landing-guides-title">Learn the workbench as you go.</h2><p>Read practical guides for choosing a starter, understanding visual edits and recovering unsaved work. They explain what the current workspace can do and where its limits are.</p></div>
-        <div><Link to="/blog/first-react-project">Build your first React project <LabIcon name="arrow_forward" /></Link><Link to="/blog/visual-inspector">Edit styles without losing your CSS <LabIcon name="arrow_forward" /></Link><Link to="/blog">Browse all guides <LabIcon name="arrow_forward" /></Link></div>
+        <div><Link to="/blog/first-react-project">Build your first React project <AppIcon name="arrow_forward" /></Link><Link to="/blog/visual-inspector">Edit styles without losing your CSS <AppIcon name="arrow_forward" /></Link><Link to="/blog">Browse all guides <AppIcon name="arrow_forward" /></Link></div>
       </section>
 
       <BeamWordmarkFooter
@@ -783,8 +783,8 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           },
         ]}
         socials={[
-          { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <LabIcon name="github" size={18} />, external: true },
-          { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <LabIcon name="mail" size={18} /> },
+          { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <AppIcon name="github" size={18} />, external: true },
+          { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <AppIcon name="mail" size={18} /> },
         ]}
         copyright={<>© {new Date().getFullYear()} CatalystLab · clab Agent Platform</>}
       />

@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import type { User } from '@supabase/auth-js';
-import { LabIcon } from '../../components/LabIcon';
+import { AppIcon } from '../../components/AppIcon';
 import { AGENT_TEMPLATES, type AgentTemplate } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import type { AgentSummary } from '../../agents/apiTypes';
-import { labFetcher, labMutation } from '../labApi';
+import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 
 interface AgentsResponse { ok: boolean; agents: AgentSummary[] }
 interface CreatedResponse { ok: boolean; agent: { id: string } }
@@ -24,7 +24,7 @@ export function AgentList({ user }: { user: User }) {
   const navigate = useNavigate();
   const { data, error, isLoading, mutate } = useSWR<AgentsResponse>(
     ['/api/agents', user.id] as const,
-    ([url]) => labFetcher<AgentsResponse>(url),
+    ([url]) => workspaceFetcher<AgentsResponse>(url),
   );
   const [pageError, setPageError] = useState('');
   const [creatingId, setCreatingId] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function AgentList({ user }: { user: User }) {
     setCreatingId(template.id);
     setPageError('');
     try {
-      const response = await labMutation<CreatedResponse>('/api/agents', 'POST', { templateId: template.id });
+      const response = await workspaceMutation<CreatedResponse>('/api/agents', 'POST', { templateId: template.id });
       navigate(`/studio/${encodeURIComponent(response.agent.id)}`);
     } catch (caught) {
       setPageError(caught instanceof Error ? caught.message : 'Agent could not be created.');
@@ -49,7 +49,7 @@ export function AgentList({ user }: { user: User }) {
     setArchivingId(id);
     setPageError('');
     try {
-      await labMutation<void>(`/api/agents/${encodeURIComponent(id)}/archive`, 'POST', {});
+      await workspaceMutation<void>(`/api/agents/${encodeURIComponent(id)}/archive`, 'POST', {});
       setConfirmArchiveId(null);
       await mutate();
     } catch (caught) {
@@ -109,7 +109,7 @@ export function AgentList({ user }: { user: User }) {
         <p className="studio-loading-copy" role="status">Loading agents…</p>
       ) : error ? (
         <div className="lab-empty-state">
-          <LabIcon name="cloud_off" />
+          <AppIcon name="cloud_off" />
           <h3>Agents aren&apos;t available yet</h3>
           <p>{error instanceof Error ? error.message : 'Agents could not be loaded.'}</p>
         </div>
@@ -145,7 +145,7 @@ export function AgentList({ user }: { user: User }) {
         </div>
       ) : (
         <div className="lab-empty-state">
-          <LabIcon name="hub" />
+          <AppIcon name="hub" />
           <h3>No agents yet.</h3>
           <p>Start from a template above, then shape the workflow and run a simulation.</p>
         </div>

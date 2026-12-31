@@ -1,13 +1,13 @@
-import type { LabFiles } from './labTemplates';
+import type { ProjectFiles } from './workspaceTemplates';
 
 export type RevisionSource = 'manual' | 'ai' | 'restore' | 'import';
 
-export interface LabProjectRevision {
+export interface ProjectRevision {
   id: string;
   projectId: string;
   revision: number;
   name: string;
-  files: LabFiles;
+  files: ProjectFiles;
   source: RevisionSource;
   createdAt: string;
 }
@@ -19,7 +19,7 @@ export interface RevisionFileChange {
   kind: 'added' | 'removed' | 'changed';
 }
 
-export function compareRevisionFiles(before: LabFiles, after: LabFiles): RevisionFileChange[] {
+export function compareRevisionFiles(before: ProjectFiles, after: ProjectFiles): RevisionFileChange[] {
   const paths = new Set([...Object.keys(before), ...Object.keys(after)]);
   return [...paths]
     .sort()
@@ -43,15 +43,15 @@ export class StaleProjectRevisionError extends Error {
   }
 }
 
-export function restoreLabRevision(revision: Pick<LabProjectRevision, 'name' | 'files'>, currentRevision: number): { name: string; files: LabFiles; revision: number; activePath: string } {
+export function restoreProjectRevision(revision: Pick<ProjectRevision, 'name' | 'files'>, currentRevision: number): { name: string; files: ProjectFiles; revision: number; activePath: string } {
   const files = structuredClone(revision.files);
   const activePath = Object.keys(files)[0] ?? '/App.js';
   return { name: revision.name, files, revision: currentRevision + 1, activePath };
 }
 
-export function prepareRevisionRestore<T extends { name: string; files: LabFiles; revision: number }>(
+export function prepareRevisionRestore<T extends { name: string; files: ProjectFiles; revision: number }>(
   current: T,
-  target: Pick<LabProjectRevision, 'name' | 'files'>,
+  target: Pick<ProjectRevision, 'name' | 'files'>,
   expectedRevision: number,
 ): T {
   if (current.revision !== expectedRevision) throw new StaleProjectRevisionError();

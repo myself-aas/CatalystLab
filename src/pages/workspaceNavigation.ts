@@ -1,10 +1,10 @@
 const WORKSPACE_DESTINATION = /^\/(?:workspace|studio)(?:\/[A-Za-z0-9_-]+)?$/;
 
-export function labDestination(value: unknown): string {
+export function workspaceDestination(value: unknown): string {
   return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/workspace';
 }
 
-export function labCloseDestination(value: unknown): string {
+export function workspaceCloseDestination(value: unknown): string {
   return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/';
 }
 
@@ -27,7 +27,7 @@ function readSessionValue(key: string): string | null {
 export function rememberOAuthRedirectDestination(value: unknown, mode?: 'sign-in' | 'sign-up', provider: OAuthProvider = 'google'): void {
   try {
     if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem(OAUTH_REDIRECT_RETURN_TO, labDestination(value));
+      window.sessionStorage.setItem(OAUTH_REDIRECT_RETURN_TO, workspaceDestination(value));
       window.sessionStorage.setItem(OAUTH_REDIRECT_PROVIDER, provider);
       if (mode) window.sessionStorage.setItem(OAUTH_REDIRECT_MODE, mode);
       else window.sessionStorage.removeItem(OAUTH_REDIRECT_MODE);
@@ -54,7 +54,7 @@ export function oauthRedirectProvider(): OAuthProvider | null {
 
 export function oauthRedirectDestination(): string | null {
   const value = readSessionValue(OAUTH_REDIRECT_RETURN_TO) ?? readSessionValue(GOOGLE_REDIRECT_RETURN_TO);
-  return value ? labDestination(value) : null;
+  return value ? workspaceDestination(value) : null;
 }
 
 export function clearOAuthRedirectDestination(): void {

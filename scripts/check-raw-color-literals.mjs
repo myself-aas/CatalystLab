@@ -17,13 +17,13 @@ const TS_BASELINE = 0;
 const CSS_BASELINES = {
   'apps/cloudflare-ai-chat/src/styles.css': 0,
   'src/index.css': 0,
-  'src/pages/lab-capabilities.css': 0,
-  'src/pages/lab-history.css': 0,
-  'src/pages/lab-prompt-composer.css': 0,
-  'src/pages/lab-prompt-proposal.css': 0,
-  'src/pages/lab.css': 0,
+  'src/pages/workspace-capabilities.css': 0,
+  'src/pages/workspace-history.css': 0,
+  'src/pages/workspace-prompt-composer.css': 0,
+  'src/pages/workspace-prompt-proposal.css': 0,
+  'src/pages/workspace.css': 0,
 };
-const EXEMPT = /(?:^|\/)src\/(?:lib\/emailService\.ts|pages\/labStarterTemplates\.ts)$/;
+const EXEMPT = /(?:^|\/)src\/(?:lib\/emailService\.ts|pages\/workspaceStarterTemplates\.ts)$/;
 const HEX = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/gi;
 const TS_HEX = /(?<!&)#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3})\b(?!:)/gi;
 const FUNCTION = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi;

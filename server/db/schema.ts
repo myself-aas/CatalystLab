@@ -1,6 +1,6 @@
 import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 
-export type LabFramework = 'react-vite' | 'nextjs' | 'angular';
+export type ProjectFramework = 'react-vite' | 'nextjs' | 'angular';
 
 /** Explicit, operator-managed links for pre-Supabase project ownership. Never populated from client input. */
 export const authOwnerAliases = pgTable('auth_owner_aliases', {
@@ -14,7 +14,7 @@ export const projects = pgTable(
     id: text('id').primaryKey(),
     userId: text('user_id').notNull(),
     name: varchar('name', { length: 80 }).notNull(),
-    framework: varchar('framework', { length: 24 }).$type<LabFramework>().notNull(),
+    framework: varchar('framework', { length: 24 }).$type<ProjectFramework>().notNull(),
     files: jsonb('files').$type<Record<string, string>>().notNull(),
     revision: integer('revision').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -23,7 +23,7 @@ export const projects = pgTable(
   (table) => [index('projects_user_updated_at_idx').on(table.userId, table.updatedAt)],
 );
 
-export type LabProjectRevisionSource = 'manual' | 'ai' | 'restore' | 'import';
+export type ProjectRevisionSource = 'manual' | 'ai' | 'restore' | 'import';
 
 export const projectRevisions = pgTable(
   'project_revisions',
@@ -34,7 +34,7 @@ export const projectRevisions = pgTable(
     revision: integer('revision').notNull(),
     name: varchar('name', { length: 80 }).notNull(),
     files: jsonb('files').$type<Record<string, string>>().notNull(),
-    source: varchar('source', { length: 16 }).$type<LabProjectRevisionSource>().notNull(),
+    source: varchar('source', { length: 16 }).$type<ProjectRevisionSource>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

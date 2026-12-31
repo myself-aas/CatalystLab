@@ -1,9 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { exportProjectArchive, importProjectArchive, validateArchiveReferenceUrl, validateArchiveEntries } from '@/pages/projectArchive';
-import type { LabProject } from '@/pages/labTypes';
+import type { WorkspaceProject } from '@/pages/workspaceTypes';
 
-const project: LabProject = {
+const project: WorkspaceProject = {
   id: 'project-1', name: 'Test portfolio', framework: 'react-vite', revision: 3,
   createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z',
   files: { '/App.js': 'export default function App(){return <h1>Hello</h1>}', '/styles.css': 'h1 { color: navy; }' },

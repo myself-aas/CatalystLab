@@ -4,15 +4,15 @@
  * masks), an optional 6-digit code step (paste, autofill, resend timer, attempt
  * limit), a password step with a strength checklist, and a success step, with
  * smooth step transitions. The backend is bring-your-own-promises: every service
- * call is a prop, so CatalystLab wires Supabase email/OAuth through LabAuthPanel
+ * call is a prop, so CatalystLab wires Supabase email/OAuth through WorkspaceAuthPanel
  * and only enables the methods its deployment actually configures.
  *
  * Colors are semantic tokens from src/index.css (styles live with the other auth
- * styles in src/pages/lab.css); this file holds no raw color literals.
+ * styles in src/pages/workspace.css); this file holds no raw color literals.
  */
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { Check } from 'lucide-react';
-import { LabIcon } from '../LabIcon';
+import { AppIcon } from '../AppIcon';
 import { PASSWORD_HINT, emailFieldError, passwordChecklist, passwordFieldError, type AuthFieldError } from '../../lib/authForm';
 
 export type SignUpFlowMethod = 'email' | 'phone';
@@ -511,7 +511,7 @@ export function SignUpFlow({
           <div className="lab-auth-submit">
             <md-filled-button type="button" disabled={disabled} aria-describedby={disabled && unavailableId ? unavailableId : undefined} onClick={() => onSuccessAction?.()}>
               {successActionLabel}
-              <LabIcon name="arrow_forward" slot="icon" />
+              <AppIcon name="arrow_forward" slot="icon" />
             </md-filled-button>
           </div>
         </div>
@@ -551,7 +551,7 @@ export function SignUpFlow({
             {step === 'contact' && method === 'email' && onSendEmailCode && (
               <div className="sign-up-flow__email-code">
                 <button type="button" className="btn btn--block sign-up-flow__email-code-button" disabled={disabled || busy || submitting} aria-describedby={disabled && unavailableId ? unavailableId : undefined} onClick={() => void continueWithEmailCode()}>
-                  <LabIcon name="mail" size={18} />
+                  <AppIcon name="mail" size={18} />
                   Continue with email code
                 </button>
                 <p className="sign-up-flow__email-code-hint">We’ll email you a code and a magic link — no password needed.</p>
@@ -571,7 +571,7 @@ export function SignUpFlow({
                     onClick={() => setCountryMenuOpen((open) => !open)}
                   >
                     +{country.dial}
-                    <LabIcon name="arrow_forward" size={14} />
+                    <AppIcon name="arrow_forward" size={14} />
                   </button>
                   <md-outlined-text-field
                     ref={phoneRef}
@@ -702,7 +702,7 @@ export function SignUpFlow({
                       else { setLocalPassword(value); setCodeError(''); }
                     }}
                   >
-                    <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><LabIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
+                    <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
                   </md-outlined-text-field>
                   {passwordIssue && <span className="sr-only" aria-hidden="true">{passwordIssue.message}</span>}
                   {passwordMinimum && <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>}
@@ -719,14 +719,14 @@ export function SignUpFlow({
             <div className="lab-auth-submit">
               <md-filled-button type="submit" disabled={disabled || submitting || code.length !== codeSize || codeLocked} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
                 {submitting ? 'Please wait…' : 'Verify'}
-                <LabIcon name="arrow_forward" slot="icon" />
+                <AppIcon name="arrow_forward" slot="icon" />
               </md-filled-button>
             </div>
           ) : (
             <div className="lab-auth-submit">
               <md-filled-button type="submit" disabled={disabled || busy || submitting || anyProviderBusy} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
                 {submitLabel}
-                <LabIcon name="arrow_forward" slot="icon" />
+                <AppIcon name="arrow_forward" slot="icon" />
               </md-filled-button>
             </div>
           )}

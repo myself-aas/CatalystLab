@@ -1,6 +1,6 @@
 import { Link, NavLink } from 'react-router-dom';
 import { PROJECT_REPOSITORY, SUPPORT_MAILBOX } from '../config/site';
-import { LabIcon } from './LabIcon';
+import { AppIcon } from './AppIcon';
 import { MobileMenuButton, useMobileMenu } from './MobileMenu';
 import { BeamWordmarkFooter } from './ui/beam-wordmark-footer';
 
@@ -58,8 +58,8 @@ export function PublicFooter() {
         },
       ]}
       socials={[
-        { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <LabIcon name="github" size={18} />, external: true },
-        { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <LabIcon name="mail" size={18} /> },
+        { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <AppIcon name="github" size={18} />, external: true },
+        { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <AppIcon name="mail" size={18} /> },
       ]}
       copyright={<>© {new Date().getFullYear()} CatalystLab · clab Agent Platform</>}
       footnote="Private projects · Revisioned autosave · Sandboxed live preview"

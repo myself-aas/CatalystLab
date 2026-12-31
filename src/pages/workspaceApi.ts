@@ -1,7 +1,7 @@
-export class LabApiError extends Error {
+export class WorkspaceApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
-    this.name = 'LabApiError';
+    this.name = 'WorkspaceApiError';
   }
 }
 
@@ -18,19 +18,19 @@ async function supabaseAuthorizationHeader(): Promise<Record<string, string>> {
   }
 }
 
-export async function labFetcher<T>(url: string): Promise<T> {
+export async function workspaceFetcher<T>(url: string): Promise<T> {
   const response = await fetch(url, {
     credentials: 'same-origin',
     headers: await supabaseAuthorizationHeader(),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new LabApiError(typeof body.error === 'string' ? body.error : 'Workspace request failed.', response.status);
+    throw new WorkspaceApiError(typeof body.error === 'string' ? body.error : 'Workspace request failed.', response.status);
   }
   return response.json() as Promise<T>;
 }
 
-export async function labMutation<T>(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+export async function workspaceMutation<T>(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',
@@ -39,7 +39,7 @@ export async function labMutation<T>(url: string, method: 'POST' | 'PUT' | 'DELE
   });
   if (!response.ok) {
     const result = await response.json().catch(() => ({}));
-    throw new LabApiError(typeof result.error === 'string' ? result.error : 'Workspace change could not be saved.', response.status);
+    throw new WorkspaceApiError(typeof result.error === 'string' ? result.error : 'Workspace change could not be saved.', response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

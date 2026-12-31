@@ -9,7 +9,7 @@ type PromptContext = {
 
 async function loadCreatePromptContext() {
   const modules = import.meta.glob<{ createPromptContext: (input: PromptContext) => Promise<PromptContext> }>(
-    '../../pages/labBuildModes.ts',
+    '../../pages/workspaceBuildModes.ts',
     { eager: true },
   );
   const module = Object.values(modules)[0];
