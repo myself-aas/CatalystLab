@@ -5,7 +5,10 @@ import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { deterministicCompiler } from '../../agents/compiler';
-import type { AgentDetail, AgentSummary, CompileRequest } from '../../agents/apiTypes';
+import type {
+  AgentDetail, AgentProfileSummary, AgentSummary, CompileRequest, ProfilePinSummary,
+  ProfilePinPurpose, ProfileVersionSummary, RunDetail,
+} from '../../agents/apiTypes';
 import type { AgentManifest } from '../../agents/manifest';
 import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
 import { StudioPage } from '../../pages/studio/StudioPage';
@@ -39,6 +42,21 @@ interface FakeServer {
   createdDetail: AgentDetail | null;
   failNextCompile: boolean;
   agents: AgentSummary[];
+  profiles: AgentProfileSummary[];
+  profileVersions: Map<string, ProfileVersionSummary[]>;
+  pins: Map<string, ProfilePinSummary[]>;
+  runBodies: Record<string, unknown>[];
+  createdRun: RunDetail | null;
+}
+
+interface ProfileSeed {
+  name: string;
+  description: string;
+  versions?: number;
+}
+
+function seedDigest(n: number): string {
+  return n.toString(16).padStart(64, '0');
 }
 
 function supportManifest(): AgentManifest {
@@ -67,7 +85,7 @@ function conflictError(): WorkspaceApiError {
 function installFakeServer(
   detail: AgentDetail,
   versions: FakeServer['versions'],
-  options: { compiler?: boolean } = {},
+  options: { compiler?: boolean; profiles?: ProfileSeed[] } = {},
 ) {
   server = {
     detail,
@@ -81,7 +99,45 @@ function installFakeServer(
     createdDetail: null,
     failNextCompile: false,
     agents: [],
+    profiles: [],
+    profileVersions: new Map(),
+    pins: new Map(),
+    runBodies: [],
+    createdRun: null,
   };
+  let digestCounter = 0;
+  const nextDigest = () => seedDigest(++digestCounter);
+  for (const [index, seed] of (options.profiles ?? []).entries()) {
+    const profileId = `profile-${index + 1}`;
+    const versionRows: ProfileVersionSummary[] = [];
+    let latestVersionId: string | null = null;
+    for (let v = 1; v <= (seed.versions ?? 0); v++) {
+      const id = `pv-${profileId}-${v}`;
+      latestVersionId = id;
+      versionRows.push({
+        id,
+        profileId,
+        version: v,
+        workerType: 'in-process-simulation',
+        modelProvider: 'deterministic',
+        modelId: 'deterministic',
+        agentVersion: Math.max(1, ...versions.map((entry) => entry.version)),
+        manifestDigest: nextDigest(),
+        configSha256: nextDigest(),
+        createdAt: '2026-12-30T02:00:00.000Z',
+      });
+    }
+    server.profiles.push({
+      id: profileId,
+      agentId: 'agent-1',
+      name: seed.name,
+      description: seed.description,
+      latestVersionId,
+      createdAt: '2026-12-30T01:30:00.000Z',
+    });
+    server.profileVersions.set(profileId, versionRows);
+    server.pins.set(profileId, []);
+  }
 
   fetcher.mockImplementation((async (url: string) => {
     if (url === '/api/agents/capabilities') {
@@ -92,6 +148,16 @@ function installFakeServer(
     if (url === '/api/agents') return { ok: true, agents: server.agents };
     if (url === '/api/agents/agent-1') return { ok: true, agent: server.detail };
     if (url === '/api/agents/agent-1/versions') return { ok: true, versions: server.versions };
+    if (url === '/api/agents/agent-1/profiles') return { ok: true, profiles: server.profiles };
+    const profileVersionsMatch = /^\/api\/agents\/agent-1\/profiles\/([^/]+)\/versions$/.exec(url);
+    if (profileVersionsMatch) return { ok: true, versions: server.profileVersions.get(profileVersionsMatch[1]) ?? [] };
+    const profilePinsMatch = /^\/api\/agents\/agent-1\/profiles\/([^/]+)\/pins$/.exec(url);
+    if (profilePinsMatch) return { ok: true, pins: server.pins.get(profilePinsMatch[1]) ?? [] };
+    if (url === '/api/agents/agent-1/runs') {
+      return { ok: true, runs: server.createdRun ? [{ ...server.createdRun, events: undefined }] : [] };
+    }
+    const runDetailMatch = /^\/api\/agents\/agent-1\/runs\/([^/]+)$/.exec(url);
+    if (runDetailMatch && server.createdRun) return { ok: true, run: server.createdRun };
     if (server.createdDetail && url === `/api/agents/${server.createdDetail.id}`) {
       return { ok: true, agent: server.createdDetail };
     }
@@ -130,6 +196,103 @@ function installFakeServer(
       if (!found) throw new WorkspaceApiError('Version not found.', 404);
       server.detail = { ...server.detail, manifest: structuredClone(found.manifest), revision: payload.expectedRevision + 1 };
       return { ok: true, agent: server.detail };
+    }
+    if (method === 'POST' && url === '/api/agents/agent-1/profiles') {
+      const payload = body as { name: string; description: string };
+      const clash = server.profiles.some((p) => p.name.toLowerCase() === payload.name.toLowerCase());
+      if (clash) throw new WorkspaceApiError('A profile with this name already exists.', 409);
+      const profile: AgentProfileSummary = {
+        id: `profile-${server.profiles.length + 1}`,
+        agentId: 'agent-1',
+        name: payload.name,
+        description: payload.description,
+        latestVersionId: null,
+        createdAt: '2026-12-30T03:00:00.000Z',
+      };
+      server.profiles = [...server.profiles, profile];
+      server.profileVersions.set(profile.id, []);
+      server.pins.set(profile.id, []);
+      return { ok: true, profile };
+    }
+    const profileMatch = /^\/api\/agents\/agent-1\/profiles\/([^/]+)$/.exec(url);
+    if (profileMatch && method === 'PUT') {
+      const payload = body as { name: string; description: string };
+      const profile = server.profiles.find((p) => p.id === profileMatch[1]);
+      if (!profile) throw new WorkspaceApiError('Profile not found.', 404);
+      const clash = server.profiles.some((p) => p.id !== profile.id && p.name.toLowerCase() === payload.name.toLowerCase());
+      if (clash) throw new WorkspaceApiError('A profile with this name already exists.', 409);
+      profile.name = payload.name;
+      profile.description = payload.description;
+      return { ok: true, profile: { ...profile } };
+    }
+    if (profileMatch && method === 'DELETE') {
+      server.profiles = server.profiles.filter((p) => p.id !== profileMatch[1]);
+      return { ok: true };
+    }
+    const profileVersionsPost = /^\/api\/agents\/agent-1\/profiles\/([^/]+)\/versions$/.exec(url);
+    if (profileVersionsPost && method === 'POST') {
+      if (server.versions.length === 0) throw new WorkspaceApiError('Publish the agent before snapshotting a profile.', 422);
+      const profileId = profileVersionsPost[1];
+      const existing = server.profileVersions.get(profileId) ?? [];
+      const version: ProfileVersionSummary = {
+        id: `pv-${profileId}-${existing.length + 1}`,
+        profileId,
+        version: existing.length + 1,
+        workerType: 'in-process-simulation',
+        modelProvider: 'deterministic',
+        modelId: 'deterministic',
+        agentVersion: Math.max(...server.versions.map((entry) => entry.version)),
+        manifestDigest: nextDigest(),
+        configSha256: nextDigest(),
+        createdAt: '2026-12-30T03:00:00.000Z',
+      };
+      server.profileVersions.set(profileId, [...existing, version]);
+      const profile = server.profiles.find((p) => p.id === profileId);
+      if (profile) profile.latestVersionId = version.id;
+      return { ok: true, profileVersion: version };
+    }
+    const profilePinsPost = /^\/api\/agents\/agent-1\/profiles\/([^/]+)\/pins$/.exec(url);
+    if (profilePinsPost && method === 'POST') {
+      const payload = body as { versionId: string; purpose: ProfilePinPurpose };
+      const profileId = profilePinsPost[1];
+      const pin: ProfilePinSummary = {
+        id: `pin-${[...server.pins.values()].flat().length + 1}`,
+        profileId,
+        versionId: payload.versionId,
+        purpose: payload.purpose,
+        createdAt: '2026-12-30T03:00:00.000Z',
+      };
+      server.pins.set(profileId, [...(server.pins.get(profileId) ?? []), pin]);
+      return { ok: true, pin };
+    }
+    const profilePinDelete = /^\/api\/agents\/agent-1\/profiles\/([^/]+)\/pins\/([^/]+)$/.exec(url);
+    if (profilePinDelete && method === 'DELETE') {
+      const profileId = profilePinDelete[1];
+      server.pins.set(profileId, (server.pins.get(profileId) ?? []).filter((p) => p.id !== profilePinDelete[2]));
+      return { ok: true };
+    }
+    if (method === 'POST' && url === '/api/agents/agent-1/runs') {
+      const payload = (body ?? {}) as Record<string, unknown>;
+      server.runBodies.push(payload);
+      const allVersions = [...server.profileVersions.values()].flat();
+      const pinned = allVersions.find((v) => v.id === payload.profileVersionId);
+      server.createdRun = {
+        id: 'run-1',
+        agentId: 'agent-1',
+        version: null,
+        profileVersionId: (payload.profileVersionId as string | undefined) ?? null,
+        manifestDigest: pinned?.manifestDigest ?? null,
+        mode: 'simulation',
+        status: 'queued',
+        errorCode: null,
+        errorMessage: null,
+        output: null,
+        startedAt: '2026-12-30T04:00:00.000Z',
+        finishedAt: null,
+        events: [],
+        approval: null,
+      };
+      return { ok: true, run: server.createdRun };
     }
     if (method === 'POST' && url === '/api/agents/compile') {
       const payload = body as CompileRequest;
@@ -819,5 +982,87 @@ describe('conversational edit panel', () => {
     expect(server.compileCalls).toHaveLength(2);
     expect(server.compileCalls[1].answers).toEqual({ tool: 'kb.search' });
     expect(server.compileCalls[1].selectionNodeId).toBeUndefined();
+  });
+});
+
+describe('execution profiles panel', () => {
+  async function profilesRegion(): Promise<HTMLElement> {
+    return screen.findByRole('region', { name: 'Profiles' });
+  }
+
+  it('creates a profile and snapshots the published version with its digest', async () => {
+    renderEditor();
+    const region = await profilesRegion();
+    fireEvent.change(within(region).getByLabelText('New profile name'), { target: { value: 'Booking flow' } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Create profile' }));
+    expect(await within(region).findByText('Booking flow')).toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Snapshot Booking flow' }));
+    expect(await within(region).findByText(/v1 · agent v2/)).toBeInTheDocument();
+    expect(server.profileVersions.get('profile-1')).toHaveLength(1);
+    expect(server.profileVersions.get('profile-1')?.[0]).toMatchObject({ version: 1, agentVersion: 2 });
+  });
+
+  it('surfaces a duplicate-name conflict from the server', async () => {
+    renderEditor();
+    const region = await profilesRegion();
+    const nameInput = within(region).getByLabelText('New profile name');
+    fireEvent.change(nameInput, { target: { value: 'Booking flow' } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Create profile' }));
+    expect(await within(region).findByText('Booking flow')).toBeInTheDocument();
+    fireEvent.change(nameInput, { target: { value: 'booking FLOW' } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Create profile' }));
+    expect(await within(region).findByRole('alert')).toHaveTextContent(/already exists/i);
+  });
+
+  it('disables snapshotting until a version is published', async () => {
+    const manifest = supportManifest();
+    installFakeServer(makeDetail(manifest), [], { profiles: [{ name: 'Booking flow', description: '', versions: 0 }] });
+    server.detail = { ...server.detail, latestVersion: null };
+    renderEditor();
+    const region = await profilesRegion();
+    expect(await within(region).findByText('Booking flow')).toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Snapshot Booking flow' })).toBeDisabled();
+    expect(within(region).getByText(/Publish a version before snapshotting/i)).toBeInTheDocument();
+  });
+
+  it('pins a version as release and unpins it without touching the version', async () => {
+    const manifest = supportManifest();
+    installFakeServer(makeDetail(manifest), [
+      { version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' },
+    ], { profiles: [{ name: 'Booking flow', description: '', versions: 1 }] });
+    renderEditor();
+    const region = await profilesRegion();
+    expect(await within(region).findByText(/v1 · agent v2/)).toBeInTheDocument();
+
+    fireEvent.change(within(region).getByLabelText('Pin purpose'), { target: { value: 'release' } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Pin version' }));
+    expect(await within(region).findByText(/release · v1/)).toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Unpin release v1' }));
+    await waitFor(() => expect(within(region).queryByText(/release · v1/)).not.toBeInTheDocument());
+    expect(within(region).getByText(/v1 · agent v2/)).toBeInTheDocument();
+    expect(server.profileVersions.get('profile-1')).toHaveLength(1);
+  });
+
+  it('renames a profile inline and deletes it only after confirmation', async () => {
+    const manifest = supportManifest();
+    installFakeServer(makeDetail(manifest), [
+      { version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' },
+    ], { profiles: [{ name: 'Booking flow', description: '', versions: 0 }] });
+    renderEditor();
+    const region = await profilesRegion();
+    expect(await within(region).findByText('Booking flow')).toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Rename Booking flow' }));
+    fireEvent.change(within(region).getByLabelText('Profile name'), { target: { value: 'Renamed flow' } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Save name' }));
+    expect(await within(region).findByText('Renamed flow')).toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Delete Renamed flow' }));
+    const confirm = within(region).getByRole('group', { name: 'Confirm deleting Renamed flow' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete profile' }));
+    await waitFor(() => expect(within(region).queryByText('Renamed flow')).not.toBeInTheDocument());
+    expect(server.profiles).toEqual([]);
   });
 });

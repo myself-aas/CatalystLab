@@ -13,6 +13,7 @@ import { DependencyView, MindMapView, TreeView } from './StudioViews';
 import { StudioCommandPalette, type StudioCommand } from './StudioCommandPalette';
 import { useAgentDraft } from './useAgentDraft';
 import { VersionPanel } from './VersionPanel';
+import { ProfilePanel } from './ProfilePanel';
 
 const GraphView = lazy(() => import('./GraphView').then((module) => ({ default: module.GraphView })));
 
@@ -317,6 +318,7 @@ export function AgentEditor({
     <>
       <IssueList draft={draft} />
       <VersionPanel draft={draft} agentId={agent.id} owner={owner} />
+      <ProfilePanel draft={draft} agentId={agent.id} owner={owner} />
     </>
   );
 
