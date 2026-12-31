@@ -429,7 +429,7 @@ async function browserJourney(
   await proposal.waitFor({ timeout: 20000 });
   await act(page.getByRole('button', { name: 'Apply proposed change' }), 'conversation-apply');
   await page.getByRole('list', { name: 'Workflow outline' })
-    .getByText('Approval', { exact: true })
+    .locator('.studio-node-label', { hasText: 'Approval' })
     .waitFor({ timeout: 20000 });
   steps.push('conversation-approval-visible');
   await act(page.getByRole('link', { name: 'Back to agents' }), 'prompt-leg-back-to-list');
