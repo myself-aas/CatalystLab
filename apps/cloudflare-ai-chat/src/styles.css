@@ -7,7 +7,7 @@
   --color-brand-peach: #e76f51;
   --color-bench: var(--color-brand-charcoal);
   --color-bench-deep: #1a3038;
-  --color-bench-raise: #405c68;
+  --color-bench-raise: #2e4653; /* charcoal raised one step; keeps mist-dim text >= 5:1 on it */
   --color-bench-line: #33454f;
   --color-mist: color-mix(in srgb, var(--color-brand-sun) 22%, #ffffff);
   --color-mist-dim: #b4bcc0;

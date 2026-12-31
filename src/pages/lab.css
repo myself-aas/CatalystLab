@@ -574,6 +574,8 @@
 .lab-landing-copy { max-width: 49rem; margin: 0 auto; }
 .lab-landing-eyebrow {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 0.55rem;
   margin: 0;
