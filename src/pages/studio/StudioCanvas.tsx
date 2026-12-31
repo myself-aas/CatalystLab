@@ -594,7 +594,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
                     type="button"
                     data-canvas-port={`${node.id}:${port}`}
                     className="studio-canvas-port"
-                    style={{ top: `calc(50% + ${(index - (ports.length - 1) / 2) * 30}px)` }}
+                    style={{ top: `calc(50% + ${(index - (ports.length - 1) / 2) * 48}px)`, transform: `translateY(-50%) scale(${1 / view.k})` }}
                     aria-label={`Connect from ${node.label} ${port} port`}
                     aria-pressed={connectFrom?.nodeId === node.id && connectFrom.port === port}
                     onPointerDown={(event) => startPortDrag(event, node.id, port)}
