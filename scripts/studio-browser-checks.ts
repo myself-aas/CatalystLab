@@ -597,6 +597,7 @@ async function browserJourney(
           entryResources: performance.getEntriesByType('resource')
             .filter((r) => r.name.includes('/assets/'))
             .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
+          headStyles: [...document.querySelectorAll('style')].slice(0, 5).map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80)),
           regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
           rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
           bodyTextStart: (document.body?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 200),
@@ -1209,6 +1210,9 @@ async function runBrowserVariant(
               }
               continue;
             }
+            if (mutation.target && mutation.target.tagName && mutation.target.tagName.toLowerCase() === 'style' && mutation.addedNodes.length > 0) {
+              console.log('__STYLE_TEXT__ ' + (mutation.target.textContent || '').replace(/\\s+/g, ' ').slice(0, 160));
+            }
             for (const node of mutation.addedNodes) {
               if (node.nodeType !== 1) continue;
               const element = node;
@@ -1366,6 +1370,37 @@ async function runBrowserVariant(
             }
             return originalWrite.apply(this, args);
           };
+        });
+        patch('insertAdjacentElement', () => {
+          const original = Element.prototype.insertAdjacentElement;
+          Element.prototype.insertAdjacentElement = function (position, element) {
+            if (mentionsStyle(element)) console.log('__STYLE_APPEND__ insertAdjacentElement ' + stackHead());
+            return original.call(this, position, element);
+          };
+        });
+        patch('insertNode', () => {
+          const original = Range.prototype.insertNode;
+          Range.prototype.insertNode = function (node) {
+            if (mentionsStyle(node)) console.log('__STYLE_APPEND__ Range.insertNode ' + stackHead());
+            return original.call(this, node);
+          };
+        });
+        patch('outerHTML', () => {
+          const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML');
+          if (descriptor && descriptor.set) {
+            const originalSet = descriptor.set;
+            Object.defineProperty(Element.prototype, 'outerHTML', {
+              configurable: true,
+              enumerable: descriptor.enumerable,
+              get: descriptor.get,
+              set(value) {
+                if (typeof value === 'string' && value.toLowerCase().includes('<style')) {
+                  console.log('__STYLE_APPEND__ outerHTML ' + value.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+                }
+                return originalSet.call(this, value);
+              },
+            });
+          }
         });
         console.log('__PATCHED__ all insertion APIs patched');
         const original = Document.prototype.createElement;
