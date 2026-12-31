@@ -541,11 +541,13 @@ async function browserJourney(
   await page.keyboard.press('Escape');
   await previewDialog.waitFor({ state: 'hidden', timeout: 20000 });
   steps.push('marketplace-preview-esc-close');
-  await fillText(
-    templatesRegion.getByLabel('Search templates', { exact: true }),
-    '',
-    'marketplace-clear-search',
-  );
+  // Clear via keyboard: typing an empty string would never fire input events
+  // on the controlled search field (keyboard variant).
+  const searchInput = templatesRegion.getByLabel('Search templates', { exact: true });
+  await searchInput.focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  steps.push('marketplace-clear-search');
   await templatesRegion
     .getByRole('button', { name: 'Create agent from template Hotel booking', exact: true })
     .waitFor({ timeout: 20000 });
