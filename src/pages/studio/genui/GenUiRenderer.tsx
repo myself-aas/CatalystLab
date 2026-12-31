@@ -308,7 +308,13 @@ function renderNode(node: GenUiNode, ctx: RenderContext): ReactNode {
       return <SelectField key={node.key} node={node} ctx={ctx} />;
     case 'table':
       return (
-        <div key={node.key} className="genui-table-wrap">
+        <div
+          key={node.key}
+          className="genui-table-wrap"
+          role="region"
+          aria-label={node.props.caption ?? 'Data table'}
+          tabIndex={0}
+        >
           <table className="genui-table">
             {node.props.caption && <caption>{node.props.caption}</caption>}
             <thead>
