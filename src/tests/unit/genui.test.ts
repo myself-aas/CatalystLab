@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   GENUI_COMPONENT_TYPES,
+  GENUI_REFERENCE_SCENARIOS,
+  generateReferenceUi,
   migrateGenUiDocument,
   parseGenUiDocument,
   type GenUiDocument,
@@ -205,5 +207,67 @@ describe('genui schema: seeded mutation fuzz', () => {
     }
     // Sanity: the fuzzer must not reject absolutely everything (some mutations are benign).
     expect(accepted).toBeGreaterThan(0);
+  });
+});
+
+describe('genui reference generator (spec §23 scenarios)', () => {
+  function flatten(nodes: GenUiNode[]): GenUiNode[] {
+    return nodes.flatMap((node) => [
+      node,
+      ...('children' in node && node.children ? flatten(node.children) : []),
+    ]);
+  }
+
+  it('generates five valid, deterministic reference interfaces', () => {
+    expect(GENUI_REFERENCE_SCENARIOS).toHaveLength(5);
+    for (const scenario of GENUI_REFERENCE_SCENARIOS) {
+      const generated = generateReferenceUi(scenario);
+      expect(parseGenUiDocument(generated).ok).toBe(true);
+      expect(generateReferenceUi(scenario)).toEqual(generated);
+    }
+  });
+
+  it('hotel availability: date form + availability table + confirmation approval', () => {
+    const nodes = flatten(generateReferenceUi('hotel-availability').components);
+    const form = nodes.find((n) => n.type === 'form');
+    expect(form?.type === 'form' && form.props).toMatchObject({ formId: 'booking', mutating: true });
+    const inputNames = nodes.filter((n) => n.type === 'input').map((n) => (n.type === 'input' ? n.props.name : ''));
+    expect(inputNames).toContain('checkIn');
+    expect(inputNames).toContain('checkOut');
+    expect(nodes.some((n) => n.type === 'table')).toBe(true);
+    const approval = nodes.find((n) => n.type === 'approval');
+    expect(approval?.type === 'approval' && approval.props.approvalId).toBe('confirmBooking');
+  });
+
+  it('clinic appointment: privacy text + appointment form with select', () => {
+    const nodes = flatten(generateReferenceUi('clinic-appointment').components);
+    const texts = nodes.filter((n) => n.type === 'text').map((n) => (n.type === 'text' ? n.props.text : ''));
+    expect(texts.join(' ')).toMatch(/privacy/i);
+    expect(nodes.some((n) => n.type === 'form')).toBe(true);
+    expect(nodes.some((n) => n.type === 'select')).toBe(true);
+  });
+
+  it('IoT dashboard: metrics, alerts list, timeline and chart', () => {
+    const nodes = flatten(generateReferenceUi('iot-dashboard').components);
+    expect(nodes.filter((n) => n.type === 'metric').length).toBeGreaterThanOrEqual(2);
+    expect(nodes.some((n) => n.type === 'list')).toBe(true);
+    expect(nodes.some((n) => n.type === 'timeline')).toBe(true);
+    expect(nodes.some((n) => n.type === 'chart')).toBe(true);
+    const texts = nodes.filter((n) => n.type === 'text').map((n) => (n.type === 'text' ? n.props.text : ''));
+    expect(texts.join(' ')).toMatch(/advisor/i);
+  });
+
+  it('support ticket: structured form replaces conversation', () => {
+    const nodes = flatten(generateReferenceUi('support-ticket').components);
+    const form = nodes.find((n) => n.type === 'form');
+    expect(form?.type === 'form' && form.props.formId).toBe('ticket');
+    expect(nodes.filter((n) => n.type === 'select').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('GitHub review: summary tabs and approval before mutation', () => {
+    const nodes = flatten(generateReferenceUi('github-review').components);
+    expect(nodes.some((n) => n.type === 'tabs')).toBe(true);
+    const approval = nodes.find((n) => n.type === 'approval');
+    expect(approval?.type === 'approval' && approval.props.approvalId).toBe('approveMerge');
   });
 });

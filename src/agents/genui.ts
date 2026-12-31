@@ -326,3 +326,266 @@ export function parseGenUiDocument(input: unknown): GenUiParseResult {
 export function migrateGenUiDocument(input: unknown): GenUiParseResult {
   return parseGenUiDocument(input);
 }
+
+// ---------------------------------------------------------------------------
+// Reference interface generator (spec §23)
+//
+// Deterministic documents for the five acceptance scenarios. Generation is
+// pure data shaping — no model call exists to claim — and every document
+// passes parseGenUiDocument by construction (asserted in tests).
+// ---------------------------------------------------------------------------
+
+export const GENUI_REFERENCE_SCENARIOS = [
+  'hotel-availability',
+  'clinic-appointment',
+  'iot-dashboard',
+  'support-ticket',
+  'github-review',
+] as const;
+
+export type GenUiReferenceScenario = (typeof GENUI_REFERENCE_SCENARIOS)[number];
+
+export const GENUI_SCENARIO_LABELS: Record<GenUiReferenceScenario, string> = {
+  'hotel-availability': 'Hotel availability selector',
+  'clinic-appointment': 'Clinic appointment form',
+  'iot-dashboard': 'IoT monitoring dashboard',
+  'support-ticket': 'Support ticket form',
+  'github-review': 'GitHub review + approval',
+};
+
+export function generateReferenceUi(scenario: GenUiReferenceScenario): GenUiDocument {
+  switch (scenario) {
+    case 'hotel-availability':
+      return {
+        schemaVersion: 1,
+        id: 'reference-hotel-availability',
+        title: 'Hotel availability',
+        components: [
+          { type: 'heading', key: 'h-title', props: { text: 'Available hotels in Kyoto', level: 2 } },
+          {
+            type: 'form', key: 'f-booking',
+            props: { formId: 'booking', title: 'Your dates', submitLabel: 'Check availability', mutating: true },
+            children: [
+              { type: 'input', key: 'in-checkin', props: { name: 'checkIn', label: 'Check-in', inputType: 'date', required: true } },
+              { type: 'input', key: 'in-checkout', props: { name: 'checkOut', label: 'Check-out', inputType: 'date', required: true } },
+              { type: 'input', key: 'in-guests', props: { name: 'guests', label: 'Guests', inputType: 'number', defaultValue: '2' } },
+            ],
+          },
+          {
+            type: 'table', key: 'tbl-availability',
+            props: {
+              caption: 'Availability for your dates',
+              columns: ['Hotel', 'District', 'Total for stay', 'Cancellation'],
+              rows: [
+                ['Kyoto Ryokan Sakura', 'Gion', 'JPY 23,100', 'Free until 14 days before'],
+                ['Hotel Granvia Kyoto', 'Station', 'JPY 31,500', 'Free until 7 days before'],
+                ['Machiya Stay Nijo', 'Nakagyo', 'JPY 19,800', 'Non-refundable'],
+              ],
+            },
+          },
+          {
+            type: 'text', key: 'txt-policy',
+            props: { text: 'Prices include taxes and service fees. Flex rates can be cancelled free of charge until 14 days before check-in; prepaid rates are non-refundable and charged today.' },
+          },
+          {
+            type: 'approval', key: 'appr-booking',
+            props: {
+              approvalId: 'confirmBooking',
+              title: 'Confirm booking',
+              summary: 'Book Kyoto Ryokan Sakura for the dates above. This charges the saved card on the signed-in account.',
+              confirmLabel: 'Confirm booking',
+              cancelLabel: 'Not now',
+            },
+          },
+        ],
+      };
+    case 'clinic-appointment':
+      return {
+        schemaVersion: 1,
+        id: 'reference-clinic-appointment',
+        title: 'Book an appointment',
+        components: [
+          { type: 'heading', key: 'h-title', props: { text: 'Book an appointment', level: 2 } },
+          {
+            type: 'text', key: 'txt-privacy',
+            props: { text: 'Privacy: this form collects scheduling details only. Your details are visible to clinic administration staff for booking purposes and are never used for marketing.' },
+          },
+          {
+            type: 'form', key: 'f-appointment',
+            props: { formId: 'appointment', submitLabel: 'Request appointment', mutating: true },
+            children: [
+              { type: 'input', key: 'in-name', props: { name: 'patientName', label: 'Full name', inputType: 'text', required: true } },
+              {
+                type: 'select', key: 'sel-reason',
+                props: {
+                  name: 'reason', label: 'Visit reason', required: true,
+                  options: [
+                    { value: 'consultation', label: 'Consultation' },
+                    { value: 'follow-up', label: 'Follow-up' },
+                    { value: 'vaccination', label: 'Vaccination' },
+                  ],
+                },
+              },
+              { type: 'input', key: 'in-date', props: { name: 'preferredDate', label: 'Preferred date', inputType: 'date', required: true } },
+              { type: 'input', key: 'in-phone', props: { name: 'phone', label: 'Phone (optional)', inputType: 'tel' } },
+            ],
+          },
+          { type: 'status', key: 'st-note', props: { label: 'Reception confirms every request by phone within one working day.', tone: 'info' } },
+        ],
+      };
+    case 'iot-dashboard':
+      return {
+        schemaVersion: 1,
+        id: 'reference-iot-dashboard',
+        title: 'Device fleet status',
+        layout: 'grid',
+        components: [
+          { type: 'heading', key: 'h-title', props: { text: 'Device fleet status', level: 2 } },
+          {
+            type: 'card', key: 'card-overview', props: { title: 'Overview', layout: 'grid' },
+            children: [
+              { type: 'metric', key: 'm-online', props: { label: 'Online devices', value: '42 of 45' } },
+              { type: 'metric', key: 'm-alerts', props: { label: 'Open alerts', value: 3 } },
+              { type: 'metric', key: 'm-latency', props: { label: 'Median latency', value: 120, unit: 'ms' } },
+            ],
+          },
+          { type: 'status', key: 'st-alerts', props: { label: '3 devices need attention', tone: 'warn' } },
+          {
+            type: 'list', key: 'list-alerts',
+            props: {
+              items: [
+                'gw-07: packet loss above 5% for 10 minutes',
+                'sensor-12: battery below 15%',
+                'camera-03: firmware update available',
+              ],
+            },
+          },
+          {
+            type: 'timeline', key: 'tl-events',
+            props: {
+              events: [
+                { at: '09:12', title: 'Alert fired', detail: 'gw-07 packet loss above 5%' },
+                { at: '09:02', title: 'Deploy finished', detail: 'config v18 applied to 45 devices' },
+                { at: '08:40', title: 'Alert cleared', detail: 'sensor-09 back online' },
+              ],
+            },
+          },
+          { type: 'text', key: 'txt-chart', props: { text: 'Alerts per 4 hours' } },
+          { type: 'chart', key: 'ch-alerts', props: { chartType: 'bar', labels: ['00:00', '04:00', '08:00', '12:00'], values: [1, 0, 3, 2] } },
+          {
+            type: 'text', key: 'txt-advisory',
+            props: { text: 'Advisory only: this dashboard never changes device state. Operators approve any action in the device console.' },
+          },
+        ],
+      };
+    case 'support-ticket':
+      return {
+        schemaVersion: 1,
+        id: 'reference-support-ticket',
+        title: 'Create a support ticket',
+        components: [
+          { type: 'heading', key: 'h-title', props: { text: 'Create a support ticket', level: 2 } },
+          {
+            type: 'text', key: 'txt-switch',
+            props: { text: 'Switching from chat: describe the issue once here and support replies to the email on your account. Nothing from this conversation is sent unless you submit the form.' },
+          },
+          {
+            type: 'form', key: 'f-ticket',
+            props: { formId: 'ticket', submitLabel: 'Submit ticket', mutating: true },
+            children: [
+              { type: 'input', key: 'in-subject', props: { name: 'subject', label: 'Subject', inputType: 'text', required: true } },
+              {
+                type: 'select', key: 'sel-category',
+                props: {
+                  name: 'category', label: 'Category', required: true,
+                  options: [
+                    { value: 'billing', label: 'Billing' },
+                    { value: 'account', label: 'Account' },
+                    { value: 'technical', label: 'Technical' },
+                    { value: 'other', label: 'Other' },
+                  ],
+                },
+              },
+              {
+                type: 'select', key: 'sel-priority',
+                props: {
+                  name: 'priority', label: 'Priority',
+                  options: [
+                    { value: 'low', label: 'Low' },
+                    { value: 'normal', label: 'Normal' },
+                    { value: 'high', label: 'High' },
+                  ],
+                },
+              },
+              { type: 'input', key: 'in-description', props: { name: 'description', label: 'What happened?', inputType: 'text', required: true } },
+            ],
+          },
+          { type: 'status', key: 'st-sla', props: { label: 'Typical first response within 4 business hours.', tone: 'info' } },
+        ],
+      };
+    case 'github-review':
+      return {
+        schemaVersion: 1,
+        id: 'reference-github-review',
+        title: 'Pull request review',
+        components: [
+          { type: 'heading', key: 'h-title', props: { text: 'Pull request #128 review summary', level: 2 } },
+          {
+            type: 'card', key: 'card-stats', props: { title: 'Change size', layout: 'grid' },
+            children: [
+              { type: 'metric', key: 'm-files', props: { label: 'Files changed', value: 4 } },
+              { type: 'metric', key: 'm-add', props: { label: 'Additions', value: 132 } },
+              { type: 'metric', key: 'm-del', props: { label: 'Deletions', value: 18 } },
+            ],
+          },
+          {
+            type: 'tabs', key: 'tabs-review',
+            children: [
+              {
+                type: 'card', key: 'tab-summary', props: { title: 'Summary' },
+                children: [
+                  {
+                    type: 'list', key: 'list-findings',
+                    props: {
+                      items: [
+                        'Streaming routes reuse JSON auth + strict-body validation before SSE headers',
+                        'Run tail is seq-ordered and ends with a typed complete event',
+                        'No new runtime dependencies; bundle gate unchanged',
+                      ],
+                    },
+                  },
+                ],
+              },
+              {
+                type: 'card', key: 'tab-files', props: { title: 'Files changed' },
+                children: [
+                  {
+                    type: 'table', key: 'tbl-files',
+                    props: {
+                      columns: ['File', 'Change'],
+                      rows: [
+                        ['server/agents/routes.ts', '2 streaming routes'],
+                        ['src/agents/streaming.ts', 'typed SSE contract'],
+                        ['src/pages/studio/streamClient.ts', 'fetch reader'],
+                        ['AGENTS.md', 'registers'],
+                      ],
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+          {
+            type: 'approval', key: 'appr-merge',
+            props: {
+              approvalId: 'approveMerge',
+              title: 'Approve and merge',
+              summary: 'Merging sends these 4 changed files to the main branch and starts the deploy workflow. Repository mutation happens only after this approval.',
+              confirmLabel: 'Approve merge',
+              cancelLabel: 'Request changes',
+            },
+          },
+        ],
+      };
+  }
+}
