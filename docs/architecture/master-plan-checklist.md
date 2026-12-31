@@ -108,9 +108,14 @@ replacement is recorded here rather than silently applied:
 - [x] Code-registry templates with golden validation (3 shipped:
   support-triage, hotel-booking, device-telemetry) and scope/approval
   disclosure on studio cards.
-- [ ] 20-template seed with marketplace search (250–350ms debounce),
-  filters, preview sheet, prerequisites, clone-to-draft (Plan 06,
-  TMP-01…06, source-template immutability).
+- [x] 20-template seed with marketplace search (300ms debounce),
+  filters, preview sheet, prerequisites, clone-to-draft shipped on the
+  code registry (WS-04 plan): 20/20 golden-validated (parse + structural
+  check + sampleInput keys), TMP-01…06 executed (debounce/focus,
+  no-results recovery, always-visible Preview/Use, accessible dialog
+  with focus restore, clone isolation with registry deep-equality,
+  mock/setup prerequisite labels). Marketplace *tables*, publisher
+  review and cost disclosure beyond scopes remain roadmap Plan 06.
 
 ## WS-05 Agent Studio
 

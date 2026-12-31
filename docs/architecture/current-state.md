@@ -262,3 +262,39 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   compiler; `AGENT_STUDIO_ENABLED=false` removes the entry point as
   before. Stored drafts are same-origin only and cleared on create,
   discard, or empty autosave.
+
+## WS-04 status (template marketplace seed, 2026-12-31)
+
+- Delivered: the template registry grows 3 → 20 (17 new templates built
+  by a `seeded()` linear-graph helper whose grants/scopes are derived
+  from the tool catalog, so they cannot drift). Six new mock tools
+  (`calendar.list`, `crm.lookup`, `inventory.check`, `weather.lookup`,
+  `translate.text`, `docs.create`) in the browser-safe catalog with
+  deterministic server mocks; every template runs end-to-end in
+  simulation. Only `hotel-booking` binds a consequential tool.
+- Studio home marketplace (TMP-01…06): debounced search (300ms, input
+  never remounts, focus retained), category filter chips with
+  `aria-pressed`, `aria-live` result count, no-results state with
+  Clear-filters and suggested categories, always-visible Preview/Use
+  actions, and an accessible preview sheet (`role="dialog"`,
+  `aria-modal`, labelled by template title) showing overview, ordered
+  workflow steps, tool scopes with consequential-approval disclosure,
+  prerequisites labelled "Mock tool — simulation only" (setup-required
+  when unavailable), and sample inputs. Esc/backdrop/Close all restore
+  focus to the invoking Preview button. Use Template (card or sheet)
+  posts `{templateId}` only; server, compiler and `applyOp` all clone
+  at their boundaries — proven by deep-equality registry tests.
+- The deterministic compiler's strict-margin matching still resolves
+  the three shipped prompts (hotel/support/telemetry) and the WS-03
+  chip prompt to their original templates; new template wording avoids
+  approval/book/guest stacking that could tie.
+- Verification: `agentTemplates` golden loop now covers all 20;
+  `templates` registry invariants; `agentTools` mock determinism;
+  `studioPage` marketplace suites (fake-timer debounce, preview
+  focus contract, clone isolation); server double-create isolation in
+  `agentRoutes`. Browser leg (search → preview → Esc → clear) runs in
+  CI `frontend-browser`; no local Chromium claimed.
+- Deferred (Plan 06): marketplace DB tables/publisher review, vendor
+  verification, cost disclosure beyond scopes. Rollback: registry and
+  marketplace UI are additive; `AGENT_STUDIO_ENABLED=false` removes
+  the surface as before.

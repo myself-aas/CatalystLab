@@ -153,6 +153,30 @@ describe('agents API', () => {
     expect(recreatedBody.agent.manifest).toEqual(exported);
   });
 
+  it('TMP-05: template creates are isolated clones; mutating one draft never touches the registry or later creates', async () => {
+    const pristine = template('meeting-brief');
+
+    const first = await call('/api/agents', json({ templateId: 'meeting-brief' }));
+    expect(first.status).toBe(201);
+    const firstBody = await first.json() as { agent: { id: string; manifest: AgentManifest } };
+    expect(firstBody.agent.manifest).toEqual(pristine);
+
+    // Mutate the created draft (rename + node label) and save it back.
+    const mutated = structuredClone(firstBody.agent.manifest);
+    mutated.name = 'Mutated draft';
+    const node = mutated.workflow.nodes.find((entry) => entry.id === 'events');
+    if (node) node.label = 'Mutated label';
+    const saved = await call(`/api/agents/${firstBody.agent.id}`, put({ manifest: mutated, revision: 1 }));
+    expect(saved.status).toBe(200);
+
+    // A fresh create from the same template is still pristine, and so is the registry.
+    const second = await call('/api/agents', json({ templateId: 'meeting-brief' }));
+    expect(second.status).toBe(201);
+    const secondBody = await second.json() as { agent: { manifest: AgentManifest } };
+    expect(secondBody.agent.manifest).toEqual(pristine);
+    expect(AGENT_TEMPLATES.find((entry) => entry.id === 'meeting-brief')?.manifest).toEqual(pristine);
+  });
+
   it('maps invalid publish to 422 with issues, missing to 404 and viewer writes to 403', async () => {
     const manifest = template('support-triage');
     manifest.workflow.nodes.push({ id: 'orphan', kind: 'llm', label: 'Orphan', config: { prompt: 'Hi', outputKey: 'orphan' } });

@@ -5,8 +5,14 @@ import { toolMeta } from '../../agents/toolCatalog';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 
 describe('agent templates', () => {
-  it('ships exactly the three planned templates', () => {
-    expect(AGENT_TEMPLATES.map((t) => t.id)).toEqual(['support-triage', 'hotel-booking', 'device-telemetry']);
+  it('ships the 20-template WS-04 registry, original three first', () => {
+    expect(AGENT_TEMPLATES.map((t) => t.id)).toEqual([
+      'support-triage', 'hotel-booking', 'device-telemetry',
+      'meeting-brief', 'customer-360', 'stock-watch', 'trip-brief', 'doc-drafter',
+      'translator', 'faq-answerer', 'device-inspector', 'customer-enrichment',
+      'calendar-slot-finder', 'weather-alert', 'reorder-planner', 'stay-shortlist',
+      'escalation-summary', 'daily-standup', 'field-report', 'knowledge-briefing',
+    ]);
   });
 
   for (const template of AGENT_TEMPLATES) {
