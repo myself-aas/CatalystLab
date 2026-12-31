@@ -479,6 +479,54 @@ async function browserJourney(
   await seedEvaluationAgent(baseUrl, evalAgentName);
   steps.push('evaluation-agent-seeded');
 
+  // Plan 07: generative-UI PoC panel on studio home — hotel reference
+  // interface renders through the allowlisted schema; a mutating submit
+  // needs inline confirmation before it reaches the action log, and the
+  // malformed-schema simulation degrades to the accessible fallback.
+  const genuiPanel = page.getByRole('region', { name: 'Generated interface preview', exact: true });
+  await genuiPanel.scrollIntoViewIfNeeded();
+  await genuiPanel.waitFor({ timeout: 20000 });
+  await genuiPanel.getByRole('heading', { name: 'Available hotels in Kyoto', exact: true })
+    .waitFor({ timeout: 20000 });
+  steps.push('genui-hotel-visible');
+  await fillText(
+    genuiPanel.getByLabel('Check-in', { exact: true }),
+    '2027-01-15',
+    'genui-checkin-filled',
+  );
+  await act(
+    genuiPanel.getByRole('button', { name: 'Check availability', exact: true }),
+    'genui-submit',
+  );
+  await genuiPanel.getByRole('group', { name: 'Confirm submission', exact: true })
+    .waitFor({ timeout: 15000 });
+  await act(genuiPanel.getByRole('button', { name: 'Confirm', exact: true }), 'genui-confirm');
+  const genuiLog = genuiPanel.getByRole('region', { name: 'Action log', exact: true });
+  await genuiLog.waitFor({ timeout: 15000 });
+  assert.match(await genuiLog.innerText(), /submit.*booking.*2027-01-15/s, 'action log records the confirmed submit');
+  steps.push('genui-action-logged');
+  const malformedToggle = genuiPanel.getByLabel(/malformed/i).first();
+  if (variant === 'pointer') {
+    await malformedToggle.click();
+  } else {
+    await malformedToggle.focus();
+    await page.keyboard.press('Space');
+  }
+  steps.push('genui-malformed-enabled');
+  await genuiPanel.getByText(/Generated interface unavailable/).waitFor({ timeout: 15000 });
+  await genuiPanel.getByRole('heading', { name: 'Available hotels in Kyoto', exact: true })
+    .waitFor({ state: 'detached', timeout: 15000 });
+  steps.push('genui-malformed-fallback');
+  if (variant === 'pointer') {
+    await malformedToggle.click();
+  } else {
+    await malformedToggle.focus();
+    await page.keyboard.press('Space');
+  }
+  await genuiPanel.getByRole('heading', { name: 'Available hotels in Kyoto', exact: true })
+    .waitFor({ timeout: 15000 });
+  steps.push('genui-restored');
+
   // Plan 03: prompt-to-agent creation + conversational edit, on a throwaway
   // hotel agent, before the template-create main journey below.
   const promptPanel = page.getByRole('region', { name: 'Start from a description', exact: true });

@@ -454,3 +454,47 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   `AGENT_STUDIO_ENABLED=false` 404s both stream routes with the rest of
   the agents API; one-shot `/compile` and the detail poll remain as
   fallbacks.
+
+## Plan 07 status (generative UI, mock core, 2026-12-31)
+
+- Scope: WS-07 (spec §22–23, roadmap Plan 07). One authoritative runtime:
+  an in-repo declarative renderer over a versioned allowlisted schema —
+  external A2UI/OpenUI packages rejected (bundle ceiling, CSP/token
+  discipline), Tambo reference-only. Decision record:
+  `docs/architecture/generative-ui-decision.md`.
+- Schema: `src/agents/genui.ts` — `GenUiDocument { schemaVersion: 1, … }`
+  over 16 component types (spec §22.1 list; roadmap's "14" superseded by
+  the spec list). Strict zod discriminated union + structural bounds
+  (depth ≤ 6, nodes ≤ 100, payload ≤ 64 KB, duplicate keys rejected,
+  tabs/accordion children must be cards). `parseGenUiDocument` never
+  throws; `migrateGenUiDocument` is the version seam (future versions
+  rejected with a typed reason).
+- Renderer: `src/pages/studio/genui/GenUiRenderer.tsx` — validated
+  documents only; invalid input renders the accessible fallback with the
+  reason. All strings are React text (no HTML/URLs/styles from documents).
+  Form values are renderer state keyed by form+field: streaming document
+  updates reconcile by stable key without losing typed values or focus.
+  Actions are typed intents emitted to the host; mutating submits and
+  approval confirms require an inline confirmation step, approval reject
+  emits immediately.
+- Surface: `GenUiPanel` on studio home (flag-transitive via
+  capabilities) — deterministic generator (`generateReferenceUi`) for the
+  five §23 interfaces (hotel availability, clinic appointment, IoT
+  dashboard, support ticket, GitHub review + approval), a
+  malformed-schema simulation proving the fallback, and a simulation
+  action log. Nothing is sent anywhere; no live model generation exists
+  to claim.
+- Verification: schema suite (registry coverage, unsafe corpus, bounds,
+  200-mutation seeded fuzz with invariant walker), generator suite (five
+  scenarios valid + deterministic + scenario-defining nodes), renderer
+  suite (all types render, markup-as-text inertness, fallback, focus +
+  value stability across updates, confirmation/action payloads), panel
+  suite (scenario switch, malformed fallback, action log), browser leg
+  (hotel flow + malformed fallback on the home panel, pointer/keyboard)
+  in CI `frontend-browser`; no local Chromium claimed. `check:colors`
+  0/0.
+- Deferred/blocked `[!]`: live model generation (credentials/API host,
+  same class as Plan 06), definition diff/approve/rollback authoring
+  workflow (§22.1), server-side action execution, external runtime
+  adoption. Rollback: panel mounts only inside the flag-gated studio
+  home; unmounting `GenUiPanel` removes the surface, modules inert.
