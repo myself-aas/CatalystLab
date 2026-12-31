@@ -532,6 +532,29 @@ async function browserJourney(
   // needs inline confirmation before it reaches the action log, and the
   // malformed-schema simulation degrades to the accessible fallback.
   const genuiPanel = page.getByRole('region', { name: 'Generated interface preview', exact: true });
+  // ENGINE DIAGNOSTIC (temporary): a timed JS probe before the first
+  // fragile wait, emitted as an annotation line. Discriminates
+  // "app never mounted" from "mounted but panel absent/hidden" from
+  // "renderer hung" (probe timeout) on engines where logs are unreachable.
+  try {
+    const probe = await Promise.race([
+      page.evaluate(() => {
+        const region = document.querySelector('[aria-label="Generated interface preview"]');
+        const rect = region?.getBoundingClientRect();
+        return {
+          ready: document.readyState,
+          rootChildren: document.getElementById('root')?.childElementCount ?? -1,
+          regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
+          rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
+          bodyTextStart: (document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 200),
+        };
+      }),
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('probe-timeout-10s')), 10_000)),
+    ]);
+    console.log(`::error::probe-before-genui ${JSON.stringify(probe)}`);
+  } catch (probeError) {
+    console.log(`::error::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
+  }
   await genuiPanel.scrollIntoViewIfNeeded();
   await genuiPanel.waitFor({ timeout: 20000 });
   await genuiPanel.getByRole('heading', { name: 'Available hotels in Kyoto', exact: true })
@@ -1150,10 +1173,13 @@ async function runBrowserVariant(
     // the recorder into the failure message itself.
     let diagnostic = ' | page content unavailable';
     try {
-      const content = await page.content();
+      const html = await Promise.race([
+        page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
+        new Promise((_resolve, reject) => setTimeout(() => reject(new Error('content-probe-timeout-10s')), 10_000)),
+      ]) as string;
       const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
-      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] html=${content.replace(/\s+/g, ' ').slice(0, 500)}`;
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] html=${html.replace(/\s+/g, ' ')}`;
     } catch {
       // Page availability is best-effort in a failure already being reported.
     }
