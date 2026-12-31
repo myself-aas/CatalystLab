@@ -105,3 +105,37 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   run events on the draft manifest; narrow-tab behaviour still wants the
   browser pass above. Windows re-verification of the Task 1 path fixes is
   still owed on a Windows machine.
+
+## Plan 02 status (Tasks 1–10, 2026-12-31)
+
+- Delivered: task-level plan + Studio-local theme decision record
+  (`docs/architecture/studio-theme-decision.md`); pure tree/dependency/
+  mind-map projections (`studioProjections.ts`); editable studio canvas
+  (`StudioCanvas.tsx`) with persisted node positions, pan/zoom, drag with
+  8 px snap (one `moveNode` on drop, Escape cancels), Alt+arrow keyboard
+  move, typed-port drag + keyboard connect mode; Tree/Dependencies/Mind map
+  views sharing the outline selection; command palette (Ctrl/Cmd+K),
+  resizable inspector split, canvas branch grouping outlines and minimap;
+  light/dark/system themes via semantic-token remapping (chatcn `.dark` on
+  the editor root only). All edits still dispatch the Plan 01 `ManifestOp`s;
+  no schema change, no migration, `AGENT_STUDIO_ENABLED` still default-off.
+- Verification: unit suites for projections, canvas drag/ports, views,
+  palette, split pane and themes green locally with `tsc`, `check:colors`
+  and bundle checks (studio 66 kB gzip / 90 kB ceiling). The extended
+  `npm run audit:studio` journey (drag node, drag/keyboard port connect,
+  mind-map + palette-to-tree view switching, dark/light theme) runs in the
+  CI `frontend-browser` job; this sandbox has no Chromium, so browser
+  execution evidence comes from CI, not local runs.
+- Performance: Node-side projection/layout timings at 25/100/500 nodes are
+  published in `docs/quality/studio-performance.md` (sandbox, labelled
+  non-reference). The ≥50 fps @ 100 nodes reference-laptop criterion is
+  **not yet measured** and remains the open Plan 02 exit-gate item, with a
+  human zoom pass, assistive-technology sessions (FA-21/FA-22), Plan 03
+  prompt-to-agent creation (FA-04), and Windows re-verification.
+- Registers: FA-04, FA-21 and FA-22 remain `Blocked` with Plan 02 evidence
+  appended; WCAG rows 2.1.1/2.5.7/2.5.8 gained executed-evidence notes while
+  staying `Not run` (full-criterion evaluation still owed). Nothing simulated
+  is recorded as live, staging, or assistive-technology proof.
+- Rollback unchanged from Plan 01: unset `AGENT_STUDIO_ENABLED` and
+  `/api/agents` answers 404 with no studio entry point; drafts already saved
+  are unaffected.
