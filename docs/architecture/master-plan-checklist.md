@@ -91,11 +91,17 @@ replacement is recorded here rather than silently applied:
 - [x] Working prompt-composer generation path exists for the vibe-coding
   workspace (`POST /api/generate`, Workers AI free allocation, refusal
   telemetry) — related surface, not the master plan's agent composer.
-- [ ] Agent-creation composer per WS-03/§7: 760–880px desktop (180px min),
-  140px mobile, 10 prompt suggestions, model/capability controls,
-  attachment scanning, inline validation, auth handoff with draft
-  preservation (AUTH/IDEMP/OFFLINE tests, §9).
-- [ ] CMP-01…10 gate set defined and executed (source: Appendix 4).
+- [x] Agent-creation composer per WS-03/§7 shipped on the studio home
+  (WS-03 plan): 760–880px desktop (≥180px), 140px mobile input, 10 prompt
+  suggestions, model/capability preference controls, locally-validated
+  attachments (never uploaded), inline validation + focusable error
+  summary, auth handoff with draft preservation and explicit resume.
+  Deferred: server-side attachment scanning and cross-tab
+  restore/replace UI (ledgered rulings in the WS-03 SDD ledger).
+- [x] CMP-01…10 executed (`composerDraft` + `promptCreateComposer` suites;
+  browser leg in `studio-browser-checks.ts` via CI). Server idempotency
+  keys remain deferred — client single-flight + double-submit test in
+  this slice.
 
 ## WS-04 Template marketplace
 
@@ -233,9 +239,9 @@ replacement is recorded here rather than silently applied:
 
 | ID | Status | Evidence pointer |
 | --- | --- | --- |
-| AUTH | partial | Supabase Auth + verified-owner guards shipped; formal AUTH-0x matrix todo (WS-08) |
-| IDEMP | partial | Revision-checked draft saves + run idempotency shipped; composer double-submit test todo (WS-03) |
-| OFFLINE | partial | Local draft persistence (`useAgentDraft`) shipped; offline reconciliation journey todo |
+| AUTH | partial | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); formal AUTH-0x matrix todo (WS-08) |
+| IDEMP | partial | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); server idempotency keys deferred |
+| OFFLINE | partial | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey todo |
 | CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
 | SCHEMA | todo | WS-07 generative UI not built |
 | PERM | done | Rejected approval causes no side effect (journey + runtime suites) |

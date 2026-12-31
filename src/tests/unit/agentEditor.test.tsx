@@ -797,7 +797,7 @@ describe('prompt creation panel', () => {
     fireEvent.change(prompt, {
       target: { value: 'Create an agent that searches hotels for a city and books one for a guest, called Kyoto concierge' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create agent' }));
 
     const preview = await screen.findByRole('region', { name: 'Compiled draft preview' });
     expect(within(preview).getByText(/deterministic compiler/i)).toBeInTheDocument();
@@ -814,7 +814,7 @@ describe('prompt creation panel', () => {
     renderStudioHome();
     const prompt = await screen.findByLabelText('Describe the agent you want');
     fireEvent.change(prompt, { target: { value: 'make an agent please' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create agent' }));
 
     const choose = await screen.findByLabelText('Which kind of agent should I create?');
     fireEvent.change(choose, { target: { value: 'device-telemetry' } });
@@ -833,7 +833,7 @@ describe('prompt creation panel', () => {
     fireEvent.change(prompt, {
       target: { value: 'Create an agent that searches hotels for a city and books one for a guest, called Kyoto concierge' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create agent' }));
     await screen.findByRole('region', { name: 'Compiled draft preview' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Create agent from this description' }));
@@ -852,7 +852,7 @@ describe('prompt creation panel', () => {
     renderStudioHome();
     const prompt = await screen.findByLabelText('Describe the agent you want');
     fireEvent.change(prompt, { target: { value: 'searches hotels and books a hotel' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create agent' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Compile request details are invalid.');
     expect(screen.queryByRole('region', { name: 'Compiled draft preview' })).not.toBeInTheDocument();

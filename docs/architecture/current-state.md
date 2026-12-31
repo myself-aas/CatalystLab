@@ -231,3 +231,34 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
 - Rollback: unset `AGENT_STUDIO_ENABLED` hides the endpoints and panels;
   profile rows remain for audit. No existing table is altered beyond two
   additive nullable run columns.
+
+## WS-03 status (hero composer slice, 2026-12-31)
+
+- Delivered: the master-plan composer on the studio home (the Plan 03
+  PromptCreate panel upgraded; root `/` remains the vibe-coding
+  workspace). Discriminated lifecycle mirroring Appendix 4 CMP-01…10:
+  10 suggestion chips that populate without submitting, inline
+  validation with a focusable error summary, Ctrl/Cmd+Enter submit
+  (Enter = newline), single-flight submission with an honest cancel
+  (compile is stateless, so a discarded attempt created nothing),
+  model preference (built-in deterministic simulator selectable; live
+  model shown unavailable with reason), capability toggles with
+  permission explanations shown again at review, locally validated
+  attachments that are never read or sent, autosaved drafts in a
+  versioned localStorage record, and a 401 auth handoff that persists
+  the draft and resumes only on explicit Restore. Sizing: ≤880px wide,
+  ≥180px desktop composer, 140px mobile input, tokens only.
+- Verification: `composerDraft` unit suite (store/validation) and
+  `promptCreateComposer` suite (CMP-01…10 interactions incl.
+  double-submit and cancel-honesty) green; Plan 03 panel tests updated
+  for the spec's "Create agent" label. Browser journey gained chip +
+  Ctrl+Enter + draft-continuity steps (CI `frontend-browser`,
+  pointer/keyboard/forced-colors); no local Chromium in this sandbox.
+- Deferred (recorded in the WS-03 SDD ledger): server-side attachment
+  scanning (no API host), server idempotency keys (client single-flight
+  this slice), cross-tab draft restore/replace UI, live model
+  preference wiring (no provider credentials).
+- Rollback: the panel only mounts when capabilities advertise the
+  compiler; `AGENT_STUDIO_ENABLED=false` removes the entry point as
+  before. Stored drafts are same-origin only and cleared on create,
+  discard, or empty autosave.
