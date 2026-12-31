@@ -300,7 +300,7 @@
 .lab-auth-form md-filled-button { width: 100%; --md-filled-button-container-height: 2.875rem; }
 .lab-auth-error { margin: 0; color: var(--color-fail-bench); font-size: 0.8125rem; line-height: 1.5; }
 .lab-auth-error a { color: var(--color-amber); text-decoration: underline; text-underline-offset: 0.18rem; }
-.lab-auth-unavailable { margin-bottom: 1rem; padding: 0.75rem 1rem; border: 1px solid color-mix(in srgb, var(--color-warn-bench) 35%, transparent); border-radius: var(--radius-card); color: var(--color-warn); background: color-mix(in srgb, var(--color-warn-bench) 10%, transparent); }
+.lab-auth-unavailable { margin-bottom: 1rem; padding: 0.75rem 1rem; border: 1px solid color-mix(in srgb, var(--color-warn-bench) 35%, transparent); border-radius: var(--radius-card); color: color-mix(in srgb, var(--color-warn-bench) 55%, var(--color-white)); background: color-mix(in srgb, var(--color-warn-bench) 10%, transparent); }
 .lab-auth-unavailable a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .lab-auth-switch { margin: 1.25rem 0 0; color: var(--color-mist-dim); font-size: 0.875rem; text-align: center; }
 .lab-auth-alt { display: flex; flex-direction: column; gap: 0.85rem; margin: 0 0 1rem; }

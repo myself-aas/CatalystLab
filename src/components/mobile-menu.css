@@ -27,7 +27,9 @@
 @media (max-width: 900px) {
   .lab-mobile-menu-toggle { display: inline-flex; }
   .lab-landing .lab-landing-header, header.lab-legal-header { position: sticky; flex-wrap: nowrap; gap: 0.625rem; min-height: 4.5rem; padding: 0 1rem; }
-  .lab-landing-header .lab-brand, .lab-legal-header .lab-brand { margin: 0; }
+  .lab-landing-header .lab-brand, .lab-legal-header .lab-brand { margin: 0; min-width: 0; }
+  .lab-landing-header .lab-brand > span:last-child, .lab-legal-header .lab-brand > span:last-child { min-width: 0; overflow: hidden; }
+  .lab-landing-header .lab-brand small, .lab-legal-header .lab-brand small { overflow: hidden; text-overflow: ellipsis; }
   .lab-landing-header .lab-auth-header-actions, .lab-legal-header .lab-legal-back { margin-left: auto; }
   .lab-legal-header .lab-legal-back { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: nowrap; }
   .lab-landing-header .lab-auth-header-actions { gap: 0; }
