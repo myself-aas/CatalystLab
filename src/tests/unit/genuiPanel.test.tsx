@@ -1,0 +1,51 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { GENUI_REFERENCE_SCENARIOS } from '../../agents/genui';
+import { GenUiPanel } from '../../pages/studio/GenUiPanel';
+
+describe('GenUiPanel', () => {
+  it('lists the five reference scenarios and renders the hotel default', () => {
+    render(<GenUiPanel />);
+    const select = screen.getByLabelText('Scenario');
+    expect(within(select).getAllByRole('option')).toHaveLength(GENUI_REFERENCE_SCENARIOS.length);
+    expect(screen.getByText(/simulation/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Available hotels in Kyoto' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Action log' })).not.toBeInTheDocument();
+  });
+
+  it('switching scenario re-renders the generated interface', () => {
+    render(<GenUiPanel />);
+    fireEvent.change(screen.getByLabelText('Scenario'), { target: { value: 'clinic-appointment' } });
+    expect(screen.getByRole('heading', { name: 'Book an appointment' })).toBeInTheDocument();
+    expect(screen.getByText(/privacy/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Available hotels in Kyoto' })).not.toBeInTheDocument();
+  });
+
+  it('malformed-schema simulation swaps in the fallback with its reason', () => {
+    render(<GenUiPanel />);
+    fireEvent.click(screen.getByLabelText(/malformed/i));
+    const fallback = screen.getByRole('status');
+    expect(fallback).toHaveTextContent(/unavailable/i);
+    expect(fallback).toHaveTextContent(/invalid/i);
+    expect(screen.queryByRole('heading', { name: 'Available hotels in Kyoto' })).not.toBeInTheDocument();
+  });
+
+  it('hotel flow: typed values survive confirmation and land in the action log', () => {
+    const { container } = render(<GenUiPanel />);
+    fireEvent.change(screen.getByLabelText('Check-in'), { target: { value: '2027-01-15' } });
+
+    const form = container.querySelector('form') as HTMLFormElement;
+    fireEvent.submit(form);
+    // Mutating submit: confirmation first, nothing logged yet.
+    expect(screen.queryByRole('region', { name: 'Action log' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    const log = screen.getByRole('region', { name: 'Action log' });
+    expect(within(log).getByText(/submit/i)).toBeInTheDocument();
+    expect(within(log).getByText(/booking/)).toBeInTheDocument();
+    expect(within(log).getByText(/2027-01-15/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear action log' }));
+    expect(screen.queryByRole('region', { name: 'Action log' })).not.toBeInTheDocument();
+  });
+});

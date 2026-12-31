@@ -11,6 +11,7 @@ import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { EvaluationPanel } from './EvaluationPanel';
+import { GenUiPanel } from './GenUiPanel';
 import { KnowledgePanel } from './KnowledgePanel';
 import '../workspace.css';
 import './studio.css';
@@ -140,6 +141,7 @@ export function StudioPage() {
           <ConnectionsPanel />
           <KnowledgePanel />
           <EvaluationPanel />
+          <GenUiPanel />
         </div>
       )}
     </div>

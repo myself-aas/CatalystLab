@@ -149,11 +149,14 @@ replacement is recorded here rather than silently applied:
 
 ## WS-07 Generative UI
 
-- [ ] PoC decision: one runtime only — A2UI **or** OpenUI (not both
-  authoritative); Tambo archived-reference only (§11).
-- [ ] Allowlisted, versioned component schema; malformed schema cannot
-  execute code/actions; accessible fallback; stable keys/streaming
-  without focus loss (Plan 07; SCHEMA test).
+- [x] PoC decision: one runtime only — in-repo declarative renderer
+  (A2UI-style document model); external A2UI/OpenUI packages rejected,
+  Tambo reference-only — ADR `generative-ui-decision.md` (Plan 07).
+- [x] Allowlisted, versioned component schema (v1, 16 types, hard
+  bounds); malformed schema cannot execute code/actions (strict
+  validation, text-only rendering, typed confirmed actions); accessible
+  fallback; stable keys/streaming updates without focus or value loss
+  (Plan 07; SCHEMA gate flipped — evidence in current-state).
 
 ## WS-08 SaaS and MCP connect-once
 
@@ -279,7 +282,7 @@ replacement is recorded here rather than silently applied:
 | IDEMP | partial | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); server idempotency keys deferred |
 | OFFLINE | partial | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey todo |
 | CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
-| SCHEMA | todo | WS-07 generative UI not built |
+| SCHEMA | done (mock core) | Plan 07: strict v1 validator, 200-mutation seeded fuzz + unsafe corpus (genui.test), renderer/fallback/focus tests (genuiRenderer.test), panel + browser legs; live model generation blocked [!] |
 | PERM | done | Rejected approval causes no side effect (journey + runtime suites) |
 | MCP | partial | Mock gateway shipped (Plan 04): discovery, canonical schema hashes, drift quarantine, tenant reuse, per-agent grants, SSRF validator (MCP-01…04 suites); live MCP blocked [!] on provider registrations/host |
 | EVAL | partial | Mock core shipped (Plan 05): datasets, pinned runs, comparisons, manifest-bound publish gate; live judge/embeddings blocked [!] |
