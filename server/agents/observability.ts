@@ -6,14 +6,17 @@
 // docs/operations/observability.md.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, gte, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { AgentDb } from './db';
 import {
-  agents, alertOccurrences, approvals, auditEvents,
-  deploymentJobs, evaluationRuns, executionRuns, memberships, runEvents,
-  runToolCalls,
+  agentConnectionGrants, agentMemories, agentVersions, agents, alertOccurrences,
+  approvals, auditEvents, deploymentApprovals, deploymentInstallations,
+  deploymentJobs, deploymentOutbox, deploymentSteps, evaluationCaseResults,
+  evaluationCases, evaluationComparisons, evaluationDatasets, evaluationRuns,
+  executionRuns, memberships, runEvents, runToolCalls,
   type AlertOccurrenceState, type AlertSeverity, type Role,
 } from '../db/agentSchema';
+import { manifestDigest } from './profiles';
 
 export type ObservabilityOutcome<T> =
   | { kind: 'ok'; value: T }
@@ -746,5 +749,325 @@ export async function acknowledgeAlert(
       ruleId: row.ruleId,
     });
     return { kind: 'ok' as const, value: toOccurrenceView(updated) };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Audit view: every audit row targeted at the agent (directly, or via
+// detail.agentId for rows whose target is a child entity such as an
+// alert occurrence), newest first, detail redacted.
+// ---------------------------------------------------------------------------
+
+export interface AgentAuditEventView {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  actorId: string;
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
+export async function listAgentAudit(
+  db: AgentDb, userId: string, agentId: string,
+  deps?: { limit?: number },
+): Promise<ObservabilityOutcome<AgentAuditEventView[]>> {
+  const access = await findAccess(db, userId, agentId);
+  if (!access) return { kind: 'missing' };
+  const limit = Math.min(200, Math.max(1, Math.trunc(deps?.limit ?? 50) || 50));
+  const rows = await db.select().from(auditEvents)
+    .where(and(
+      eq(auditEvents.workspaceId, access.workspaceId),
+      or(
+        eq(auditEvents.targetId, agentId),
+        sql`${auditEvents.detail}->>'agentId' = ${agentId}`,
+      ),
+    ))
+    .orderBy(desc(auditEvents.createdAt))
+    .limit(limit);
+  return {
+    kind: 'ok',
+    value: rows.map((row) => ({
+      id: row.id,
+      action: row.action,
+      targetType: row.targetType,
+      targetId: row.targetId,
+      actorId: row.actorId,
+      detail: redactDetail(row.detail),
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Retention purge: leaf detail rows (events, tool calls, approvals) for
+// terminal runs finished before the cutoff. Run summaries survive, so
+// counts and dashboards keep their history; immutable snapshots are
+// never touched (they have no detail rows here anyway).
+// ---------------------------------------------------------------------------
+
+export interface RetentionPurgeResult {
+  cutoff: string;
+  runEvents: number;
+  runToolCalls: number;
+  approvals: number;
+}
+
+export async function purgeRetention(
+  db: AgentDb, userId: string, agentId: string,
+  deps?: ObservabilityDeps & { retentionDays?: number },
+): Promise<ObservabilityOutcome<RetentionPurgeResult>> {
+  const access = await findAccess(db, userId, agentId);
+  if (!access) return { kind: 'missing' };
+  if (access.role === 'viewer') return { kind: 'forbidden' };
+  const now = (deps?.now ?? (() => new Date()))();
+  const retentionDays = Math.min(3650, Math.max(1, Math.trunc(deps?.retentionDays ?? 90) || 90));
+  const cutoff = new Date(now.getTime() - retentionDays * 24 * HOUR_MS);
+
+  return db.transaction(async (tx) => {
+    const txAccess = await findAccess(tx, userId, agentId);
+    if (!txAccess || txAccess.role === 'viewer') return { kind: 'missing' as const };
+    const staleRuns = await tx.select({ id: executionRuns.id }).from(executionRuns)
+      .where(and(
+        eq(executionRuns.agentId, agentId),
+        inArray(executionRuns.status, [...TERMINAL_RUN_STATUSES]),
+        lt(executionRuns.finishedAt, cutoff),
+      ));
+    const ids = staleRuns.map((r) => r.id);
+    let eventCount = 0;
+    let toolCount = 0;
+    let approvalCount = 0;
+    if (ids.length > 0) {
+      eventCount = (await tx.delete(runEvents).where(inArray(runEvents.runId, ids)).returning({ id: runEvents.runId })).length;
+      toolCount = (await tx.delete(runToolCalls).where(inArray(runToolCalls.runId, ids)).returning({ id: runToolCalls.idempotencyKey })).length;
+      approvalCount = (await tx.delete(approvals).where(inArray(approvals.runId, ids)).returning({ id: approvals.id })).length;
+    }
+    await writeAudit(tx, access.workspaceId, userId, access.role, 'observability.retention_purged', 'agent', agentId, {
+      cutoff: cutoff.toISOString(),
+      runEvents: eventCount,
+      runToolCalls: toolCount,
+      approvals: approvalCount,
+    });
+    return {
+      kind: 'ok' as const,
+      value: { cutoff: cutoff.toISOString(), runEvents: eventCount, runToolCalls: toolCount, approvals: approvalCount },
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Export: one JSON bundle for the agent. Connections and secret material
+// are never queried, so they cannot appear. Audit detail is redacted.
+// ---------------------------------------------------------------------------
+
+export interface AgentExportBundle {
+  exportedAt: string;
+  agent: {
+    id: string;
+    name: string;
+    workspaceId: string;
+    revision: number;
+    latestVersion: number | null;
+    draft: Record<string, unknown>;
+    createdAt: string;
+    updatedAt: string;
+  };
+  versions: Array<{ version: number; publishedBy: string; createdAt: string; manifestDigest: string }>;
+  runs: Array<{
+    id: string; status: string; mode: string; version: number | null;
+    steps: number; tokensUsed: number; errorCode: string | null;
+    manifestDigest: string | null; profileVersionId: string | null;
+    startedAt: string; finishedAt: string | null;
+  }>;
+  deployments: {
+    jobs: Array<{ id: string; version: number; targetKind: string; state: string; planHash: string; manifestDigest: string; createdAt: string }>;
+    installations: Array<{ id: string; jobId: string; targetKind: string; state: string; destinationExternalId: string; createdAt: string }>;
+  };
+  evaluations: Array<{ id: string; status: string; total: number; passed: number; passRate: number | null; criteriaVersion: string; completedAt: string | null }>;
+  audit: AgentAuditEventView[];
+}
+
+export async function exportAgent(
+  db: AgentDb, userId: string, agentId: string,
+  deps?: ObservabilityDeps,
+): Promise<ObservabilityOutcome<AgentExportBundle>> {
+  const access = await findAccess(db, userId, agentId);
+  if (!access) return { kind: 'missing' };
+  const now = (deps?.now ?? (() => new Date()))();
+  const [agentRows, runRows, jobRows, evalRows] = await Promise.all([
+    db.select().from(agents).where(eq(agents.id, agentId)).limit(1),
+    db.select().from(executionRuns).where(eq(executionRuns.agentId, agentId)).orderBy(desc(executionRuns.startedAt)).limit(1000),
+    db.select().from(deploymentJobs).where(eq(deploymentJobs.agentId, agentId)).orderBy(desc(deploymentJobs.createdAt)).limit(200),
+    db.select().from(evaluationRuns).where(eq(evaluationRuns.agentId, agentId)).orderBy(desc(evaluationRuns.createdAt)).limit(200),
+  ]);
+  const agent = agentRows[0];
+  if (!agent) return { kind: 'missing' };
+
+  const jobIds = jobRows.map((j) => j.id);
+  const installationRows = jobIds.length > 0
+    ? await db.select().from(deploymentInstallations).where(inArray(deploymentInstallations.jobId, jobIds))
+    : [];
+  const versionRows = await db.select().from(agentVersions)
+    .where(eq(agentVersions.agentId, agentId))
+    .orderBy(asc(agentVersions.version));
+  const audit = await listAgentAudit(db, userId, agentId, { limit: 200 });
+
+  return {
+    kind: 'ok',
+    value: {
+      exportedAt: now.toISOString(),
+      agent: {
+        id: agent.id,
+        name: agent.name,
+        workspaceId: agent.workspaceId,
+        revision: agent.revision,
+        latestVersion: agent.latestVersion,
+        draft: redactDetail(agent.draft as unknown as Record<string, unknown>),
+        createdAt: agent.createdAt.toISOString(),
+        updatedAt: agent.updatedAt.toISOString(),
+      },
+      versions: versionRows.map((v) => ({
+        version: v.version,
+        publishedBy: v.publishedBy,
+        createdAt: v.createdAt.toISOString(),
+        manifestDigest: manifestDigest(v.manifest, []),
+      })),
+      runs: runRows.map((r) => ({
+        id: r.id,
+        status: r.status,
+        mode: r.mode,
+        version: r.version,
+        steps: r.steps,
+        tokensUsed: r.tokensUsed,
+        errorCode: r.errorCode ?? null,
+        manifestDigest: r.manifestDigest ?? null,
+        profileVersionId: r.profileVersionId ?? null,
+        startedAt: r.startedAt.toISOString(),
+        finishedAt: r.finishedAt?.toISOString() ?? null,
+      })),
+      deployments: {
+        jobs: jobRows.map((j) => ({
+          id: j.id,
+          version: j.version,
+          targetKind: j.targetKind,
+          state: j.state,
+          planHash: j.planHash,
+          manifestDigest: j.manifestDigest,
+          createdAt: j.createdAt.toISOString(),
+        })),
+        installations: installationRows.map((i) => ({
+          id: i.id,
+          jobId: i.jobId,
+          targetKind: i.targetKind,
+          state: i.state,
+          destinationExternalId: i.destinationExternalId,
+          createdAt: i.createdAt.toISOString(),
+        })),
+      },
+      evaluations: evalRows.map((e) => ({
+        id: e.id,
+        status: e.status,
+        total: e.total,
+        passed: e.passed,
+        passRate: e.passRate !== null ? Number(e.passRate) : null,
+        criteriaVersion: e.criteriaVersion,
+        completedAt: e.completedAt?.toISOString() ?? null,
+      })),
+      audit: audit.kind === 'ok' ? audit.value : [],
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Erasure (owner-only, typed confirmation): purge operational ledgers in
+// FK order, then archive the agent. Immutable published versions and
+// profile snapshots survive by design (append-only trigger, Plan 01);
+// the agent becomes inaccessible and a residual audit row records counts.
+// Knowledge sources are workspace-scoped in this schema (no agent link)
+// and are deliberately left untouched.
+// ---------------------------------------------------------------------------
+
+export interface ErasureResult {
+  archived: true;
+  counts: Record<string, number>;
+}
+
+export async function eraseAgent(
+  db: AgentDb, userId: string, agentId: string, confirm: string,
+  deps?: ObservabilityDeps,
+): Promise<ObservabilityOutcome<ErasureResult>> {
+  const access = await findAccess(db, userId, agentId);
+  if (!access) return { kind: 'missing' };
+  if (access.role !== 'owner') return { kind: 'forbidden' };
+  if (confirm !== 'ERASE') return { kind: 'invalid', issues: ['confirmation_required'] };
+  const now = (deps?.now ?? (() => new Date()))();
+
+  return db.transaction(async (tx) => {
+    const txAccess = await findAccess(tx, userId, agentId);
+    if (!txAccess || txAccess.role !== 'owner') return { kind: 'missing' as const };
+
+    const [runIdRows, datasetRows, jobIdRows, evalRunRows] = await Promise.all([
+      tx.select({ id: executionRuns.id }).from(executionRuns).where(eq(executionRuns.agentId, agentId)),
+      tx.select({ id: evaluationDatasets.id }).from(evaluationDatasets).where(eq(evaluationDatasets.agentId, agentId)),
+      tx.select({ id: deploymentJobs.id }).from(deploymentJobs).where(eq(deploymentJobs.agentId, agentId)),
+      tx.select({ id: evaluationRuns.id }).from(evaluationRuns).where(eq(evaluationRuns.agentId, agentId)),
+    ]);
+    const runIds = runIdRows.map((r) => r.id);
+    const datasetIds = datasetRows.map((r) => r.id);
+    const jobIds = jobIdRows.map((r) => r.id);
+    const evalRunIds = evalRunRows.map((r) => r.id);
+
+    const counts: Record<string, number> = {};
+    counts.deploymentInstallations = jobIds.length > 0
+      ? (await tx.delete(deploymentInstallations).where(inArray(deploymentInstallations.jobId, jobIds)).returning()).length
+      : 0;
+    counts.deploymentSteps = jobIds.length > 0
+      ? (await tx.delete(deploymentSteps).where(inArray(deploymentSteps.jobId, jobIds)).returning()).length
+      : 0;
+    counts.deploymentApprovals = jobIds.length > 0
+      ? (await tx.delete(deploymentApprovals).where(inArray(deploymentApprovals.jobId, jobIds)).returning()).length
+      : 0;
+
+    counts.evaluationCaseResults = 0;
+    if (evalRunIds.length > 0 || runIds.length > 0) {
+      const conditions = [];
+      if (evalRunIds.length > 0) conditions.push(inArray(evaluationCaseResults.runId, evalRunIds));
+      if (runIds.length > 0) conditions.push(inArray(evaluationCaseResults.executionRunId, runIds));
+      counts.evaluationCaseResults = (await tx.delete(evaluationCaseResults)
+        .where(or(...conditions)).returning()).length;
+    }
+    counts.evaluationComparisons = datasetIds.length > 0
+      ? (await tx.delete(evaluationComparisons).where(inArray(evaluationComparisons.datasetId, datasetIds)).returning()).length
+      : 0;
+    counts.evaluationRuns = (await tx.delete(evaluationRuns).where(eq(evaluationRuns.agentId, agentId)).returning()).length;
+    counts.evaluationCases = datasetIds.length > 0
+      ? (await tx.delete(evaluationCases).where(inArray(evaluationCases.datasetId, datasetIds)).returning()).length
+      : 0;
+    counts.evaluationDatasets = (await tx.delete(evaluationDatasets).where(eq(evaluationDatasets.agentId, agentId)).returning()).length;
+
+    counts.agentMemories = (await tx.delete(agentMemories).where(eq(agentMemories.agentId, agentId)).returning()).length;
+    counts.agentConnectionGrants = (await tx.delete(agentConnectionGrants).where(eq(agentConnectionGrants.agentId, agentId)).returning()).length;
+
+    if (runIds.length > 0) {
+      counts.runToolCalls = (await tx.delete(runToolCalls).where(inArray(runToolCalls.runId, runIds)).returning()).length;
+      counts.runEvents = (await tx.delete(runEvents).where(inArray(runEvents.runId, runIds)).returning()).length;
+      counts.approvals = (await tx.delete(approvals).where(inArray(approvals.runId, runIds)).returning()).length;
+    } else {
+      counts.runToolCalls = 0; counts.runEvents = 0; counts.approvals = 0;
+    }
+
+    counts.alertOccurrences = (await tx.delete(alertOccurrences).where(eq(alertOccurrences.agentId, agentId)).returning()).length;
+    counts.deploymentOutbox = jobIds.length > 0
+      ? (await tx.delete(deploymentOutbox).where(inArray(deploymentOutbox.aggregateId, jobIds)).returning()).length
+      : 0;
+    counts.deploymentJobs = (await tx.delete(deploymentJobs).where(eq(deploymentJobs.agentId, agentId)).returning()).length;
+    counts.executionRuns = (await tx.delete(executionRuns).where(eq(executionRuns.agentId, agentId)).returning()).length;
+
+    await tx.update(agents).set({ archivedAt: now, updatedAt: now }).where(eq(agents.id, agentId));
+    await writeAudit(tx, access.workspaceId, userId, access.role, 'observability.agent_erased', 'agent', agentId, {
+      counts,
+      archived: true,
+    });
+    return { kind: 'ok' as const, value: { archived: true as const, counts } };
   });
 }

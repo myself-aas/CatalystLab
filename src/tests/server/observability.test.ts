@@ -5,12 +5,16 @@ import type { AgentManifest } from '../../agents/manifest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { createAgent } from '../../../server/agents/repository';
 import {
-  acknowledgeAlert, evaluateAlerts, getAgentMetrics, listAlerts,
+  acknowledgeAlert, eraseAgent, evaluateAlerts, exportAgent, getAgentMetrics,
+  listAgentAudit, listAlerts, purgeRetention,
   type ObservabilityOutcome,
 } from '../../../server/agents/observability';
 import {
-  agentProfiles, agentProfileVersions, alertOccurrences, deploymentJobs,
-  evaluationDatasets, evaluationRuns, executionRuns, runToolCalls,
+  agentMemories, agentProfiles, agentProfileVersions, agentVersions, agents,
+  alertOccurrences, approvals, auditEvents, deploymentInstallations,
+  deploymentJobs, deploymentSteps, evaluationCaseResults, evaluationCases,
+  evaluationDatasets, evaluationRuns, executionRuns,
+  runEvents, runToolCalls,
 } from '../../../server/db/agentSchema';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
 
@@ -318,5 +322,246 @@ describe('alerts', () => {
     expect(await listAlerts(db, OTHER, agent.id)).toEqual({ kind: 'missing' });
     const rows = await db.select().from(alertOccurrences);
     expect(rows).toEqual([]);
+  });
+});
+
+const EDITOR = 'supabase:editor';
+
+async function addMember(agent: { workspaceId: string }, userId: string, role: string, suffix: string) {
+  await testDb.exec(
+    `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES ('m-${suffix}', '${agent.workspaceId}', '${userId}', '${role}')`,
+  );
+}
+
+describe('listAgentAudit', () => {
+  it('returns agent-targeted events newest-first and hides other agents/workspaces', async () => {
+    const { db } = testDb;
+    const agent = await createAgentRow();
+    const base = { workspaceId: agent.workspaceId, actorId: OWNER };
+    await db.insert(auditEvents).values([
+      { id: 'audit-1', ...base, action: 'agent.created', targetType: 'agent', targetId: agent.id, detail: {}, createdAt: at(-3 * HOUR) },
+      { id: 'audit-2', ...base, action: 'observability.alert_acknowledged', targetType: 'alert_occurrence', targetId: 'occ-1', detail: { agentId: agent.id }, createdAt: at(-2 * HOUR) },
+      { id: 'audit-3', ...base, action: 'agent.created', targetType: 'agent', targetId: 'agent-other', detail: {}, createdAt: at(-HOUR) },
+    ]);
+    const view = ok(await listAgentAudit(db, OWNER, agent.id));
+    // createAgent also writes an agent.created row for this agent; the
+    // seeded rows must appear newest-first and audit-3 must be absent.
+    expect(view.map((e) => e.id).filter((id) => id.startsWith('audit-'))).toEqual(['audit-2', 'audit-1']);
+    expect(view.map((e) => e.id)).not.toContain('audit-3');
+    const limited = ok(await listAgentAudit(db, OWNER, agent.id, { limit: 1 }));
+    expect(limited).toHaveLength(1);
+    expect(await listAgentAudit(db, OTHER, agent.id)).toEqual({ kind: 'missing' });
+  });
+});
+
+describe('purgeRetention', () => {
+  it('deletes leaf detail for terminal runs past cutoff and keeps summaries and live rows', async () => {
+    const { db } = testDb;
+    const agent = await createAgentRow();
+    const old = await seedRun(agent, {
+      id: 'run-old', status: 'succeeded',
+      startedAt: at(-100 * 24 * HOUR), finishedAt: at(-100 * 24 * HOUR + 1000),
+    });
+    await db.insert(runEvents).values([
+      { runId: old, seq: 1, type: 'step_started', nodeId: 'n', detail: {}, at: at(-100 * 24 * HOUR) },
+      { runId: old, seq: 2, type: 'run_finished', nodeId: null, detail: {}, at: at(-100 * 24 * HOUR + 900) },
+    ]);
+    await seedToolCallAt(old, 'succeeded', at(-100 * 24 * HOUR));
+    await db.insert(approvals).values({
+      id: 'approval-old', runId: old, nodeId: 'approve', inputHash: 'i'.repeat(64),
+      summary: 'ok?', status: 'approved', expiresAt: at(-99 * 24 * HOUR),
+      decidedBy: OWNER, decidedAt: at(-100 * 24 * HOUR + 500), createdAt: at(-100 * 24 * HOUR + 100),
+    });
+    const recent = await seedRun(agent, { id: 'run-recent', status: 'succeeded' });
+    await db.insert(runEvents).values({
+      runId: recent, seq: 1, type: 'step_started', nodeId: 'n', detail: {}, at: at(-1000),
+    });
+    const live = await seedRun(agent, {
+      id: 'run-live', status: 'running', startedAt: at(-100 * 24 * HOUR), finishedAt: null,
+    });
+    await db.insert(runEvents).values({
+      runId: live, seq: 1, type: 'step_started', nodeId: 'n', detail: {}, at: at(-100 * 24 * HOUR),
+    });
+
+    const result = ok(await purgeRetention(db, OWNER, agent.id, deps));
+    expect(result).toMatchObject({ runEvents: 2, runToolCalls: 1, approvals: 1 });
+    const remainingRuns = await db.select().from(executionRuns).where(eq(executionRuns.agentId, agent.id));
+    expect(remainingRuns).toHaveLength(3);
+    const recentEvents = await db.select().from(runEvents).where(eq(runEvents.runId, recent));
+    expect(recentEvents).toHaveLength(1);
+    const liveEvents = await db.select().from(runEvents).where(eq(runEvents.runId, live));
+    expect(liveEvents).toHaveLength(1);
+
+    await addMember(agent, VIEWER, 'viewer', 'purge-viewer');
+    expect(await purgeRetention(db, VIEWER, agent.id, deps)).toEqual({ kind: 'forbidden' });
+    expect(await purgeRetention(db, OTHER, agent.id, deps)).toEqual({ kind: 'missing' });
+  });
+});
+
+async function seedToolCallAt(runId: string, status: 'succeeded' | 'failed', createdAt: Date) {
+  runCounter += 1;
+  await testDb.db.insert(runToolCalls).values({
+    idempotencyKey: `${runId}:purge-${runCounter}`,
+    runId,
+    nodeId: 'node',
+    toolId: 'web_search',
+    status,
+    inputHash: 'h'.repeat(64),
+    createdAt,
+    updatedAt: createdAt,
+  });
+}
+
+describe('exportAgent', () => {
+  it('bundles versions, runs, deployments, evaluations, and a redacted audit tail — never connections', async () => {
+    const { db } = testDb;
+    const agent = await createAgentRow();
+    await db.insert(agentVersions).values({
+      id: 'version-row-1', agentId: agent.id, version: 1,
+      manifest: template('support-triage'), publishedBy: OWNER,
+    });
+    const runId = await seedRun(agent, { id: 'run-export' });
+    await seedDeployment(agent, 'active', at(-2 * HOUR));
+    await db.insert(auditEvents).values({
+      id: 'audit-export', workspaceId: agent.workspaceId, actorId: OWNER,
+      action: 'agent.created', targetType: 'agent', targetId: agent.id,
+      detail: { note: 'visible', secret: 'shh-secret-12345' },
+      createdAt: at(-3 * HOUR),
+    });
+
+    const bundle = ok(await exportAgent(db, OWNER, agent.id, deps));
+    expect(bundle.agent.id).toBe(agent.id);
+    expect(bundle.versions).toHaveLength(1);
+    expect(bundle.versions[0]?.version).toBe(1);
+    expect(bundle.runs).toHaveLength(1);
+    expect(bundle.runs[0]).toMatchObject({ id: runId, status: 'succeeded' });
+    expect(bundle.deployments.jobs).toHaveLength(1);
+    expect(bundle.evaluations).toEqual([]);
+    expect(bundle.audit.length).toBeGreaterThanOrEqual(2); // agent.created rows + the seeded one
+    const serialized = JSON.stringify(bundle);
+    expect(serialized).not.toContain('shh-secret-12345');
+    expect(serialized).toContain('[redacted]');
+    expect(Object.keys(bundle)).not.toContain('connections');
+    expect(await exportAgent(db, OTHER, agent.id, deps)).toEqual({ kind: 'missing' });
+  });
+});
+
+describe('eraseAgent', () => {
+  it('purges operational ledgers FK-safely, archives the agent, keeps snapshots and siblings', async () => {
+    const { db } = testDb;
+    const agent = await createAgentRow();
+    // Sibling agent B in the same workspace, with its own run.
+    await db.insert(agents).values({
+      id: 'agent-b', workspaceId: agent.workspaceId, name: 'Sibling',
+      draft: template('support-triage'),
+    });
+    const siblingRun = await seedRun({ id: 'agent-b', workspaceId: agent.workspaceId }, { id: 'run-sibling' });
+
+    // Agent A operational chain.
+    const runA = await seedRun(agent, { id: 'run-a' });
+    await db.insert(runEvents).values({
+      runId: runA, seq: 1, type: 'step_started', nodeId: 'n', detail: {}, at: at(-1000),
+    });
+    await seedToolCall(runA, 'succeeded');
+    await db.insert(approvals).values({
+      id: 'approval-a', runId: runA, nodeId: 'approve', inputHash: 'i'.repeat(64),
+      summary: 'ok?', status: 'approved', expiresAt: at(HOUR),
+      decidedBy: OWNER, decidedAt: at(-500), createdAt: at(-900),
+    });
+    await db.insert(agentVersions).values({
+      id: 'version-a1', agentId: agent.id, version: 1,
+      manifest: template('support-triage'), publishedBy: OWNER,
+    });
+    await db.insert(agentProfiles).values({
+      id: 'profile-a', agentId: agent.id, workspaceId: agent.workspaceId,
+      name: 'Main', description: '', createdBy: OWNER,
+    });
+    await db.insert(agentProfileVersions).values({
+      id: 'pv-a', profileId: 'profile-a', workspaceId: agent.workspaceId,
+      version: 1, workerType: 'in-process-simulation', modelProvider: 'mock',
+      modelId: 'mock', agentVersion: 1, manifest: template('support-triage'),
+      manifestDigest: 'd'.repeat(64), grants: [], config: {} as never,
+      configSha256: 'c'.repeat(64), createdBy: OWNER,
+    });
+    await db.insert(evaluationDatasets).values({
+      id: 'dataset-a', workspaceId: agent.workspaceId, agentId: agent.id,
+      name: 'Suite', createdBy: OWNER,
+    });
+    await db.insert(evaluationCases).values({
+      id: 'case-a', datasetId: 'dataset-a', workspaceId: agent.workspaceId,
+      name: 'Case 1', input: { prompt: 'hi' }, expectations: {}, createdBy: OWNER,
+    });
+    await db.insert(evaluationRuns).values({
+      id: 'eval-a', workspaceId: agent.workspaceId, agentId: agent.id,
+      datasetId: 'dataset-a', profileVersionId: 'pv-a', criteriaVersion: 'v1',
+      status: 'completed', total: 1, passed: 1, passRate: '1.0000',
+      startedBy: OWNER, createdAt: at(-5000), completedAt: at(-4000),
+    });
+    await db.insert(evaluationCaseResults).values({
+      id: 'result-a', runId: 'eval-a', caseId: 'case-a', workspaceId: agent.workspaceId,
+      executionRunId: runA, status: 'passed', detail: {},
+    });
+    runCounter += 1;
+    await db.insert(deploymentJobs).values({
+      id: 'job-a', workspaceId: agent.workspaceId, agentId: agent.id, version: 1,
+      targetKind: 'website_widget', targetConfig: {}, state: 'active',
+      idempotencyKey: 'erase-key', planHash: 'p'.repeat(64),
+      manifestDigest: 'd'.repeat(64), adapterVersion: 'website-widget@1',
+      createdBy: OWNER, createdAt: at(-HOUR),
+    });
+    await db.insert(deploymentSteps).values({
+      id: 'step-a', jobId: 'job-a', workspaceId: agent.workspaceId, stepOrder: 1,
+      kind: 'preflight', state: 'succeeded', createdAt: at(-HOUR), updatedAt: at(-HOUR),
+    });
+    await db.insert(deploymentInstallations).values({
+      id: 'install-a', jobId: 'job-a', workspaceId: agent.workspaceId, agentId: agent.id,
+      targetKind: 'website_widget', destinationExternalId: 'dest-a',
+      artifact: 'artifact-a', artifactDigest: 'a'.repeat(64),
+      manifestDigest: 'd'.repeat(64), version: 1, state: 'active',
+      createdAt: at(-HOUR), updatedAt: at(-HOUR),
+    });
+    await db.insert(alertOccurrences).values({
+      id: 'alert-a', workspaceId: agent.workspaceId, agentId: agent.id,
+      ruleId: 'runs_stuck', severity: 'critical', state: 'firing',
+      evidence: {}, value: '1', threshold: '0',
+    });
+    await db.insert(agentMemories).values({
+      id: 'memory-a', workspaceId: agent.workspaceId, agentId: agent.id,
+      key: 'note', value: 'remember this', createdBy: OWNER,
+    });
+
+    // Guards: editor cannot erase; owner needs the typed confirmation.
+    await addMember(agent, EDITOR, 'editor', 'erase-editor');
+    expect(await eraseAgent(db, EDITOR, agent.id, 'ERASE', deps)).toEqual({ kind: 'forbidden' });
+    const unconfirmed = await eraseAgent(db, OWNER, agent.id, 'erase', deps);
+    expect(unconfirmed.kind).toBe('invalid');
+
+    const result = ok(await eraseAgent(db, OWNER, agent.id, 'ERASE', deps));
+    expect(result.archived).toBe(true);
+    expect(result.counts.executionRuns).toBe(1);
+
+    // Agent A is inaccessible afterwards (archived), snapshots survive.
+    expect(await getAgentMetrics(db, OWNER, agent.id, deps)).toEqual({ kind: 'missing' });
+    const versions = await db.select().from(agentVersions).where(eq(agentVersions.agentId, agent.id));
+    expect(versions).toHaveLength(1);
+    const runsA = await db.select().from(executionRuns).where(eq(executionRuns.agentId, agent.id));
+    expect(runsA).toEqual([]);
+    const evalRuns = await db.select().from(evaluationRuns).where(eq(evaluationRuns.agentId, agent.id));
+    expect(evalRuns).toEqual([]);
+    const jobs = await db.select().from(deploymentJobs).where(eq(deploymentJobs.agentId, agent.id));
+    expect(jobs).toEqual([]);
+    const alerts = await db.select().from(alertOccurrences).where(eq(alertOccurrences.agentId, agent.id));
+    expect(alerts).toEqual([]);
+    const memories = await db.select().from(agentMemories).where(eq(agentMemories.agentId, agent.id));
+    expect(memories).toEqual([]);
+
+    // Sibling untouched.
+    const siblingRuns = await db.select().from(executionRuns).where(eq(executionRuns.id, siblingRun));
+    expect(siblingRuns).toHaveLength(1);
+
+    // Residual audit row records the erasure.
+    const auditRows = await db.select().from(auditEvents)
+      .where(eq(auditEvents.action, 'observability.agent_erased'));
+    expect(auditRows).toHaveLength(1);
   });
 });
