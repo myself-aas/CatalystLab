@@ -460,7 +460,7 @@ function attachRecorder(page: Page): Recorder {
   const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [], styleCreations: [] };
   page.on('console', (message) => {
     const text = message.text();
-    if (text.startsWith('__STYLE_')) {
+    if (text.startsWith('__STYLE_') || text.startsWith('__PATCHED__') || text.startsWith('__PATCH_FAIL__')) {
       recorder.styleCreations.push(text);
       return;
     }
@@ -1282,6 +1282,67 @@ async function runBrowserVariant(
           }
           return element;
         };
+        const patch = (label, fn) => { try { fn(); } catch (e) { console.log('__PATCH_FAIL__ ' + label + ' ' + e); } };
+        patch('replaceChild', () => {
+          const originalReplace = Node.prototype.replaceChild;
+          Node.prototype.replaceChild = function (node, child) {
+            if (mentionsStyle(node)) console.log('__STYLE_APPEND__ replaceChild ' + stackHead());
+            return originalReplace.call(this, node, child);
+          };
+        });
+        patch('replaceChildren', () => {
+          const originalReplaceChildren = ParentNode.prototype.replaceChildren;
+          ParentNode.prototype.replaceChildren = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ replaceChildren ' + stackHead());
+            return originalReplaceChildren.apply(this, nodes);
+          };
+        });
+        patch('childnode', () => {
+          const originalBefore = ChildNode.prototype.before;
+          ChildNode.prototype.before = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ before ' + stackHead());
+            return originalBefore.apply(this, nodes);
+          };
+          const originalAfter = ChildNode.prototype.after;
+          ChildNode.prototype.after = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ after ' + stackHead());
+            return originalAfter.apply(this, nodes);
+          };
+          const originalReplaceWith = ChildNode.prototype.replaceWith;
+          ChildNode.prototype.replaceWith = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ replaceWith ' + stackHead());
+            return originalReplaceWith.apply(this, nodes);
+          };
+        });
+        patch('contextualFragment', () => {
+          const originalFragment = Range.prototype.createContextualFragment;
+          Range.prototype.createContextualFragment = function (html) {
+            if (typeof html === 'string' && html.toLowerCase().includes('<style')) {
+              console.log('__STYLE_APPEND__ createContextualFragment ' + html.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+            }
+            return originalFragment.call(this, html);
+          };
+        });
+        patch('domparser', () => {
+          const originalParse = DOMParser.prototype.parseFromString;
+          DOMParser.prototype.parseFromString = function (source, type) {
+            if (typeof source === 'string' && source.toLowerCase().includes('<style')) {
+              console.log('__STYLE_APPEND__ DOMParser ' + source.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+            }
+            return originalParse.call(this, source, type);
+          };
+        });
+        patch('document.write', () => {
+          const originalWrite = Document.prototype.write;
+          Document.prototype.write = function (...args) {
+            const joined = args.join('');
+            if (joined.toLowerCase().includes('<style')) {
+              console.log('__STYLE_APPEND__ document.write ' + joined.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+            }
+            return originalWrite.apply(this, args);
+          };
+        });
+        console.log('__PATCHED__ all insertion APIs patched');
         const original = Document.prototype.createElement;
         Document.prototype.createElement = function (tagName, options) {
           const element = original.call(this, tagName, options);
