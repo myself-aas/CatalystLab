@@ -441,10 +441,13 @@ async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
         await route.continue();
         return;
       }
-      // Fulfill from the built client on disk, never route.fetch():
-      // Playwright's WebKit upgrades re-requests to HTTPS, which fails
-      // against the plain-HTTP harness (EPROTO wrong version number) as
-      // an unhandled rejection inside this handler.
+      // Read from disk only to IDENTIFY the Supabase chunk; fulfill just
+      // that one (it loads with the entry graph, which fulfill handles on
+      // every engine). Everything else continues to the harness server:
+      // route.fetch() re-requests are HTTPS-upgraded by WebKit (EPROTO
+      // against the plain-HTTP harness), and WebKit never resolves
+      // dynamic import()s fulfilled through interception — the studio
+      // chunk hung on its Suspense fallback (probe-verified).
       const pathname = new URL(url).pathname;
       const filePath = path.join(clientRoot, pathname);
       if (!filePath.startsWith(clientRoot + path.sep)) {
@@ -462,7 +465,7 @@ async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
         await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
         return;
       }
-      await route.fulfill({ status: 200, contentType: 'application/javascript', body });
+      await route.continue();
     } catch {
       // Page may have closed mid-navigation; a dead route needs no answer.
     }
