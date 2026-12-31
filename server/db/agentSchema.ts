@@ -243,3 +243,120 @@ export const profilePins = pgTable(
     index('profile_pins_profile_purpose_idx').on(table.profileId, table.purpose),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Plan 04 connections + MCP gateway (migration 010). Drizzle mirror of
+// server/db/010_connections.sql; the SQL file is authoritative (the
+// migrate-db script applies .sql files, never drizzle-generated DDL).
+// ---------------------------------------------------------------------------
+
+export type ConnectionKind = 'oauth' | 'api_key' | 'mcp';
+export type ConnectionStatus = 'pending' | 'connected' | 'disconnected' | 'error';
+export type McpTransport = 'http' | 'stdio';
+export type McpServerStatus = 'pending' | 'trusted' | 'disabled';
+export type McpToolStatus = 'active' | 'quarantined' | 'disabled';
+
+/** Structural mirror of the src/crypto AEAD envelope stored in secret_sealed. */
+export interface SealedEnvelope {
+  v: number;
+  kv: number;
+  iv: string;
+  ct: string;
+  tag: string;
+}
+
+export const connections = pgTable(
+  'connections',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    kind: text('kind').$type<ConnectionKind>().notNull(),
+    provider: text('provider').notNull(),
+    label: varchar('label', { length: 80 }).notNull(),
+    status: text('status').$type<ConnectionStatus>().notNull().default('pending'),
+    scopes: jsonb('scopes').$type<string[]>().notNull().default([]),
+    secretSealed: jsonb('secret_sealed').$type<SealedEnvelope>(),
+    externalAccount: text('external_account'),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('connections_workspace_created_at_idx').on(table.workspaceId, table.createdAt)],
+);
+
+export const oauthStates = pgTable(
+  'oauth_states',
+  {
+    id: text('id').primaryKey(),
+    connectionId: text('connection_id').notNull().references(() => connections.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    userId: text('user_id').notNull(),
+    stateHash: text('state_hash').notNull(),
+    nonceHash: text('nonce_hash').notNull(),
+    codeChallenge: text('code_challenge').notNull(),
+    verifierHash: text('verifier_hash').notNull(),
+    verifierSealed: jsonb('verifier_sealed').$type<SealedEnvelope>(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('oauth_states_state_hash_unique').on(table.stateHash),
+    index('oauth_states_connection_created_at_idx').on(table.connectionId, table.createdAt),
+  ],
+);
+
+export const mcpServers = pgTable(
+  'mcp_servers',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    endpoint: text('endpoint').notNull(),
+    transport: text('transport').$type<McpTransport>().notNull().default('http'),
+    status: text('status').$type<McpServerStatus>().notNull().default('pending'),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('mcp_servers_workspace_created_at_idx').on(table.workspaceId, table.createdAt)],
+);
+
+export const mcpTools = pgTable(
+  'mcp_tools',
+  {
+    id: text('id').primaryKey(),
+    serverId: text('server_id').notNull().references(() => mcpServers.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    inputSchema: jsonb('schema').$type<Record<string, unknown>>().notNull(),
+    schemaHash: text('schema_hash').notNull(),
+    status: text('status').$type<McpToolStatus>().notNull().default('active'),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('mcp_tools_server_name_unique').on(table.serverId, table.name),
+    index('mcp_tools_workspace_status_idx').on(table.workspaceId, table.status),
+  ],
+);
+
+export const agentConnectionGrants = pgTable(
+  'agent_connection_grants',
+  {
+    id: text('id').primaryKey(),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    connectionId: text('connection_id').notNull().references(() => connections.id, { onDelete: 'restrict' }),
+    toolIds: jsonb('tool_ids').$type<string[]>(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('agent_connection_grants_agent_connection_unique').on(table.agentId, table.connectionId),
+    index('agent_connection_grants_agent_created_at_idx').on(table.agentId, table.createdAt),
+    index('agent_connection_grants_connection_idx').on(table.connectionId),
+  ],
+);
