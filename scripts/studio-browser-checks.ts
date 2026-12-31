@@ -16,7 +16,7 @@
  * Exit 1 when any check fails or a phase is blocked (no Chromium / no build).
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1257,6 +1257,29 @@ async function main() {
   }
   if (failures.length || blocked.length) process.exitCode = 1;
 }
+
+// Async escapes (unhandled EventEmitter 'error', floating rejections)
+// bypass every try/catch in main() and kill the process with neither a
+// report nor an annotation — the observed WebKit CI death. Convert them
+// to the same crash evidence synchronously before exiting.
+function crashEvidence(kind: string, error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  const stack = error instanceof Error && error.stack ? error.stack.split('\n').slice(0, 6).join('\n') : message;
+  console.error(`[audit ${kind}]`, error);
+  try {
+    mkdirSync(output, { recursive: true });
+    writeFileSync(
+      path.join(output, 'report.json'),
+      `${JSON.stringify({ crashed: true, kind, error: message, stack, generatedAt: new Date().toISOString() }, null, 2)}\n`,
+    );
+  } catch {
+    // Best-effort evidence write; the failure annotation below still lands.
+  }
+  fail(`audit crashed (${kind}): ${message}`);
+  process.exit(1);
+}
+process.on('uncaughtException', (error) => crashEvidence('uncaughtException', error));
+process.on('unhandledRejection', (reason) => crashEvidence('unhandledRejection', reason));
 
 try {
   await main();
