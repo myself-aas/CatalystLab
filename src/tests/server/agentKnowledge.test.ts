@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { sql } from 'drizzle-orm';
+import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentDb } from '../../../server/agents/db';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
@@ -534,6 +535,59 @@ describe('scoped agent memory (Plan 05 Task 4)', () => {
 const PDF_B64 = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA2NiA+PgpzdHJlYW0KQlQgL0YxIDI0IFRmIDcyIDczMCBUZCAoUXVhcnRlcmx5IHN1cHBvcnQgc3VtbWFyeSBmcm9tIFBERi4pIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzU3IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDI3CiUlRU9GCg==';
 const DOCX_B64 = 'UEsDBBQAAAAIAGmCn115bjPX6AAAAK0BAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH1QyU7DMBD9FWuuKHHggBCK0wPLETiUDxjZk8SqN3nc0v49Tlt6QIXjzFv1+tXeO7GjzDYGBbdtB4KCjsaGScHn+rV5AMEFg0EXAyk4EMNq6NeHRCyqNrCCuZT0KCXrmTxyGxOFiowxeyz1zJNMqDc4kbzrunupYygUSlMWDxj6Zxpx64p42df3qUcmxyCeTsQlSwGm5KzGUnG5C+ZXSnNOaKvyyOHZJr6pBJBXExbk74Cz7r0Ok60h8YG5vKGvLPkVs5Em6q2vyvZ/mys94zhaTRf94pZy1MRcF/euvSAebfjpL49zD99QSwMEFAAAAAgAaYKfXZv9N+qtAAAAKQEAAAsAAABfcmVscy8ucmVsc43POw7CMAwG4KtE3mlaBoRQ0y4IqSsqB7ASN61oHkrCo7cnAwNFDIy2f3+W6/ZpZnanECdnBVRFCYysdGqyWsClP232wGJCq3B2lgQsFKFt6jPNmPJKHCcfWTZsFDCm5A+cRzmSwVg4TzZPBhcMplwGzT3KK2ri27Lc8fBpwNpknRIQOlUB6xdP/9huGCZJRydvhmz6ceIrkWUMmpKAhwuKq3e7yCzwpuarF5sXUEsDBBQAAAAIAGmCn112bQ/80AAAADQBAAARAAAAd29yZC9kb2N1bWVudC54bWxtj8FKxEAMhl8lzN1O9SBS2u5B8SqigtfsTHZb7EyGTLq1b++MIIJ4+X5Cwkf+/vAZFriQ5JnjYK6b1gBFx36O58G8vT5e3RnIitHjwpEGs1M2h7HfOs9uDRQViiDmbhvMpJo6a7ObKGBuOFEsuxNLQC2jnO3G4pOwo5yLPyz2pm1vbcA5mqo8st9rpgqp0PF5RVGSZYe8psSiJUNA2eEkHODh6f696W29rJRvpr+SF3IcPSQUPAumCfDIq4LO7oMULryUJvk/jf15yv4WHr8AUEsBAhQDFAAAAAgAaYKfXXluM9foAAAArQEAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACABpgp9dm/036q0AAAApAQAACwAAAAAAAAAAAAAAgAEZAQAAX3JlbHMvLnJlbHNQSwECFAMUAAAACABpgp9ddm0P/NAAAAA0AQAAEQAAAAAAAAAAAAAAgAHvAQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAA7gIAAAAA';
 
+// Image-only ("scanned") PDF fixture: one page whose only content is a
+// raster image of the given lines (drawn with @napi-rs/canvas, embedded
+// as a FlateDecode DeviceRGB XObject). No embedded text — ingestion can
+// only succeed via the OCR fallback.
+async function buildScannedPdfB64(lines: string[]): Promise<string> {
+  const { createCanvas } = await import('@napi-rs/canvas');
+  const W = 900;
+  const H = 220;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#111111';
+  ctx.font = '42px sans-serif';
+  lines.forEach((line, index) => {
+    ctx.fillText(line, 30, 90 + index * 70);
+  });
+  const rgba = ctx.getImageData(0, 0, W, H).data;
+  const rgb = Buffer.alloc(W * H * 3);
+  for (let i = 0; i < W * H; i += 1) {
+    rgb[i * 3] = rgba[i * 4] ?? 255;
+    rgb[i * 3 + 1] = rgba[i * 4 + 1] ?? 255;
+    rgb[i * 3 + 2] = rgba[i * 4 + 2] ?? 255;
+  }
+  const flate = deflateSync(rgb);
+  const content = 'q\n' + `${W} 0 0 ${H} 0 0 cm\n/Im1 Do\nQ\n`;
+  const bodies = [
+    Buffer.from('<< /Type /Catalog /Pages 2 0 R >>', 'latin1'),
+    Buffer.from('<< /Type /Pages /Kids [3 0 R] /Count 1 >>', 'latin1'),
+    Buffer.from(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>`, 'latin1'),
+    Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`, 'latin1'), Buffer.from(content, 'latin1'), Buffer.from('endstream', 'latin1')]),
+    Buffer.concat([
+      Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${flate.length} >>\nstream\n`, 'latin1'),
+      flate,
+      Buffer.from('\nendstream', 'latin1'),
+    ]),
+  ];
+  const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n', 'latin1')];
+  const offsets: number[] = [];
+  bodies.forEach((body, index) => {
+    offsets.push(chunks.reduce((n, c) => n + c.length, 0));
+    chunks.push(Buffer.from(`${index + 1} 0 obj\n`, 'latin1'));
+    chunks.push(body);
+    chunks.push(Buffer.from('\nendobj\n', 'latin1'));
+  });
+  const xrefStart = chunks.reduce((n, c) => n + c.length, 0);
+  let xref = `xref\n0 ${bodies.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((off) => { xref += `${String(off).padStart(10, '0')} 00000 n \n`; });
+  xref += `trailer\n<< /Size ${bodies.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  chunks.push(Buffer.from(xref, 'latin1'));
+  return Buffer.concat(chunks).toString('base64');
+}
+
 describe('binary knowledge ingestion (Slice A: PDF/DOCX)', () => {
   const binaryQuotas: KnowledgeQuotas = {
     maxSourceBytes: 100_000, maxChunksPerSource: 50, maxSourcesPerWorkspace: 1000, maxWorkspaceBytes: 10_000_000,
@@ -561,6 +615,28 @@ describe('binary knowledge ingestion (Slice A: PDF/DOCX)', () => {
     const joined = chunks.map((c) => String(c.text)).join('\n');
     expect(joined).toContain('Quarterly support summary from DOCX');
     expect(joined).toContain('Second paragraph about ticket volumes');
+  });
+
+  it('scanned PDF: image-only page is OCRed into chunks', async () => {
+    const { db } = testDb;
+    const scannedB64 = await buildScannedPdfB64(['Scanned page OCR works', 'second line here']);
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Scan PDF', kind: 'pdf' }, binaryQuotas));
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: scannedB64 }, binaryQuotas));
+    expect(ingested.status).toBe('ready');
+    expect(ingested.chunkCount).toBeGreaterThanOrEqual(1);
+    const chunks = await rows(db, sql`SELECT text FROM knowledge_chunks WHERE source_id = ${source.id}`);
+    const joined = chunks.map((c) => String(c.text)).join(' ').replace(/\s+/g, ' ');
+    expect(joined).toContain('Scanned page OCR works');
+    expect(joined).toContain('second line here');
+  });
+
+  it('blank scanned PDF: OCR finds nothing; source is ready with zero chunks', async () => {
+    const { db } = testDb;
+    const blankB64 = await buildScannedPdfB64([]);
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Blank scan', kind: 'pdf' }, binaryQuotas));
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: blankB64 }, binaryQuotas));
+    expect(ingested.status).toBe('ready');
+    expect(ingested.chunkCount).toBe(0);
   });
 
   it('invalid base64 is refused with a typed error and stores nothing', async () => {

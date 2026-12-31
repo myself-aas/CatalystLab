@@ -231,7 +231,10 @@ replacement is recorded here rather than silently applied:
 - [x] PDF/DOCX ingestion (follow-on Slice A) — base64 payloads extracted
   server-side (`pdfjs-dist` legacy build, `mammoth`), quotas measured on
   decoded bytes, failures a fixed 422 (`agentKnowledge` binary suites,
-  panel file flow); scanned PDFs honestly extract to zero chunks.
+  panel file flow); scanned/image-only PDFs fall back to best-effort OCR
+  (Plan 12: pdfjs render at 2x + `tesseract.js` with bundled eng
+  traineddata, 20-page cap, read-only cache; honest ready/0 chunks when
+  OCR finds nothing).
 - [!] Live-model evaluation, embeddings/vector retrieval, literal 1 GB
   ingestion load test — blocked on provider credentials and host/storage
   (deferred list in the Plan 05 ADR).
