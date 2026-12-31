@@ -451,13 +451,20 @@ interface Recorder {
   /** Failed/HTTP-error asset loads (diagnostic: names the chunk behind a
    * WebKit "Importing a module script failed" that carries no URL). */
   failedAssets: string[];
+  /** Stacks of `<style>` element creations (init-script patched), used to
+   * identify the injector behind a WebKit-only CSP stylesheet refusal. */
+  styleCreations: string[];
 }
 
 function attachRecorder(page: Page): Recorder {
-  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [] };
+  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [], styleCreations: [] };
   page.on('console', (message) => {
-    if (message.type() !== 'error') return;
     const text = message.text();
+    if (text.startsWith('__STYLE_CREATED__')) {
+      recorder.styleCreations.push(text.slice('__STYLE_CREATED__ '.length));
+      return;
+    }
+    if (message.type() !== 'error') return;
     // The Slice C offline leg deliberately makes agent writes fail
     // (503 while unreachable, 409 on the revision collision); browsers
     // log those as resource console errors. They are bucketed by URL +
@@ -580,6 +587,7 @@ async function browserJourney(
             doc: 'adoptedStyleSheets' in Document.prototype,
             replace: 'replace' in CSSStyleSheet.prototype,
             shadowRootCtor: !!window.ShadowRoot,
+            shady: typeof (window as unknown as { ShadyCSS?: unknown }).ShadyCSS,
           },
           url: location.href,
           navName: nav?.name ?? null,
@@ -1164,6 +1172,20 @@ async function runBrowserVariant(
   });
   try {
     const page = await context.newPage();
+    // Diagnostic: name whoever creates <style> elements (WebKit CSP
+    // refusal carries no source). Runs before page scripts on every
+    // navigation, including the offline leg's reload.
+    await page.addInitScript(() => {
+      const original = Document.prototype.createElement;
+      Document.prototype.createElement = function (tagName: string, options?: ElementCreationOptions) {
+        const element = original.call(this, tagName, options);
+        if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
+          const stack = (new Error().stack ?? '').split('\n').slice(2, 6).join(' <- ');
+          console.log(`__STYLE_CREATED__ ${stack}`);
+        }
+        return element;
+      } as typeof Document.prototype.createElement;
+    });
     const recorder = attachRecorder(page);
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
@@ -1211,7 +1233,8 @@ async function runBrowserVariant(
     // Browser-specific divergences (e.g. WebKit) are diagnosable only from
     // CI annotations in this environment, so snapshot the page state and
     // the recorder into the failure message itself.
-    let diagnostic = ' | page content unavailable';
+    const styleCreationsHead = recorder.styleCreations.slice(0, 4).join(' ; ').slice(0, 600);
+    let diagnostic = ` | url=${page.url()} styleCreations=[${styleCreationsHead}]`;
     try {
       const html = await Promise.race([
         page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
@@ -1241,7 +1264,7 @@ async function runBrowserVariant(
       const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
-      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\s+/g, ' ')}`;
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styleCreations=[${styleCreationsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\s+/g, ' ')}`;
     } catch {
       // Page availability is best-effort in a failure already being reported.
     }
