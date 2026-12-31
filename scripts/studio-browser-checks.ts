@@ -575,6 +575,12 @@ async function browserJourney(
         const root = document.getElementById('root');
         return {
           ready: document.readyState,
+          ua: navigator.userAgent,
+          adoptSupport: {
+            doc: 'adoptedStyleSheets' in Document.prototype,
+            replace: 'replace' in CSSStyleSheet.prototype,
+            shadowRootCtor: !!window.ShadowRoot,
+          },
           url: location.href,
           navName: nav?.name ?? null,
           navRedirects: nav?.redirectCount ?? null,
@@ -1211,10 +1217,32 @@ async function runBrowserVariant(
         page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('content-probe-timeout-10s')), 10_000)),
       ]) as string;
+      const styleInfo = await Promise.race([
+        page.evaluate(() => {
+          const heads = [...document.querySelectorAll('style')].slice(0, 5)
+            .map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
+          let shadowStyles = 0;
+          const shadowHeads: string[] = [];
+          const walk = (root: Document | ShadowRoot): void => {
+            root.querySelectorAll('*').forEach((el) => {
+              const sr = (el as Element).shadowRoot;
+              if (!sr) return;
+              sr.querySelectorAll('style').forEach((s) => {
+                shadowStyles += 1;
+                if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
+              });
+              walk(sr);
+            });
+          };
+          walk(document);
+          return { heads, shadowStyles, shadowHeads };
+        }),
+        new Promise((_resolve, reject) => setTimeout(() => reject(new Error('style-probe-timeout-10s')), 10_000)),
+      ]) as { heads: string[]; shadowStyles: number; shadowHeads: string[] };
       const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
-      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] html=${html.replace(/\s+/g, ' ')}`;
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\s+/g, ' ')}`;
     } catch {
       // Page availability is best-effort in a failure already being reported.
     }
