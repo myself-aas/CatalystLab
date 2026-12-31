@@ -305,3 +305,56 @@ describe('version panel', () => {
     expect(screen.getByRole('button', { name: 'Publish version' })).toBeDisabled();
   });
 });
+
+describe('studio canvas editing', () => {
+  async function canvasNode(name: RegExp): Promise<HTMLButtonElement> {
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    return within(graph).getByRole('button', { name }) as HTMLButtonElement;
+  }
+
+  function savedDraftPosition(): { x: number; y: number } | undefined {
+    const saved = server.putCalls[server.putCalls.length - 1]?.manifest;
+    return saved?.workflow.nodes.find((node) => node.id === 'draft')?.position;
+  }
+
+  it('dragging a node dispatches one snapped moveNode on drop, none before', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+
+    fireEvent.pointerDown(draftButton, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 124, clientY: 108, pointerId: 1 });
+    expect(server.putCalls).toHaveLength(0);
+
+    fireEvent.pointerUp(window, { clientX: 124, clientY: 108, pointerId: 1 });
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedDraftPosition()).toEqual({ x: 464, y: 168 });
+    expect(await screen.findByText(/Moved “Draft reply” to 464, 168/)).toBeInTheDocument();
+  });
+
+  it('Escape mid-drag cancels the move and leaves the position unchanged', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+
+    fireEvent.pointerDown(draftButton, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 140, pointerId: 1 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(window, { clientX: 160, clientY: 140, pointerId: 1 });
+
+    expect(await screen.findByText('Move cancelled.')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(server.putCalls).toHaveLength(0);
+    const nodeEl = document.querySelector('[data-canvas-node-id="draft"]') as HTMLElement | null;
+    expect(nodeEl?.style.left).toBe('440px');
+  });
+
+  it('Alt+arrow keys move the selected canvas node without a pointer', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+    draftButton.focus();
+    fireEvent.keyDown(draftButton, { key: 'ArrowDown', altKey: true });
+
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedDraftPosition()).toEqual({ x: 440, y: 168 });
+    expect(await screen.findByText(/Moved “Draft reply” to 440, 168/)).toBeInTheDocument();
+  });
+});

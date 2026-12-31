@@ -92,7 +92,7 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   const outlinePanel = (
     <>
       <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
-        <GraphView manifest={draft.manifest} run={run} selectedId={draft.selectedId} onSelect={draft.select} />
+        <GraphView draft={draft} run={run} />
       </Suspense>
       <OutlineEditor draft={draft} />
     </>
