@@ -182,8 +182,9 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   exit gate (worker-kill idempotency, p95 orchestration overhead) therefore
   remains open; Plan 03's closing gate for this slice is the prompt→create→
   conversational-edit→publish→simulate→approve journey.
-- Registers: FA-04 evidence updated for the prompt-to-agent legs (status
-  flips to `Pass` only on green CI execution of the extended journey);
+- Registers: FA-04 flipped to `Pass` after CI executed the extended journey
+  green (build `492601d`), with the deterministic-compiler labelling and
+  Simulation runs stated in its evidence;
   FA-21/FA-22 remain `Blocked`; WCAG 2.1.1 gained a Plan 03 evidence note
   while staying `Not run`. The ≥50 fps @ 100 nodes reference-laptop
   criterion from Plan 02 also remains unmeasured.
