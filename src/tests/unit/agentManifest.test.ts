@@ -176,3 +176,50 @@ describe('tool catalog', () => {
     expect(toolMeta('nope.tool')).toBeUndefined();
   });
 });
+
+describe('memory widening (Plan 05)', () => {
+  it('accepts scoped mode with and without ttlSeconds', () => {
+    const scoped = clone((m) => { m.memory = { mode: 'scoped' }; });
+    const parsedScoped = parseManifest(scoped);
+    expect(parsedScoped.ok).toBe(true);
+    if (parsedScoped.ok) expect(checkManifest(parsedScoped.manifest)).toEqual([]);
+
+    const withTtl = clone((m) => { m.memory = { mode: 'scoped', ttlSeconds: 3600 }; });
+    const parsedTtl = parseManifest(withTtl);
+    expect(parsedTtl.ok).toBe(true);
+    if (parsedTtl.ok) expect(checkManifest(parsedTtl.manifest)).toEqual([]);
+  });
+
+  it('still accepts pre-existing manifests unchanged (none/run, no ttl)', () => {
+    for (const mode of ['none', 'run'] as const) {
+      const parsed = parseManifest(clone((m) => { m.memory = { mode }; }));
+      expect(parsed.ok).toBe(true);
+    }
+  });
+
+  it('refuses out-of-bounds ttlSeconds and unknown modes at parse', () => {
+    const bad: unknown[] = [
+      { mode: 'scoped', ttlSeconds: 0 },
+      { mode: 'scoped', ttlSeconds: -5 },
+      { mode: 'scoped', ttlSeconds: 1.5 },
+      { mode: 'scoped', ttlSeconds: 2592001 },
+      { mode: 'forever' },
+    ];
+    for (const memory of bad) {
+      const manifest = validManifest() as unknown as Record<string, unknown>;
+      manifest.memory = memory;
+      expect(parseManifest(manifest).ok).toBe(false);
+    }
+    const atMax = clone((m) => { m.memory = { mode: 'scoped', ttlSeconds: 2592000 }; });
+    expect(parseManifest(atMax).ok).toBe(true);
+  });
+
+  it('checkManifest flags ttlSeconds outside scoped mode', () => {
+    expectIssue(clone((m) => { m.memory = { mode: 'none', ttlSeconds: 60 }; }), {
+      code: 'memory_ttl_conflict',
+    });
+    expectIssue(clone((m) => { m.memory = { mode: 'run', ttlSeconds: 60 }; }), {
+      code: 'memory_ttl_conflict',
+    });
+  });
+});

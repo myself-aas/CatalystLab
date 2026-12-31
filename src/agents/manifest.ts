@@ -50,7 +50,7 @@ export interface AgentManifest {
   model: { provider: 'stub'; modelId: string; maxOutputTokens: number };
   tools: { toolId: string; scopes: string[] }[];
   workflow: { nodes: AgentNode[]; edges: AgentEdge[] };
-  memory: { mode: 'none' | 'run' };
+  memory: { mode: 'none' | 'run' | 'scoped'; ttlSeconds?: number };
   knowledge: { sourceIds: string[] };
   channels: 'studio'[];
   evaluation: { minPassRate: number | null };
@@ -75,7 +75,7 @@ export const NODE_PORTS: Record<NodeKind, readonly string[]> = {
 
 /** Node kinds the Plan 01 runtime can execute; the rest are reported by checkManifest. */
 export const RUNNABLE_NODE_KINDS: readonly NodeKind[] = [
-  'trigger', 'llm', 'tool', 'condition', 'approval', 'output',
+  'trigger', 'llm', 'retrieval', 'tool', 'condition', 'approval', 'output',
 ];
 
 const idSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
@@ -150,7 +150,10 @@ const agentManifestSchema = z.strictObject({
     nodes: z.array(agentNodeSchema).min(1).max(500),
     edges: z.array(agentEdgeSchema).max(1000),
   }),
-  memory: z.strictObject({ mode: z.enum(['none', 'run']) }),
+  memory: z.strictObject({
+    mode: z.enum(['none', 'run', 'scoped']),
+    ttlSeconds: z.number().int().min(1).max(2592000).optional(),
+  }),
   knowledge: z.strictObject({ sourceIds: z.array(z.string().min(1).max(80)).max(50) }),
   channels: z.array(z.literal('studio')).max(1),
   evaluation: z.strictObject({ minPassRate: z.number().min(0).max(1).nullable() }),

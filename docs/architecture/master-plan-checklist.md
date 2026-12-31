@@ -194,8 +194,14 @@ replacement is recorded here rather than silently applied:
 
 - [x] Evidence registers, published performance measurements, run traces
   for simulated runs (`docs/quality/*`, `docs/release/final-acceptance.md`).
-- [ ] Evaluation suites, golden datasets, regression comparison and
-  publish-below-pass-rate refusal (Plan 05; A3 EvaluationComparison).
+- [x] Evaluation datasets/cases, pinned-version runs, deterministic
+  assertions, baseline/candidate comparisons and publish-below-pass-rate
+  refusal — Plan 05 mock core over the simulation runtime (no LLM judge,
+  no live embeddings) (`agentEvaluations`/`agentKnowledge*` suites;
+  browser legs in `scripts/studio-browser-checks.ts`).
+- [!] Live-model evaluation, embeddings/vector retrieval, PDF/DOCX
+  ingestion, literal 1 GB ingestion load test — blocked on provider
+  credentials and host/storage (deferred list in the Plan 05 ADR).
 - [ ] OpenTelemetry traces/metrics, dashboards, alert routing (Plan 09);
   old-spec §13 SLO matrix retained in Appendix 9 as the starting proposal.
 
@@ -270,6 +276,7 @@ replacement is recorded here rather than silently applied:
 | SCHEMA | todo | WS-07 generative UI not built |
 | PERM | done | Rejected approval causes no side effect (journey + runtime suites) |
 | MCP | partial | Mock gateway shipped (Plan 04): discovery, canonical schema hashes, drift quarantine, tenant reuse, per-agent grants, SSRF validator (MCP-01…04 suites); live MCP blocked [!] on provider registrations/host |
+| EVAL | partial | Mock core shipped (Plan 05): datasets, pinned runs, comparisons, manifest-bound publish gate; live judge/embeddings blocked [!] |
 | TENANT | done | Cross-tenant 404 across agents API (server suites) |
 | DEPLOY / VERIFY | todo | WS-09 not built |
 | ROLLBACK | partial | Flag-off rollback rehearsal (FA-03); deployment rollback with WS-09 |

@@ -237,6 +237,71 @@ async function apiJourney(baseUrl: string, client: PGlite): Promise<{ runId: str
 }
 
 // ---------------------------------------------------------------------------
+// Plan 05 evaluation seed: a minimal question/answer agent, published and
+// snapshotted over the harness API so the Evaluation panel leg can run a
+// deterministic case against a pinned profile version through the UI.
+// ---------------------------------------------------------------------------
+
+async function seedEvaluationAgent(baseUrl: string, agentName: string): Promise<void> {
+  const manifest = {
+    schemaVersion: 1,
+    name: agentName,
+    description: 'Browser evaluation seed agent.',
+    instructions: 'Answer questions.',
+    model: { provider: 'stub', modelId: 'stub-1', maxOutputTokens: 1024 },
+    tools: [],
+    workflow: {
+      nodes: [
+        { id: 'start', kind: 'trigger', label: 'Start', config: { inputKeys: ['question'] } },
+        { id: 'draft', kind: 'llm', label: 'Draft', config: { prompt: 'Answer {{question}}', outputKey: 'answer' } },
+        { id: 'done', kind: 'output', label: 'Done', config: { text: 'A: {{answer}}' } },
+      ],
+      edges: [
+        { id: 'e1', from: 'start', fromPort: 'next', to: 'draft' },
+        { id: 'e2', from: 'draft', fromPort: 'next', to: 'done' },
+      ],
+    },
+    memory: { mode: 'none' },
+    knowledge: { sourceIds: [] },
+    channels: ['studio'],
+    evaluation: { minPassRate: null },
+    deploymentTargets: [],
+    permissions: { approverRoles: ['owner'] },
+    limits: { maxSteps: 10, maxTokens: 10000 },
+  };
+  const created = await fetch(`${baseUrl}/api/agents`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ manifest }),
+  });
+  assert.equal(created.status, 201, `seed evaluation agent: HTTP ${created.status}`);
+  const createdBody = await created.json() as { agent: { id: string; revision: number } };
+  const agentId = createdBody.agent.id;
+
+  const published = await fetch(`${baseUrl}/api/agents/${agentId}/publish`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ revision: createdBody.agent.revision }),
+  });
+  assert.equal(published.status, 201, `seed publish: HTTP ${published.status}`);
+
+  const profile = await fetch(`${baseUrl}/api/agents/${agentId}/profiles`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Browser eval profile', description: '' }),
+  });
+  assert.equal(profile.status, 201, `seed profile: HTTP ${profile.status}`);
+  const profileBody = await profile.json() as { profile: { id: string } };
+
+  const snapshot = await fetch(`${baseUrl}/api/agents/${agentId}/profiles/${profileBody.profile.id}/versions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  assert.equal(snapshot.status, 201, `seed snapshot: HTTP ${snapshot.status}`);
+}
+
+// ---------------------------------------------------------------------------
 // Rollback rehearsal: flag on -> off -> on over one persistent data directory
 // ---------------------------------------------------------------------------
 
@@ -407,6 +472,13 @@ async function browserJourney(
 
   await page.goto(`${baseUrl}/studio`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
+  // Plan 05: seed a dedicated evaluation agent (unique name per variant —
+  // journeys share one harness database) before any panel mounts.
+  const journeyStamp = Date.now().toString(36);
+  const evalAgentName = `Browser evaluation agent ${variant}-${journeyStamp}`;
+  await seedEvaluationAgent(baseUrl, evalAgentName);
+  steps.push('evaluation-agent-seeded');
+
   // Plan 03: prompt-to-agent creation + conversational edit, on a throwaway
   // hotel agent, before the template-create main journey below.
   const promptPanel = page.getByRole('region', { name: 'Start from a description', exact: true });
@@ -563,6 +635,77 @@ async function browserJourney(
   );
   await connRow.getByText('Disconnected', { exact: true }).waitFor({ timeout: 20000 });
   steps.push('connections-disconnected');
+
+  // Plan 05 knowledge leg: add + ingest a source from the studio-home
+  // panel; the row must come back Ready (lexical chunks stored).
+  const knowledgeRegion = page.getByRole('region', { name: 'Knowledge and memory', exact: true });
+  await knowledgeRegion.waitFor({ timeout: 20000 });
+  const sourceName = `Browser Handbook ${variant}-${journeyStamp}`;
+  const sourceRow = knowledgeRegion
+    .locator('li')
+    .filter({ has: page.getByText(sourceName, { exact: true }) });
+  await fillText(
+    knowledgeRegion.getByLabel('Knowledge source name', { exact: true }),
+    sourceName,
+    'knowledge-source-name',
+  );
+  await fillText(
+    knowledgeRegion.getByLabel('Document text', { exact: true }),
+    'Passwords reset in account settings under Security. Refunds arrive within five days.',
+    'knowledge-document-text',
+  );
+  await act(
+    knowledgeRegion.getByRole('button', { name: 'Add knowledge source', exact: true }),
+    'knowledge-add-ingest',
+  );
+  await sourceRow.waitFor({ timeout: 20000 });
+  await sourceRow.getByText('Ready', { exact: true }).waitFor({ timeout: 20000 });
+  steps.push('knowledge-source-ready');
+
+  // Plan 05 evaluation leg: dataset + case + run against the seeded
+  // pinned profile version; the computed pass rate renders in the panel.
+  const evaluationRegion = page.getByRole('region', { name: 'Evaluation', exact: true });
+  await evaluationRegion.waitFor({ timeout: 20000 });
+  const agentSelect = evaluationRegion.getByLabel('Agent for evaluation', { exact: true });
+  // Options are never "visible" to Playwright — attached is the right state.
+  // The seeded agent landed after first mount; SWR revalidates on focus.
+  await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ state: 'attached', timeout: 20000 }).catch(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ state: 'attached', timeout: 20000 });
+  });
+  await agentSelect.selectOption({ label: evalAgentName });
+  steps.push('evaluation-agent-selected');
+  const datasetName = `Browser suite ${variant}-${journeyStamp}`;
+  await fillText(
+    evaluationRegion.getByLabel('Dataset name', { exact: true }),
+    datasetName,
+    'evaluation-dataset-name',
+  );
+  await act(
+    evaluationRegion.getByRole('button', { name: 'Create dataset', exact: true }),
+    'evaluation-create-dataset',
+  );
+  const caseNameInput = evaluationRegion.getByLabel('Case name', { exact: true });
+  await caseNameInput.waitFor({ timeout: 20000 });
+  steps.push('evaluation-dataset-created');
+  await fillText(caseNameInput, 'password-reset', 'evaluation-case-name');
+  await fillText(
+    evaluationRegion.getByLabel('Case question', { exact: true }),
+    'How do passwords reset?',
+    'evaluation-case-question',
+  );
+  await act(
+    evaluationRegion.getByRole('button', { name: 'Add case', exact: true }),
+    'evaluation-add-case',
+  );
+  await evaluationRegion.getByText('password-reset', { exact: true }).waitFor({ timeout: 20000 });
+  steps.push('evaluation-case-visible');
+  await act(
+    evaluationRegion.getByRole('button', { name: 'Run evaluation', exact: true }),
+    'evaluation-run',
+  );
+  await evaluationRegion.getByText(/Pass rate: 100%/).waitFor({ timeout: 25000 });
+  steps.push('evaluation-pass-rate');
 
   // WS-04 marketplace leg: debounced search, preview sheet, Esc close, clear.
   const templatesRegion = page.getByRole('region', { name: 'Agent templates', exact: true });

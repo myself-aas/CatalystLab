@@ -227,3 +227,118 @@ export interface GrantSummary {
 export interface GrantsResponse { ok: boolean; grants: GrantSummary[] }
 export interface GrantResponse { ok: boolean; grant: GrantSummary }
 export interface McpToolsResponse { ok: boolean; tools: McpToolUrlSummary[] }
+
+// Plan 05: knowledge, scoped memory, and evaluation summaries (URL-shaped;
+// dates serialized, metrics always computed server-side from stored runs).
+
+export interface KnowledgeSourceSummary {
+  id: string;
+  workspaceId: string;
+  name: string;
+  kind: 'text' | 'markdown' | 'html';
+  status: 'pending' | 'ready' | 'failed';
+  byteSize: number;
+  chunkCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeSourcesResponse { ok: boolean; sources: KnowledgeSourceSummary[] }
+export interface KnowledgeSourceResponse { ok: boolean; source: KnowledgeSourceSummary }
+
+export interface MemorySummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  key: string;
+  value: string;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemoriesResponse { ok: boolean; memories: MemorySummary[] }
+export interface MemoryResponse { ok: boolean; memory: MemorySummary }
+
+export interface EvaluationDatasetSummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvaluationDatasetsResponse { ok: boolean; datasets: EvaluationDatasetSummary[] }
+export interface EvaluationDatasetResponse { ok: boolean; dataset: EvaluationDatasetSummary }
+
+export interface EvaluationCaseSummary {
+  id: string;
+  datasetId: string;
+  workspaceId: string;
+  name: string;
+  input: Record<string, string>;
+  expectations: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface EvaluationCasesResponse { ok: boolean; cases: EvaluationCaseSummary[] }
+export interface EvaluationCaseResponse { ok: boolean; case: EvaluationCaseSummary }
+
+export interface EvaluationRunSummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  datasetId: string;
+  profileVersionId: string;
+  criteriaVersion: string;
+  status: 'running' | 'completed' | 'failed';
+  total: number;
+  passed: number;
+  passRate: number | null;
+  mode: 'simulation';
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface EvaluationRunResponse { ok: boolean; run: EvaluationRunSummary }
+
+export interface EvaluationCaseResultSummary {
+  id: string;
+  runId: string;
+  caseId: string;
+  executionRunId: string | null;
+  status: 'passed' | 'failed' | 'error';
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface EvaluationResultsResponse { ok: boolean; results: EvaluationCaseResultSummary[] }
+
+export interface EvaluationMetricsSummary {
+  baselinePassRate: number | null;
+  candidatePassRate: number | null;
+  delta: number;
+  total: number;
+  improvedCaseIds: string[];
+  regressedCaseIds: string[];
+  unchangedCaseIds: string[];
+  baselineRunId: string;
+  candidateRunId: string;
+}
+
+export interface EvaluationComparisonSummary {
+  id: string;
+  workspaceId: string;
+  datasetId: string;
+  baselineProfileVersionId: string;
+  candidateProfileVersionId: string;
+  criteriaVersion: string;
+  metrics: EvaluationMetricsSummary;
+  verdict: 'improved' | 'regressed' | 'unchanged';
+  mode: 'simulation';
+  createdAt: string;
+}
+
+export interface EvaluationComparisonResponse { ok: boolean; comparison: EvaluationComparisonSummary }

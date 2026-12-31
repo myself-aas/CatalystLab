@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import type { AgentManifest } from '../../src/agents/manifest';
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -372,5 +372,167 @@ export const agentConnectionGrants = pgTable(
     uniqueIndex('agent_connection_grants_agent_connection_unique').on(table.agentId, table.connectionId),
     index('agent_connection_grants_agent_created_at_idx').on(table.agentId, table.createdAt),
     index('agent_connection_grants_connection_idx').on(table.connectionId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// Plan 05: knowledge sources/chunks, scoped memories, evaluation system.
+// Mirror of 011_knowledge_evaluation.sql (SQL is authoritative).
+// ---------------------------------------------------------------------------
+
+export type KnowledgeKind = 'text' | 'markdown' | 'html';
+export type KnowledgeStatus = 'pending' | 'ready' | 'failed';
+export type EvaluationRunStatus = 'running' | 'completed' | 'failed';
+export type EvaluationCaseStatus = 'passed' | 'failed' | 'error';
+export type EvaluationVerdict = 'improved' | 'regressed' | 'unchanged';
+
+export const knowledgeSources = pgTable(
+  'knowledge_sources',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    kind: text('kind').$type<KnowledgeKind>().notNull(),
+    status: text('status').$type<KnowledgeStatus>().notNull().default('pending'),
+    byteSize: integer('byte_size').notNull().default(0),
+    chunkCount: integer('chunk_count').notNull().default(0),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('knowledge_sources_workspace_created_at_idx').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+export const knowledgeChunks = pgTable(
+  'knowledge_chunks',
+  {
+    id: text('id').primaryKey(),
+    sourceId: text('source_id').notNull().references(() => knowledgeSources.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    chunkIndex: integer('chunk_index').notNull(),
+    text: text('text').notNull(),
+    charCount: integer('char_count').notNull(),
+    contentHash: text('content_hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('knowledge_chunks_source_index_unique').on(table.sourceId, table.chunkIndex),
+    index('knowledge_chunks_source_index_idx').on(table.sourceId, table.chunkIndex),
+  ],
+);
+
+export const agentMemories = pgTable(
+  'agent_memories',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    key: varchar('key', { length: 120 }).notNull(),
+    value: text('value').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('agent_memories_workspace_agent_key_unique').on(table.workspaceId, table.agentId, table.key),
+    index('agent_memories_agent_expires_idx').on(table.agentId, table.expiresAt),
+  ],
+);
+
+export const evaluationDatasets = pgTable(
+  'evaluation_datasets',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    description: text('description').notNull().default(''),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_datasets_agent_created_at_idx').on(table.agentId, table.createdAt),
+  ],
+);
+
+export const evaluationCases = pgTable(
+  'evaluation_cases',
+  {
+    id: text('id').primaryKey(),
+    datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 120 }).notNull(),
+    input: jsonb('input').$type<Record<string, string>>().notNull(),
+    expectations: jsonb('expectations').$type<Record<string, unknown>>().notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_cases_dataset_created_at_idx').on(table.datasetId, table.createdAt),
+  ],
+);
+
+export const evaluationRuns = pgTable(
+  'evaluation_runs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
+    profileVersionId: text('profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    criteriaVersion: text('criteria_version').notNull(),
+    status: text('status').$type<EvaluationRunStatus>().notNull().default('running'),
+    total: integer('total').notNull().default(0),
+    passed: integer('passed').notNull().default(0),
+    passRate: numeric('pass_rate', { precision: 5, scale: 4 }),
+    startedBy: text('started_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('evaluation_runs_agent_created_at_idx').on(table.agentId, table.createdAt),
+  ],
+);
+
+export const evaluationCaseResults = pgTable(
+  'evaluation_case_results',
+  {
+    id: text('id').primaryKey(),
+    runId: text('run_id').notNull().references(() => evaluationRuns.id, { onDelete: 'restrict' }),
+    caseId: text('case_id').notNull().references(() => evaluationCases.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    executionRunId: text('execution_run_id').references(() => executionRuns.id, { onDelete: 'restrict' }),
+    status: text('status').$type<EvaluationCaseStatus>().notNull(),
+    detail: jsonb('detail').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_case_results_run_idx').on(table.runId),
+  ],
+);
+
+export const evaluationComparisons = pgTable(
+  'evaluation_comparisons',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
+    baselineProfileVersionId: text('baseline_profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    candidateProfileVersionId: text('candidate_profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    criteriaVersion: text('criteria_version').notNull(),
+    metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull(),
+    verdict: text('verdict').$type<EvaluationVerdict>().notNull(),
+    reviewerId: text('reviewer_id'),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_comparisons_dataset_created_at_idx').on(table.datasetId, table.createdAt),
   ],
 );

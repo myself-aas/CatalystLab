@@ -351,3 +351,65 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   API host), token refresh, DNS pinning, A4 JWT hardening. Rollback:
   `AGENT_STUDIO_ENABLED=false` hides all endpoints (404) and the panel
   degrades to empty/error states; sealed rows stay inert in Postgres.
+
+## Plan 05 status (knowledge + evaluation, mock core, 2026-12-31)
+
+- Scope: roadmap Plan 05 executable core only (WS-10). No live
+  embeddings, PDF/DOCX parsers, LLM judge, or hosted 1 GB ingestion is
+  claimed anywhere; retrieval is lexical and labelled simulation in UI
+  and API. ADR: `docs/architecture/knowledge-evaluation-decision.md`.
+- Schema: migration `011_knowledge_evaluation.sql` (additive,
+  idempotent) adds `knowledge_sources`, `knowledge_chunks`,
+  `agent_memories`, `evaluation_datasets`, `evaluation_cases`,
+  `evaluation_runs`, `evaluation_case_results`, `evaluation_comparisons`.
+- Knowledge: text/markdown ingestion (HTML tag-stripped; pdf/docx kinds
+  refused with a typed error), deterministic paragraph chunking
+  (≤900 chars) with SHA-256 provenance per chunk, hard quotas
+  (per-source bytes/chunks, per-workspace sources/total bytes) checked
+  before insert in one transaction, soft delete. Retrieval runs through
+  an injected port; the wired default is tenant-scoped lexical ranking
+  (capped term frequency, chunk-index tie-break, top 3). The runtime
+  `retrieval` node (now in `RUNNABLE_NODE_KINDS`) fails closed on
+  missing/foreign/deleted sources or an unwired retriever; the
+  `kb.search` mock tool is unchanged and distinct.
+- Scoped memory: additive manifest widening (`memory.mode: 'scoped'`,
+  optional `ttlSeconds` 1..2592000; `checkManifest` flags ttl outside
+  scoped mode). Entries keyed (workspace, agent, key) with per-entry
+  expiry (default 86400s); expired rows read as absent and purge lazily.
+  `startRun` preloads `memory.<key>` flat keys in scoped mode without
+  clobbering explicit inputs. Viewer mutations forbidden; foreign
+  workspace/agent ids are missing (404).
+- Evaluation: datasets are agent-scoped fixture sets (no suite entity
+  in v1); cases carry string-map input + deterministic expectations
+  (`statusIs`, `outputContains`, `outputEquals`, `stateEquals`,
+  `toolCalled`). Runs pin one exact profile version, execute through
+  the simulation runtime (approvals auto-decided by the starter), and
+  every `pass_rate` is computed from stored case results — clients
+  cannot supply metrics. Comparisons run baseline+candidate on
+  identical fixtures and record computed verdicts
+  (improved/regressed/unchanged) with per-case deltas; `reviewer_id`
+  stays null pending a human-approval workflow.
+- Publish gate: when `manifest.evaluation.minPassRate` is non-null,
+  `publishAgent` requires the latest completed run for the agent —
+  over a profile version whose snapshotted manifest equals the draft
+  ignoring the top-level `evaluation` block — to meet the threshold;
+  otherwise refusal (`invalid`/`evaluation_gate`, HTTP 422). Null
+  threshold is inert (all shipped templates unchanged). Bootstrap flow:
+  publish → snapshot → evaluate → arm threshold → publish.
+- API + panels: routes under `AGENT_STUDIO_ENABLED` + auth (flag-off
+  404 before auth, 401, 403 viewer, 404 cross-tenant, strict bodies);
+  `runtimeFor` wires the lexical retriever + DB memory loader by
+  default. `KnowledgePanel` and `EvaluationPanel` mount on studio home
+  below connections with honest lexical/simulation labelling; chunk
+  text is never rendered outside run state and never enters audits.
+- Verification: `agentKnowledge` (schema/ingestion/quota/retrieval/
+  memory), `agentEvaluations` (runs/assertions/comparisons/gate incl.
+  laundering + latest-run + boundary cases), `agentKnowledgeRoutes`
+  (AUTH matrix, no-document-text audits), `knowledgePanels` UI, plus
+  browser legs (ingest via panel; dataset+case+run shows computed pass
+  rate) in CI `frontend-browser`; no local Chromium claimed.
+- Deferred/blocked `[!]`: embeddings/vector retrieval, PDF/DOCX
+  parsers, LLM-as-judge + live-model runs, literal 1 GB ingestion load
+  test (host/storage), EvaluationSuite entity, comparison reviewer
+  workflow, scheduled memory-expiry sweeps. Rollback:
+  `AGENT_STUDIO_ENABLED=false` hides all endpoints (404); rows inert.

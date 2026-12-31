@@ -5,6 +5,7 @@ import type { ModelProvider } from './models';
 import { MissingValueError, renderTemplate } from './template';
 import { RetryableToolError, type ToolRuntime } from './tools';
 import type { AgentDb } from './db';
+import { RETRIEVAL_HIT_LIMIT, type MemoryLoader, type Retriever } from './knowledge';
 import {
   RUN_LEASE_MS, cancelRunRecord, claimRun, commitRunStep, createRunRecord,
   decideApprovalRecord, expirePendingApproval, getApprovalForNode,
@@ -22,6 +23,10 @@ export interface RuntimeDeps {
   tools: ToolRuntime;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  /** Knowledge retrieval for `retrieval` nodes; unwired ⇒ fail-closed. */
+  retriever?: Retriever;
+  /** Scoped-memory loader for `memory.mode: 'scoped'` preload at run start. */
+  memoryLoader?: MemoryLoader;
 }
 
 const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
@@ -62,6 +67,18 @@ export async function startRun(
   const state: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.input)) {
     if (typeof value === 'string') state[key] = value;
+  }
+  // Scoped memory preload (Plan 05): non-expired entries surface at flat
+  // keys `memory.<key>`; explicit run inputs always win.
+  if (input.manifest.memory.mode === 'scoped' && deps.memoryLoader) {
+    const entries = await deps.memoryLoader(
+      { workspaceId: input.workspaceId, agentId: input.agentId },
+      (deps.now ?? defaultNow)(),
+    );
+    for (const [key, value] of Object.entries(entries)) {
+      const flatKey = `memory.${key}`;
+      if (!Object.hasOwn(state, flatKey)) state[flatKey] = value;
+    }
   }
   const runId = randomUUID();
   await createRunRecord(deps.db, {
@@ -502,6 +519,49 @@ async function executeNode(ctx: WorkerContext, record: RunRecord): Promise<StepO
       }, [
         startedEvent(node.id),
         finishedEvent(node.id, { durationMs: durationMs(), tokensIn: completion.tokensIn, tokensOut: completion.tokensOut }),
+      ]);
+    }
+    case 'retrieval': {
+      const rendered = renderOrFailure(ctx, record, node, node.config.query);
+      if ('failure' in rendered) return rendered.failure;
+      const next = resolveNext(ctx, node, 'next');
+      if (!next) return structuralFailure(ctx, node, [startedEvent(node.id)]);
+      if (!ctx.deps.retriever) {
+        return failRun(ctx, node.id, 'tool_failed', 'Retrieval is not wired for this runtime.', [startedEvent(node.id)], {
+          kind: 'retrieval', reason: 'retriever_unwired',
+        });
+      }
+      let hits: Awaited<ReturnType<Retriever['retrieve']>>;
+      try {
+        hits = await ctx.deps.retriever.retrieve({
+          workspaceId: record.workspaceId,
+          sourceId: node.config.sourceId,
+          query: rendered.rendered,
+          limit: RETRIEVAL_HIT_LIMIT,
+        });
+      } catch {
+        return failRun(ctx, node.id, 'tool_failed', 'Retrieval failed.', [startedEvent(node.id)], {
+          kind: 'retrieval', reason: 'retriever_error',
+        });
+      }
+      if (hits === null) {
+        return failRun(
+          ctx, node.id, 'tool_failed',
+          `Retrieval source "${node.config.sourceId}" is not available.`,
+          [startedEvent(node.id)],
+          { kind: 'retrieval', reason: 'source_missing', sourceId: node.config.sourceId },
+        );
+      }
+      const text = hits.map((hit) => `[${hit.sourceId}:${hit.chunkIndex}] ${hit.text}`).join('\n\n');
+      const state = { ...record.state, [node.config.outputKey]: text };
+      return advanceRecord(ctx, record, { currentNodeId: next.id, state }, [
+        startedEvent(node.id),
+        finishedEvent(node.id, {
+          durationMs: durationMs(),
+          sourceId: node.config.sourceId,
+          hitCount: hits.length,
+          chunkIndexes: hits.map((hit) => hit.chunkIndex),
+        }),
       ]);
     }
     case 'tool':
