@@ -1239,6 +1239,49 @@ async function runBrowserVariant(
           }
           return originalInsert.call(this, node, child);
         };
+        const mentionsStyle = (node) => node && node.nodeType === 1 && node.tagName && node.tagName.toLowerCase() === 'style';
+        if (typeof ParentNode !== 'undefined') {
+          const originalAppendAll = ParentNode.prototype.append;
+          ParentNode.prototype.append = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ParentNode.append ' + stackHead());
+            return originalAppendAll.apply(this, nodes);
+          };
+          const originalPrepend = ParentNode.prototype.prepend;
+          ParentNode.prototype.prepend = function (...nodes) {
+            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ParentNode.prepend ' + stackHead());
+            return originalPrepend.apply(this, nodes);
+          };
+        }
+        const originalInsertHTML = Element.prototype.insertAdjacentHTML;
+        Element.prototype.insertAdjacentHTML = function (position, html) {
+          if (typeof html === 'string' && html.toLowerCase().includes('<style')) {
+            console.log('__STYLE_APPEND__ insertAdjacentHTML ' + html.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+          }
+          return originalInsertHTML.call(this, position, html);
+        };
+        const htmlDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+        if (htmlDescriptor && htmlDescriptor.set) {
+          const originalSet = htmlDescriptor.set;
+          Object.defineProperty(Element.prototype, 'innerHTML', {
+            configurable: true,
+            enumerable: htmlDescriptor.enumerable,
+            get: htmlDescriptor.get,
+            set(value) {
+              if (typeof value === 'string' && value.toLowerCase().includes('<style')) {
+                console.log('__STYLE_APPEND__ innerHTML ' + value.replace(/\s+/g, ' ').slice(0, 120) + ' :: ' + stackHead());
+              }
+              return originalSet.call(this, value);
+            },
+          });
+        }
+        const originalCreateNS = Document.prototype.createElementNS;
+        Document.prototype.createElementNS = function (ns, tagName, options) {
+          const element = originalCreateNS.call(this, ns, tagName, options);
+          if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
+            console.log('__STYLE_CREATED__ NS ' + stackHead());
+          }
+          return element;
+        };
         const original = Document.prototype.createElement;
         Document.prototype.createElement = function (tagName, options) {
           const element = original.call(this, tagName, options);
