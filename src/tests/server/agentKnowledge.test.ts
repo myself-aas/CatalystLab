@@ -119,3 +119,149 @@ describe('Plan 05 knowledge/evaluation schema (011)', () => {
     expect(comparisons[0]?.verdict).toBe('unchanged');
   });
 });
+
+import {
+  chunkText, createKnowledgeSource, deleteKnowledgeSource, getKnowledgeSource, ingestSource,
+  listKnowledgeSources, UnsupportedKnowledgeKindError, type KnowledgeQuotas,
+} from '../../../server/agents/knowledge';
+import type { Outcome } from '../../../server/agents/repository';
+
+function ok<T>(outcome: Outcome<T>): T {
+  if (outcome.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(outcome)}`);
+  return outcome.value;
+}
+
+const SMALL_QUOTAS: KnowledgeQuotas = {
+  maxSourceBytes: 200,
+  maxChunksPerSource: 5,
+  maxSourcesPerWorkspace: 3,
+  maxWorkspaceBytes: 500,
+};
+
+describe('knowledge ingestion (Plan 05 Task 2)', () => {
+  beforeAll(async () => {
+    await exec(
+      `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
+       ('mem-k-owner', 'ws-1', 'owner-1', 'owner'), ('mem-k-viewer', 'ws-1', 'viewer-1', 'viewer'),
+       ('mem-k-owner2', 'ws-2', 'owner-2', 'owner')
+       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+    );
+  });
+
+  it('chunking is deterministic and respects the hard cap', () => {
+    const text = `${'alpha '.repeat(160)}\n\n${'beta '.repeat(160)}`;
+    expect(text.length).toBeGreaterThan(900);
+    const first = chunkText(text);
+    const second = chunkText(text);
+    expect(first).toEqual(second);
+    expect(first.length).toBeGreaterThan(1);
+    for (const chunk of first) expect(chunk.length).toBeLessThanOrEqual(900);
+    expect(chunkText('')).toEqual([]);
+    expect(chunkText('  \n\n  ')).toEqual([]);
+    expect(chunkText('short')).toEqual(['short']);
+  });
+
+  it('create → ingest → ready with provenance; re-ingest replaces chunks', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Help docs', kind: 'markdown' }));
+    expect(source.status).toBe('pending');
+    const document = `# Password resets\n\n${'Passwords reset in account settings. '.repeat(16)}\n\n${'Second paragraph about billing cycles. '.repeat(16)}`;
+    const bigQuotas: KnowledgeQuotas = { ...SMALL_QUOTAS, maxSourceBytes: 5000, maxWorkspaceBytes: 100000 };
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'markdown', text: document }, bigQuotas));
+    expect(ingested.status).toBe('ready');
+    expect(ingested.chunkCount).toBeGreaterThanOrEqual(2);
+    expect(ingested.byteSize).toBe(Buffer.byteLength(document, 'utf8'));
+
+    const chunks = await rows(db, sql`SELECT chunk_index, content_hash FROM knowledge_chunks WHERE source_id = ${source.id} ORDER BY chunk_index`);
+    expect(chunks).toHaveLength(ingested.chunkCount);
+    expect(chunks[0].content_hash).toMatch(/^[0-9a-f]{64}$/);
+
+    const again = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: 'Only paragraph.' }, bigQuotas));
+    expect(again.chunkCount).toBe(1);
+    const after = await rows(db, sql`SELECT chunk_index FROM knowledge_chunks WHERE source_id = ${source.id}`);
+    expect(after).toHaveLength(1);
+  });
+
+  it('HTML ingestion strips tags and script content', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Web page', kind: 'html' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, {
+      kind: 'html',
+      text: '<html><head><style>.x{}</style></head><body><h1>Title</h1><script>evil()</script><p>Hello &amp; goodbye</p></body></html>',
+    }, SMALL_QUOTAS));
+    const chunks = await rows(db, sql`SELECT text FROM knowledge_chunks WHERE source_id = ${source.id}`);
+    const joined = chunks.map((c) => String(c.text)).join('\n');
+    expect(joined).toContain('Title');
+    expect(joined).toContain('Hello & goodbye');
+    expect(joined).not.toContain('evil');
+    expect(joined).not.toContain('<p>');
+  });
+
+  it('unsupported kinds (pdf/docx) are refused with a typed error', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Binary', kind: 'text' }));
+    await expect(ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf' as never, text: 'x' }, SMALL_QUOTAS))
+      .rejects.toBeInstanceOf(UnsupportedKnowledgeKindError);
+  });
+
+  it('quotas: per-source bytes and chunk count refuse with limit and store nothing', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Quota', kind: 'text' }));
+    const tooBig = await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: 'a'.repeat(201) }, SMALL_QUOTAS);
+    expect(tooBig.kind).toBe('limit');
+    const afterBytes = await rows(db, sql`SELECT status, chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
+    expect(afterBytes[0]).toMatchObject({ status: 'pending', chunk_count: 0 });
+
+    const manyParagraphs = Array.from({ length: 9 }, (_, i) => `para-${i} ${'x'.repeat(30)}`).join('\n\n');
+    const tooManyChunks = await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: manyParagraphs }, SMALL_QUOTAS);
+    expect(tooManyChunks.kind).toBe('limit');
+    const afterChunks = await rows(db, sql`SELECT chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
+    expect(afterChunks[0].chunk_count).toBe(0);
+  });
+
+  it('quotas: workspace source count and total bytes', async () => {
+    const { db } = testDb;
+    const first = ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'One', kind: 'text' }));
+    ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Two', kind: 'text' }));
+    ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Three', kind: 'text' }));
+    const fourth = await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Four', kind: 'text' }, SMALL_QUOTAS);
+    expect(fourth.kind).toBe('limit');
+
+    // Workspace bytes: ws-2 SMALL_QUOTAS maxWorkspaceBytes=500; one 190-byte
+    // ingest fits, a second 190-byte source ingest... sources capped at 3,
+    // so add 190 to first, then re-ingest another with 320>remaining? Use
+    // per-source 200 cap: first ingest 190 ok; second source 190 ok (380);
+    // third: 190 would make 570 > 500 → limit.
+    ok(await ingestSource(db, 'owner-2', 'ws-2', first.id, { kind: 'text', text: 'a'.repeat(190) }, SMALL_QUOTAS));
+    const listed = ok(await listKnowledgeSources(db, 'owner-2', 'ws-2'));
+    const second = listed.find((s) => s.name === 'Two');
+    const third = listed.find((s) => s.name === 'Three');
+    if (!second || !third) throw new Error('seed sources missing');
+    ok(await ingestSource(db, 'owner-2', 'ws-2', second.id, { kind: 'text', text: 'b'.repeat(190) }, SMALL_QUOTAS));
+    const over = await ingestSource(db, 'owner-2', 'ws-2', third.id, { kind: 'text', text: 'c'.repeat(190) }, SMALL_QUOTAS);
+    expect(over.kind).toBe('limit');
+  });
+
+  it('tenant scoping: foreign ids are missing; viewer cannot mutate; delete hides the source', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Scoped', kind: 'text' }));
+    expect(await getKnowledgeSource(db, 'owner-2', 'ws-2', source.id)).toEqual({ kind: 'missing' });
+    expect(await ingestSource(db, 'owner-2', 'ws-2', source.id, { kind: 'text', text: 'x' }, SMALL_QUOTAS)).toEqual({ kind: 'missing' });
+    expect(await createKnowledgeSource(db, 'viewer-1', 'ws-1', { name: 'Nope', kind: 'text' })).toEqual({ kind: 'forbidden' });
+    expect(await ingestSource(db, 'viewer-1', 'ws-1', source.id, { kind: 'text', text: 'x' }, SMALL_QUOTAS)).toEqual({ kind: 'forbidden' });
+    expect((await deleteKnowledgeSource(db, 'owner-1', 'ws-1', source.id)).kind).toBe('ok');
+    expect(await getKnowledgeSource(db, 'owner-1', 'ws-1', source.id)).toEqual({ kind: 'missing' });
+    const listed = ok(await listKnowledgeSources(db, 'owner-1', 'ws-1'));
+    expect(listed.some((s) => s.id === source.id)).toBe(false);
+  });
+
+  it('audit rows never contain document text', async () => {
+    const { db } = testDb;
+    const marker = 'UNIQUE-MARKER-XYZZY-98765';
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Audited', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: `marker ${marker} here` }, SMALL_QUOTAS));
+    const audits = await rows(db, sql`SELECT detail::text AS d FROM audit_events WHERE workspace_id = 'ws-1' AND action LIKE 'knowledge.%'`);
+    expect(audits.length).toBeGreaterThan(0);
+    for (const row of audits) expect(String(row.d)).not.toContain(marker);
+  });
+});
