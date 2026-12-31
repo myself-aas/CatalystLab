@@ -290,3 +290,66 @@ describe('template marketplace search and filters (WS-04)', () => {
     expect(createButtons()).toHaveLength(20);
   });
 });
+
+describe('template preview sheet (WS-04)', () => {
+  it('TMP-04: Preview opens a labelled dialog with ordered workflow, scopes, approval disclosure, prerequisites and sample input; Esc restores focus', async () => {
+    renderStudio();
+    const previewButton = await screen.findByRole('button', { name: 'Preview Hotel booking template' });
+    fireEvent.click(previewButton);
+
+    const dialog = screen.getByRole('dialog', { name: 'Hotel booking' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const withinDialog = within(dialog);
+
+    // Overview (template summary)
+    expect(withinDialog.getByText(/Searches mock hotels for a city and date/)).toBeInTheDocument();
+
+    // Workflow steps in manifest order
+    const workflow = withinDialog.getByRole('list', { name: 'Workflow steps' });
+    const stepLabels = within(workflow).getAllByRole('listitem').map((item) => item.textContent ?? '');
+    expect(stepLabels[0]).toContain('Trip details');
+    expect(stepLabels[1]).toContain('Search hotels');
+    expect(stepLabels[2]).toContain('Book hotel');
+    expect(stepLabels[3]).toContain('Booking confirmed');
+
+    // Scopes + consequential-approval disclosure
+    expect(withinDialog.getByText(/hotel:book/)).toBeInTheDocument();
+    expect(withinDialog.getByText(/Consequential tool/)).toBeInTheDocument();
+
+    // Prerequisites labelled as mock/simulation-only (TMP-06)
+    expect(withinDialog.getByText(/Hotel booking \(mock\)/)).toBeInTheDocument();
+    expect(withinDialog.getAllByText(/Mock tool — simulation only/).length).toBeGreaterThanOrEqual(2);
+
+    // Sample inputs
+    expect(withinDialog.getByText('Kyoto')).toBeInTheDocument();
+    expect(withinDialog.getByText('Ashif Ahmed')).toBeInTheDocument();
+
+    // Initial focus lands on Close; Esc closes and restores focus to Preview.
+    const closeButton = withinDialog.getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(closeButton);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Hotel booking' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(previewButton);
+  });
+
+  it('Close and backdrop clicks close and restore focus; non-consequential templates show no approval disclosure', async () => {
+    renderStudio();
+    const previewButton = await screen.findByRole('button', { name: 'Preview FAQ answerer template' });
+    fireEvent.click(previewButton);
+
+    const dialog = screen.getByRole('dialog', { name: 'FAQ answerer' });
+    expect(within(dialog).queryByText(/Consequential tool/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Search knowledge base \(mock\)/)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(previewButton);
+
+    // Reopen and close via the backdrop.
+    fireEvent.click(previewButton);
+    const reopened = screen.getByRole('dialog', { name: 'FAQ answerer' });
+    fireEvent.click(reopened.parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(previewButton);
+  });
+});
