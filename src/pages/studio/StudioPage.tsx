@@ -10,6 +10,8 @@ import type { AgentDetail, CapabilitiesResponse } from '../../agents/apiTypes';
 import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
 import { ConnectionsPanel } from './ConnectionsPanel';
+import { EvaluationPanel } from './EvaluationPanel';
+import { KnowledgePanel } from './KnowledgePanel';
 import '../workspace.css';
 import './studio.css';
 
@@ -136,6 +138,8 @@ export function StudioPage() {
         <div className="workspace-home-content studio-content">
           <AgentList user={user} compilerEnabled={capabilities.compiler === 'deterministic'} />
           <ConnectionsPanel />
+          <KnowledgePanel />
+          <EvaluationPanel />
         </div>
       )}
     </div>
