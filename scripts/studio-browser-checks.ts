@@ -57,6 +57,9 @@ interface JourneyReport {
 
 const failures: string[] = [];
 const blocked: string[] = [];
+/** Designed engine skips (e.g. forced-colors on WebKit): visible in
+ * the report, but not environment blockages — they never fail the job. */
+const notes: string[] = [];
 
 function fail(message: string) {
   failures.push(message);
@@ -608,9 +611,9 @@ async function browserJourney(
     const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
     const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
     const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
-    console.log(`::error::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}]`);
+    console.log(`::warning::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}]`);
   } catch (probeError) {
-    console.log(`::error::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
+    console.log(`::warning::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
   }
   await genuiPanel.scrollIntoViewIfNeeded();
   await genuiPanel.waitFor({ timeout: 20000 });
@@ -1412,9 +1415,10 @@ async function main() {
           journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false, harness.setAgentPutFailures));
           journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false, harness.setAgentPutFailures));
           // Forced-colors emulation is unsupported in WebKit — skip that one
-          // variant there, visibly (blocked), rather than failing the leg.
+          // variant there, visibly (a note, not a blockage: the engine
+          // cannot emulate it, so the leg is complete without it).
           if (engine === 'webkit') {
-            blocked.push('Forced-colors variant skipped on WebKit (emulation unsupported).');
+            notes.push('Forced-colors variant skipped on WebKit (emulation unsupported).');
           } else {
             journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true, harness.setAgentPutFailures));
           }
@@ -1444,12 +1448,17 @@ async function main() {
   report.generatedAt = new Date().toISOString();
   report.failures = failures;
   report.blocked = blocked;
+  report.notes = notes;
   report.ok = failures.length === 0 && blocked.length === 0;
   await writeFile(path.join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`\nStudio browser audit: ${failures.length} failure(s), ${blocked.length} blocked phase(s). Report: ${path.relative(root, path.join(output, 'report.json'))}`);
   for (const entry of blocked) {
     console.log(`  [BLOCKED] ${entry}`);
     console.log(`::error::Blocked: ${entry.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+  }
+  for (const entry of notes) {
+    console.log(`  [NOTE] ${entry}`);
+    console.log(`::warning::Note: ${entry.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
   if (failures.length || blocked.length) process.exitCode = 1;
 }
