@@ -181,12 +181,20 @@ replacement is recorded here rather than silently applied:
   `agentConnections.test.ts` (grants/pins), `agentProfiles.test.ts`
   (pin-content), `connectionsPanel.test.tsx`, browser leg in
   `scripts/studio-browser-checks.ts` (CI `frontend-browser`).
-- [ ] JWT verification hardening per A4 (fixed issuer/audience, JWKS
-  caching, fail-closed) — AUTH-01…04 negative tests formalized for the
-  connections API surface (Plan 04: flag-off 404 before auth, 401
-  unauthenticated, 403 viewer, 404 cross-tenant, strict bodies reject
-  secret-shaped keys; `agentConnectionRoutes.test.ts`); JWT hardening
-  itself remains.
+- [x] JWT verification hardening per A4 (fixed issuer/audience, JWKS
+  caching, fail-closed) — Plan 10: `verifySupabaseAccessToken` verifies
+  locally via `jose` against the project's published JWKS (ES256/RS256
+  pinned, issuer `<origin>/auth/v1`, audience `authenticated`, 10-min
+  JWKS cache with kid-refetch cooldown); AUTH-01…04 negative tests
+  formalized for the connections API surface (Plan 04: flag-off 404
+  before auth, 401 unauthenticated, 403 viewer, 404 cross-tenant,
+  strict bodies reject secret-shaped keys;
+  `agentConnectionRoutes.test.ts`) plus the JWT negative matrix
+  (expired/wrong-iss/wrong-aud/tampered/alg-confusion/anonymous/JWKS
+  outage; `supabaseServerAuth`/`supabaseJwksContract` suites). Live
+  project JWKS confirmed ES256 (2026-12-31). Topology note: the agents
+  API mounts in Express today (Workers entry serves public routes
+  only); the verifier is runtime-agnostic and Workers-compatible.
 
 ## WS-09 Deployment orchestration
 
@@ -297,7 +305,7 @@ replacement is recorded here rather than silently applied:
 
 | ID | Status | Evidence pointer |
 | --- | --- | --- |
-| AUTH | partial | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); AUTH-01…04 negative matrix shipped for connections API (Plan 04); A4 JWT hardening remains (WS-08) |
+| AUTH | done | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); AUTH-01…04 negative matrix shipped for connections API (Plan 04); A4 JWT hardening shipped (Plan 10: local JWKS verification, pinned issuer/audience/algorithms, fail-closed — `supabaseServerAuth`/`supabaseJwksContract` suites) |
 | IDEMP | partial | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); server idempotency keys deferred |
 | OFFLINE | partial | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey todo |
 | CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
