@@ -226,7 +226,7 @@ describe('toWorkflowGraph', () => {
       status: 'waiting_approval',
       output: null,
       finishedAt: null,
-      approval: { id: 'ap-1', nodeId: 'approve', summary: 'Approve creating a ticket?', expiresAt: '2026-12-31T00:00:00.000Z' },
+      approval: { id: 'ap-1', nodeId: 'approve', summary: 'Approve creating a ticket?', expiresAt: new Date(Date.now() + 86_400_000).toISOString() },
       events: [
         ev(1, 'step_started', 'start', '2026-12-30T00:00:00.000Z'),
         ev(2, 'step_finished', 'start', '2026-12-30T00:00:00.100Z'),
@@ -403,7 +403,7 @@ describe('approval card', () => {
         id: 'ap-9',
         nodeId: 'book',
         summary: 'Book Kyoto Inn for Ashif Ahmed?',
-        expiresAt: '2026-12-31T00:00:00.000Z',
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
       },
       events: [
         ev(1, 'step_started', 'start', '2026-12-30T00:00:00.000Z'),
