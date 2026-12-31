@@ -435,22 +435,37 @@ function attachRecorder(page: Page): Recorder {
 
 async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
   await context.route('**/*.js', async (route) => {
-    const url = route.request().url();
-    if (!url.includes('/assets/')) {
-      await route.continue();
-      return;
+    try {
+      const url = route.request().url();
+      if (!url.includes('/assets/')) {
+        await route.continue();
+        return;
+      }
+      // Fulfill from the built client on disk, never route.fetch():
+      // Playwright's WebKit upgrades re-requests to HTTPS, which fails
+      // against the plain-HTTP harness (EPROTO wrong version number) as
+      // an unhandled rejection inside this handler.
+      const pathname = new URL(url).pathname;
+      const filePath = path.join(clientRoot, pathname);
+      if (!filePath.startsWith(clientRoot + path.sep)) {
+        await route.continue();
+        return;
+      }
+      let body: string;
+      try {
+        body = await readFile(filePath, 'utf8');
+      } catch {
+        await route.continue();
+        return;
+      }
+      if (body.includes('onAuthStateChange')) {
+        await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
+        return;
+      }
+      await route.fulfill({ status: 200, contentType: 'application/javascript', body });
+    } catch {
+      // Page may have closed mid-navigation; a dead route needs no answer.
     }
-    const response = await route.fetch();
-    const body = await response.text();
-    if (body.includes('onAuthStateChange')) {
-      await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
-      return;
-    }
-    await route.fulfill({
-      status: response.status(),
-      contentType: response.headers()['content-type'] ?? 'application/javascript',
-      body,
-    });
   });
 }
 
