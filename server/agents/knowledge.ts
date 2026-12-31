@@ -3,7 +3,8 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { AgentDb } from './db';
 import type { Outcome, Role } from './repository';
 import {
-  auditEvents, knowledgeChunks, knowledgeSources, memberships,
+  agentMemories as agentMemoriesTable, agents as agentsTable, auditEvents,
+  knowledgeChunks, knowledgeSources, memberships,
   type KnowledgeKind, type KnowledgeStatus,
 } from '../db/agentSchema';
 
@@ -395,5 +396,188 @@ export function createLexicalRetriever(db: AgentDb): Retriever {
         .sort((a, b) => b.score - a.score || a.chunkIndex - b.chunkIndex)
         .slice(0, Math.max(0, limit));
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Scoped persistent agent memory (Task 4). Rows keyed by
+// (workspace, agent, key); expired rows read as absent and are purged
+// lazily. The manifest's ttlSeconds is the declared default; entries
+// carry their own expiry once written.
+// ---------------------------------------------------------------------------
+
+
+export interface MemorySummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  key: string;
+  value: string;
+  expiresAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export const DEFAULT_MEMORY_TTL_SECONDS = 86400;
+export const MAX_MEMORY_VALUE_CHARS = 10000;
+const MEMORY_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,120}$/;
+
+function toMemorySummary(row: typeof agentMemoriesTable.$inferSelect): MemorySummary {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    key: row.key,
+    value: row.value,
+    expiresAt: row.expiresAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function isExpired(row: typeof agentMemoriesTable.$inferSelect, now: Date): boolean {
+  return row.expiresAt !== null && row.expiresAt.getTime() <= now.getTime();
+}
+
+async function findAgentInWorkspace(db: AgentDb, workspaceId: string, agentId: string): Promise<boolean> {
+  const [row] = await db.select({ id: agentsTable.id }).from(agentsTable)
+    .where(and(eq(agentsTable.id, agentId), eq(agentsTable.workspaceId, workspaceId)))
+    .limit(1);
+  return Boolean(row);
+}
+
+async function findMemoryRow(
+  db: AgentDb, workspaceId: string, agentId: string, key: string,
+): Promise<typeof agentMemoriesTable.$inferSelect | null> {
+  const [row] = await db.select().from(agentMemoriesTable)
+    .where(and(
+      eq(agentMemoriesTable.workspaceId, workspaceId),
+      eq(agentMemoriesTable.agentId, agentId),
+      eq(agentMemoriesTable.key, key),
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface PutMemoryInput {
+  key: string;
+  value: string;
+  ttlSeconds?: number;
+}
+
+export async function putMemory(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string,
+  input: PutMemoryInput, now: () => Date = () => new Date(),
+): Promise<Outcome<MemorySummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  if (!(await findAgentInWorkspace(db, workspaceId, agentId))) return { kind: 'missing' };
+  if (!MEMORY_KEY_PATTERN.test(input.key)) {
+    return {
+      kind: 'invalid',
+      issues: [{ code: 'invalid_memory_key', message: 'Memory key must be 1-120 chars of letters, digits, "_", "." or "-".' }],
+    };
+  }
+  if (input.value.length > MAX_MEMORY_VALUE_CHARS) return { kind: 'limit' };
+  const at = now();
+  const ttl = input.ttlSeconds ?? DEFAULT_MEMORY_TTL_SECONDS;
+  const expiresAt = new Date(at.getTime() + ttl * 1000);
+  const existing = await findMemoryRow(db, workspaceId, agentId, input.key);
+  let row: typeof agentMemoriesTable.$inferSelect;
+  if (existing) {
+    const [updated] = await db.update(agentMemoriesTable)
+      .set({ value: input.value, expiresAt, updatedAt: at })
+      .where(eq(agentMemoriesTable.id, existing.id))
+      .returning();
+    row = updated;
+  } else {
+    const [inserted] = await db.insert(agentMemoriesTable).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      key: input.key,
+      value: input.value,
+      expiresAt,
+      createdBy: userId,
+      updatedAt: at,
+    }).returning();
+    row = inserted;
+  }
+  await auditKnowledge(db, workspaceId, userId, 'memory.written', row.id, {
+    agentId,
+    key: input.key,
+    valueChars: input.value.length,
+  });
+  return { kind: 'ok', value: toMemorySummary(row) };
+}
+
+export async function getMemory(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string, key: string,
+  now: () => Date = () => new Date(),
+): Promise<Outcome<MemorySummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const row = await findMemoryRow(db, workspaceId, agentId, key);
+  if (!row) return { kind: 'missing' };
+  if (isExpired(row, now())) {
+    await db.delete(agentMemoriesTable).where(eq(agentMemoriesTable.id, row.id));
+    return { kind: 'missing' };
+  }
+  return { kind: 'ok', value: toMemorySummary(row) };
+}
+
+export async function listMemories(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string,
+  now: () => Date = () => new Date(),
+): Promise<Outcome<MemorySummary[]>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const rows = await db.select().from(agentMemoriesTable)
+    .where(and(
+      eq(agentMemoriesTable.workspaceId, workspaceId),
+      eq(agentMemoriesTable.agentId, agentId),
+    ))
+    .orderBy(agentMemoriesTable.key);
+  const at = now();
+  const live = rows.filter((row) => !isExpired(row, at));
+  const expiredIds = rows.filter((row) => isExpired(row, at)).map((row) => row.id);
+  for (const id of expiredIds) {
+    await db.delete(agentMemoriesTable).where(eq(agentMemoriesTable.id, id));
+  }
+  return { kind: 'ok', value: live.map(toMemorySummary) };
+}
+
+export async function deleteMemory(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string, key: string,
+): Promise<Outcome<MemorySummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const row = await findMemoryRow(db, workspaceId, agentId, key);
+  if (!row) return { kind: 'missing' };
+  await db.delete(agentMemoriesTable).where(eq(agentMemoriesTable.id, row.id));
+  await auditKnowledge(db, workspaceId, userId, 'memory.deleted', row.id, { agentId, key });
+  return { kind: 'ok', value: toMemorySummary(row) };
+}
+
+export type MemoryLoader = (
+  input: { workspaceId: string; agentId: string },
+  now: Date,
+) => Promise<Record<string, string>>;
+
+/** DB-backed loader used by startRun preload for scoped-mode manifests. */
+export function createDbMemoryLoader(db: AgentDb): MemoryLoader {
+  return async ({ workspaceId, agentId }, now) => {
+    const rows = await db.select().from(agentMemoriesTable)
+      .where(and(
+        eq(agentMemoriesTable.workspaceId, workspaceId),
+        eq(agentMemoriesTable.agentId, agentId),
+      ));
+    const entries: Record<string, string> = {};
+    for (const row of rows) {
+      if (!isExpired(row, now)) entries[row.key] = row.value;
+    }
+    return entries;
   };
 }

@@ -10,7 +10,7 @@ export type IssueCode =
   | 'duplicate_id' | 'trigger_count' | 'missing_output' | 'dangling_edge'
   | 'unknown_port' | 'edge_into_trigger' | 'port_reused' | 'cycle'
   | 'unreachable' | 'unknown_tool' | 'tool_not_granted' | 'missing_scope'
-  | 'kind_not_runnable';
+  | 'kind_not_runnable' | 'memory_ttl_conflict' | 'invalid_memory_key';
 
 export interface ManifestIssue {
   code: IssueCode;
@@ -30,6 +30,14 @@ const RUNNABLE = new Set<string>(RUNNABLE_NODE_KINDS);
 export function checkManifest(manifest: AgentManifest): ManifestIssue[] {
   const issues: ManifestIssue[] = [];
   const { nodes, edges } = manifest.workflow;
+
+  // memory_ttl_conflict — ttlSeconds is only meaningful for scoped memory.
+  if (manifest.memory.ttlSeconds !== undefined && manifest.memory.mode !== 'scoped') {
+    issues.push({
+      code: 'memory_ttl_conflict',
+      message: 'memory.ttlSeconds applies only when memory.mode is "scoped".',
+    });
+  }
 
   // duplicate_id — node ids first, then edge ids.
   const nodeById = new Map<string, AgentNode>();

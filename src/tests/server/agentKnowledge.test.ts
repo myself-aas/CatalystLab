@@ -409,3 +409,107 @@ describe('lexical retrieval + runtime node (Plan 05 Task 3)', () => {
     expect(record.output).toBe('HITS:');
   });
 });
+
+import {
+  createDbMemoryLoader, deleteMemory, getMemory, listMemories, putMemory,
+} from '../../../server/agents/knowledge';
+
+describe('scoped agent memory (Plan 05 Task 4)', () => {
+  const t0 = new Date('2026-12-31T00:00:00.000Z');
+  const at = (offsetSeconds: number) => () => new Date(t0.getTime() + offsetSeconds * 1000);
+
+  it('put/get/list/delete round-trips and upserts on key', async () => {
+    const { db } = testDb;
+    const put = ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'tone', value: 'formal' }, at(0)));
+    expect(put.key).toBe('tone');
+    expect(put.value).toBe('formal');
+    expect(put.expiresAt).not.toBeNull();
+
+    ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'tone', value: 'casual' }, at(1)));
+    const got = ok(await getMemory(db, 'owner-1', 'ws-1', 'agent-1', 'tone', at(2)));
+    expect(got.value).toBe('casual');
+    const listed = ok(await listMemories(db, 'owner-1', 'ws-1', 'agent-1', at(2)));
+    expect(listed.filter((m) => m.key === 'tone')).toHaveLength(1);
+
+    expect((await deleteMemory(db, 'owner-1', 'ws-1', 'agent-1', 'tone')).kind).toBe('ok');
+    expect(await getMemory(db, 'owner-1', 'ws-1', 'agent-1', 'tone', at(3))).toEqual({ kind: 'missing' });
+  });
+
+  it('expired entries read as missing and are purged lazily', async () => {
+    const { db } = testDb;
+    ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'session-note', value: 'short-lived', ttlSeconds: 60 }, at(0)));
+    expect((await getMemory(db, 'owner-1', 'ws-1', 'agent-1', 'session-note', at(30))).kind).toBe('ok');
+    expect(await getMemory(db, 'owner-1', 'ws-1', 'agent-1', 'session-note', at(61))).toEqual({ kind: 'missing' });
+    const remaining = await rows(db, sql`SELECT id FROM agent_memories WHERE workspace_id = 'ws-1' AND agent_id = 'agent-1' AND key = 'session-note'`);
+    expect(remaining).toHaveLength(0);
+  });
+
+  it('viewer cannot mutate; foreign workspace/agent and unknown agent are missing', async () => {
+    const { db } = testDb;
+    expect(await putMemory(db, 'viewer-1', 'ws-1', 'agent-1', { key: 'x', value: 'y' }, at(0))).toEqual({ kind: 'forbidden' });
+    expect(await deleteMemory(db, 'viewer-1', 'ws-1', 'agent-1', 'x')).toEqual({ kind: 'forbidden' });
+    ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'scoped-key', value: 'v' }, at(0)));
+    expect(await getMemory(db, 'owner-2', 'ws-2', 'agent-1', 'scoped-key', at(1))).toEqual({ kind: 'missing' });
+    expect(await putMemory(db, 'owner-1', 'ws-1', 'no-such-agent', { key: 'x', value: 'y' }, at(0))).toEqual({ kind: 'missing' });
+    expect(await getMemory(db, 'viewer-1', 'ws-1', 'agent-1', 'scoped-key', at(1))).toMatchObject({ kind: 'ok' });
+  });
+
+  it('invalid keys and oversized values are refused', async () => {
+    const { db } = testDb;
+    expect((await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'bad key!', value: 'y' }, at(0))).kind).toBe('invalid');
+    expect((await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'ok-key', value: 'a'.repeat(10001) }, at(0))).kind).toBe('limit');
+  });
+
+  it('scoped-mode runs preload memory.<key> without clobbering explicit input', async () => {
+    const { db } = testDb;
+    ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'tone', value: 'formal' }, at(0)));
+    const base = AGENT_TEMPLATES.find((t) => t.id === 'device-telemetry');
+    if (!base) throw new Error('template missing');
+    const manifest = structuredClone(base.manifest) as AgentManifest;
+    manifest.memory = { mode: 'scoped' };
+    manifest.workflow = {
+      nodes: [
+        { id: 'start', kind: 'trigger', label: 'Start', config: { inputKeys: [] } },
+        { id: 'done', kind: 'output', label: 'Tone', config: { text: 'tone={{memory.tone}}' } },
+      ],
+      edges: [{ id: 'e1', from: 'start', fromPort: 'next', to: 'done' }],
+    };
+    const deps: RuntimeDeps = runtimeDeps({
+      now: at(10),
+      memoryLoader: createDbMemoryLoader(db),
+    });
+    const preloaded = await runRetrieval(manifest, {}, deps);
+    expect(preloaded.status).toBe('succeeded');
+    expect(preloaded.record.output).toBe('tone=formal');
+
+    const explicit = await runRetrieval(manifest, { 'memory.tone': 'explicit' }, deps);
+    expect(explicit.status).toBe('succeeded');
+    expect(explicit.record.output).toBe('tone=explicit');
+  });
+
+  it('non-scoped runs do not preload, and expired entries never preload', async () => {
+    const { db } = testDb;
+    ok(await putMemory(db, 'owner-1', 'ws-1', 'agent-1', { key: 'ephemeral', value: 'gone', ttlSeconds: 60 }, at(0)));
+    const base = AGENT_TEMPLATES.find((t) => t.id === 'device-telemetry');
+    if (!base) throw new Error('template missing');
+
+    const scoped = structuredClone(base.manifest) as AgentManifest;
+    scoped.memory = { mode: 'scoped' };
+    scoped.workflow = {
+      nodes: [
+        { id: 'start', kind: 'trigger', label: 'Start', config: { inputKeys: [] } },
+        { id: 'done', kind: 'output', label: 'Eph', config: { text: 'eph={{memory.ephemeral}}' } },
+      ],
+      edges: [{ id: 'e1', from: 'start', fromPort: 'next', to: 'done' }],
+    };
+    const lateDeps: RuntimeDeps = runtimeDeps({ now: at(120), memoryLoader: createDbMemoryLoader(db) });
+    const expired = await runRetrieval(scoped, {}, lateDeps);
+    expect(expired.status).toBe('failed'); // missing_value: expired entry not preloaded
+
+    const noneMode = structuredClone(scoped);
+    noneMode.memory = { mode: 'none' };
+    const earlyDeps: RuntimeDeps = runtimeDeps({ now: at(10), memoryLoader: createDbMemoryLoader(db) });
+    const notPreloaded = await runRetrieval(noneMode, {}, earlyDeps);
+    expect(notPreloaded.status).toBe('failed');
+  });
+});

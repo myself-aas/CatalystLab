@@ -5,7 +5,7 @@ import type { ModelProvider } from './models';
 import { MissingValueError, renderTemplate } from './template';
 import { RetryableToolError, type ToolRuntime } from './tools';
 import type { AgentDb } from './db';
-import { RETRIEVAL_HIT_LIMIT, type Retriever } from './knowledge';
+import { RETRIEVAL_HIT_LIMIT, type MemoryLoader, type Retriever } from './knowledge';
 import {
   RUN_LEASE_MS, cancelRunRecord, claimRun, commitRunStep, createRunRecord,
   decideApprovalRecord, expirePendingApproval, getApprovalForNode,
@@ -25,6 +25,8 @@ export interface RuntimeDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Knowledge retrieval for `retrieval` nodes; unwired ⇒ fail-closed. */
   retriever?: Retriever;
+  /** Scoped-memory loader for `memory.mode: 'scoped'` preload at run start. */
+  memoryLoader?: MemoryLoader;
 }
 
 const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
@@ -65,6 +67,18 @@ export async function startRun(
   const state: Record<string, string> = {};
   for (const [key, value] of Object.entries(input.input)) {
     if (typeof value === 'string') state[key] = value;
+  }
+  // Scoped memory preload (Plan 05): non-expired entries surface at flat
+  // keys `memory.<key>`; explicit run inputs always win.
+  if (input.manifest.memory.mode === 'scoped' && deps.memoryLoader) {
+    const entries = await deps.memoryLoader(
+      { workspaceId: input.workspaceId, agentId: input.agentId },
+      (deps.now ?? defaultNow)(),
+    );
+    for (const [key, value] of Object.entries(entries)) {
+      const flatKey = `memory.${key}`;
+      if (!Object.hasOwn(state, flatKey)) state[flatKey] = value;
+    }
   }
   const runId = randomUUID();
   await createRunRecord(deps.db, {
