@@ -8,7 +8,13 @@ import { checkManifest } from '../../src/agents/checkManifest';
 import { deterministicCompiler, type AgentCompiler } from '../../src/agents/compiler';
 import { parseManifest, type AgentManifest, type AgentNode } from '../../src/agents/manifest';
 import { AGENT_TEMPLATES } from '../../src/agents/templates';
-import type { AgentDetail, AgentSummary, AgentVersionSummary, RunDetail, RunSummary } from '../../src/agents/apiTypes';
+import type {
+  AgentDetail, AgentSummary, AgentVersionSummary, EvaluationCaseResponse,
+  EvaluationCasesResponse, EvaluationComparisonResponse, EvaluationDatasetResponse,
+  EvaluationDatasetsResponse, EvaluationRunResponse, EvaluationResultsResponse,
+  KnowledgeSourceResponse, KnowledgeSourcesResponse, MemoriesResponse, MemoryResponse,
+  RunDetail, RunSummary,
+} from '../../src/agents/apiTypes';
 import {
   archiveAgent, createAgent, getAgent, listAgents, listVersions, publishAgent,
   restoreVersion, saveDraft, type AgentRow, type Outcome,
@@ -39,6 +45,20 @@ import {
   mcpPinResolver, OAuthError, reacceptMcpTool, registerMcpServer, revokeGrant,
   type GrantSummary,
 } from './connections';
+import {
+  createDbMemoryLoader, createKnowledgeSource, createLexicalRetriever, deleteKnowledgeSource,
+  deleteMemory, getKnowledgeSource, ingestSource, listKnowledgeSources,
+  listMemories, putMemory, UnsupportedKnowledgeKindError,
+} from './knowledge';
+import {
+  compareProfileVersions, createCase, createDataset, deleteDataset,
+  getEvaluationRun, listCaseResults, listCases, listDatasets, runEvaluation,
+  type EvaluationCaseResultSummary as EvaluationResultRow,
+  type EvaluationCaseSummary as EvaluationCaseRow,
+  type EvaluationComparisonSummary as EvaluationComparisonRow,
+  type EvaluationDatasetSummary as EvaluationDatasetRow,
+  type EvaluationRunSummary as EvaluationRunRow,
+} from './evaluations';
 import { OutboundUrlError } from './outboundUrl';
 import {
   getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
@@ -50,7 +70,7 @@ export interface AgentRouterDependencies {
   resolveUser?: ResolveUser;
   getDb?: () => AgentDb;
   enabled?: () => boolean;
-  runtime?: Pick<RuntimeDeps, 'model' | 'tools' | 'now'>;
+  runtime?: Pick<RuntimeDeps, 'model' | 'tools' | 'now' | 'retriever' | 'memoryLoader'>;
   /** Prompt-to-agent compiler; deterministic by default, injectable for a live provider later. */
   compiler?: AgentCompiler;
   /** Sealed-secret store factory (defaults to the env keyring; fail-closed without one). */
@@ -148,6 +168,57 @@ const createGrantBodySchema = z.strictObject({
   toolIds: z.array(z.string().min(1).max(64)).max(200).optional(),
 });
 
+// Plan 05 knowledge/memory/evaluation bodies. Strict objects throughout:
+// unknown keys (tenant overrides, kind smuggling) are rejected with 400;
+// per-source byte quotas are then enforced again server-side (429).
+const knowledgeKindSchema = z.enum(['text', 'markdown', 'html']);
+
+const createKnowledgeSourceBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  kind: knowledgeKindSchema,
+});
+
+const ingestKnowledgeBodySchema = z.strictObject({
+  kind: knowledgeKindSchema,
+  text: z.string().min(1).max(4_000_000),
+});
+
+const putMemoryBodySchema = z.strictObject({
+  key: z.string().regex(/^[A-Za-z0-9_.-]{1,120}$/),
+  value: z.string().max(10000),
+  ttlSeconds: z.number().int().min(1).max(2592000).optional(),
+});
+
+const createDatasetBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).optional(),
+});
+
+const expectationsBodySchema = z.strictObject({
+  statusIs: z.string().min(1).max(32).optional(),
+  outputContains: z.string().max(2000).optional(),
+  outputEquals: z.string().max(2000).optional(),
+  stateEquals: z.record(z.string(), z.string().max(2000)).optional(),
+  toolCalled: z.string().min(1).max(64).optional(),
+});
+
+const createCaseBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(120),
+  input: z.record(z.string(), z.string().max(2000)),
+  expectations: expectationsBodySchema,
+});
+
+const runEvaluationBodySchema = z.strictObject({
+  datasetId: z.string().min(1).max(64),
+  profileVersionId: z.string().min(1).max(64),
+});
+
+const compareEvaluationsBodySchema = z.strictObject({
+  datasetId: z.string().min(1).max(64),
+  baselineProfileVersionId: z.string().min(1).max(64),
+  candidateProfileVersionId: z.string().min(1).max(64),
+});
+
 /** URL-shaped connection summary (never carries sealed material). */
 function toConnectionUrl(row: import('./connections').ConnectionSummary): ConnectionSummary {
   return {
@@ -191,6 +262,102 @@ function toGrantUrl(row: GrantSummary): import('../../src/agents/apiTypes').Gran
     agentId: row.agentId,
     connectionId: row.connectionId,
     toolIds: row.toolIds,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toKnowledgeSourceUrl(row: import('./knowledge').KnowledgeSourceSummary) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    byteSize: row.byteSize,
+    chunkCount: row.chunkCount,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMemoryUrl(row: import('./knowledge').MemorySummary) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    key: row.key,
+    value: row.value,
+    expiresAt: row.expiresAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toDatasetUrl(row: EvaluationDatasetRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    name: row.name,
+    description: row.description,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toCaseUrl(row: EvaluationCaseRow) {
+  return {
+    id: row.id,
+    datasetId: row.datasetId,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    input: row.input,
+    expectations: row.expectations as Record<string, unknown>,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toEvaluationRunUrl(row: EvaluationRunRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    datasetId: row.datasetId,
+    profileVersionId: row.profileVersionId,
+    criteriaVersion: row.criteriaVersion,
+    status: row.status,
+    total: row.total,
+    passed: row.passed,
+    passRate: row.passRate,
+    mode: row.mode,
+    createdAt: row.createdAt.toISOString(),
+    completedAt: row.completedAt?.toISOString() ?? null,
+  };
+}
+
+function toEvaluationResultUrl(row: EvaluationResultRow) {
+  return {
+    id: row.id,
+    runId: row.runId,
+    caseId: row.caseId,
+    executionRunId: row.executionRunId,
+    status: row.status,
+    detail: row.detail,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toComparisonUrl(row: EvaluationComparisonRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    datasetId: row.datasetId,
+    baselineProfileVersionId: row.baselineProfileVersionId,
+    candidateProfileVersionId: row.candidateProfileVersionId,
+    criteriaVersion: row.criteriaVersion,
+    metrics: row.metrics,
+    verdict: row.verdict,
+    mode: row.mode,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -410,6 +577,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     model: dependencies.runtime?.model ?? stubModel,
     tools: dependencies.runtime?.tools ?? mockTools,
     now: dependencies.runtime?.now,
+    // Plan 05 defaults: lexical retrieval + scoped-memory preload wired to
+    // the same DB; tests may explicitly disable via runtime overrides.
+    retriever: dependencies.runtime?.retriever ?? createLexicalRetriever(db),
+    memoryLoader: dependencies.runtime?.memoryLoader ?? createDbMemoryLoader(db),
   });
   const currentTime = (): Date => (dependencies.runtime?.now ?? (() => new Date()))();
   const compiler = dependencies.compiler ?? deterministicCompiler;
@@ -918,6 +1089,358 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'grant revoke');
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Plan 05: knowledge sources, scoped memories, evaluation.
+  // Literal collection routes precede the parametric /:id routes below.
+  // Knowledge is workspace-scoped (personal workspace); memories and
+  // evaluations hang off agents and resolve the workspace through the agent.
+  // ---------------------------------------------------------------------------
+
+  const workspaceForAgent = async (
+    db: AgentDb, userId: string, agentId: string, res: Response, where: string,
+  ): Promise<string | null> => {
+    const workspaceId = await personalWorkspaceForAgent(db, userId, agentId);
+    if (!workspaceId) {
+      res.status(404).json({ ok: false, error: 'Agent not found.' });
+      void where;
+      return null;
+    }
+    return workspaceId;
+  };
+
+  router.get('/knowledge-sources', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'knowledge list');
+      sendConnectionOutcome(res, await listKnowledgeSources(db, userId, workspaceId), (rows) => {
+        const payload: KnowledgeSourcesResponse = { ok: true, sources: rows.map(toKnowledgeSourceUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'knowledge list');
+    }
+  });
+
+  router.post('/knowledge-sources', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createKnowledgeSourceBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Knowledge source details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'knowledge create');
+      sendConnectionOutcome(res, await createKnowledgeSource(db, userId, workspaceId, body.data), (row) => {
+        const payload: KnowledgeSourceResponse = { ok: true, source: toKnowledgeSourceUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'knowledge create');
+    }
+  });
+
+  router.get('/knowledge-sources/:sourceId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'knowledge get');
+      sendConnectionOutcome(res, await getKnowledgeSource(db, userId, workspaceId, pathParam(req, 'sourceId')), (row) => {
+        const payload: KnowledgeSourceResponse = { ok: true, source: toKnowledgeSourceUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'knowledge get');
+    }
+  });
+
+  router.post('/knowledge-sources/:sourceId/ingest', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = ingestKnowledgeBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Ingestion details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'knowledge ingest');
+      const outcome = await ingestSource(db, userId, workspaceId, pathParam(req, 'sourceId'), body.data);
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: KnowledgeSourceResponse = { ok: true, source: toKnowledgeSourceUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      if (error instanceof UnsupportedKnowledgeKindError) {
+        badBody(res, 'That document format is not supported.');
+        return;
+      }
+      serverError(res, error, 'knowledge ingest');
+    }
+  });
+
+  router.delete('/knowledge-sources/:sourceId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Knowledge delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'knowledge delete');
+      sendConnectionOutcome(res, await deleteKnowledgeSource(db, userId, workspaceId, pathParam(req, 'sourceId')), (row) => {
+        const payload: KnowledgeSourceResponse = { ok: true, source: toKnowledgeSourceUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'knowledge delete');
+    }
+  });
+
+  router.get('/:agentId/memories', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory list');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listMemories(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: MemoriesResponse = { ok: true, memories: rows.map(toMemoryUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'memory list');
+    }
+  });
+
+  router.put('/:agentId/memories', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = putMemoryBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Memory details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory put');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await putMemory(db, userId, workspaceId, pathParam(req, 'agentId'), body.data), (row) => {
+        const payload: MemoryResponse = { ok: true, memory: toMemoryUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'memory put');
+    }
+  });
+
+  router.delete('/:agentId/memories/:key', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Memory delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory delete');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteMemory(db, userId, workspaceId, pathParam(req, 'agentId'), pathParam(req, 'key')), (row) => {
+        const payload: MemoryResponse = { ok: true, memory: toMemoryUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'memory delete');
+    }
+  });
+
+  router.get('/:agentId/evaluation-datasets', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset list');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listDatasets(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: EvaluationDatasetsResponse = { ok: true, datasets: rows.map(toDatasetUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'dataset list');
+    }
+  });
+
+  router.post('/:agentId/evaluation-datasets', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createDatasetBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Dataset details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset create');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createDataset(db, userId, workspaceId, pathParam(req, 'agentId'), body.data), (row) => {
+        const payload: EvaluationDatasetResponse = { ok: true, dataset: toDatasetUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'dataset create');
+    }
+  });
+
+  router.delete('/:agentId/evaluation-datasets/:datasetId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Dataset delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset delete');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteDataset(db, userId, workspaceId, pathParam(req, 'datasetId')), (row) => {
+        const payload: EvaluationDatasetResponse = { ok: true, dataset: toDatasetUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'dataset delete');
+    }
+  });
+
+  router.get('/:agentId/evaluation-datasets/:datasetId/cases', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'case list');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listCases(db, userId, workspaceId, pathParam(req, 'datasetId')), (rows) => {
+        const payload: EvaluationCasesResponse = { ok: true, cases: rows.map(toCaseUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'case list');
+    }
+  });
+
+  router.post('/:agentId/evaluation-datasets/:datasetId/cases', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createCaseBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Case details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'case create');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createCase(db, userId, workspaceId, pathParam(req, 'datasetId'), body.data), (row) => {
+        const payload: EvaluationCaseResponse = { ok: true, case: toCaseUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'case create');
+    }
+  });
+
+  router.post('/:agentId/evaluation-runs', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = runEvaluationBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Evaluation run details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation run');
+      if (!workspaceId) return;
+      const outcome = await runEvaluation(db, runtimeFor(db), userId, workspaceId, {
+        agentId: pathParam(req, 'agentId'),
+        datasetId: body.data.datasetId,
+        profileVersionId: body.data.profileVersionId,
+      });
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: EvaluationRunResponse = { ok: true, run: toEvaluationRunUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'evaluation run');
+    }
+  });
+
+  router.get('/:agentId/evaluation-runs/:runId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation run get');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await getEvaluationRun(db, userId, workspaceId, pathParam(req, 'runId')), (row) => {
+        const payload: EvaluationRunResponse = { ok: true, run: toEvaluationRunUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'evaluation run get');
+    }
+  });
+
+  router.get('/:agentId/evaluation-runs/:runId/results', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation results');
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listCaseResults(db, userId, workspaceId, pathParam(req, 'runId')), (rows) => {
+        const payload: EvaluationResultsResponse = { ok: true, results: rows.map(toEvaluationResultUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'evaluation results');
+    }
+  });
+
+  router.post('/:agentId/evaluation-comparisons', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = compareEvaluationsBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Comparison details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation comparison');
+      if (!workspaceId) return;
+      const outcome = await compareProfileVersions(db, runtimeFor(db), userId, workspaceId, body.data);
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: EvaluationComparisonResponse = { ok: true, comparison: toComparisonUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'evaluation comparison');
     }
   });
 

@@ -75,7 +75,7 @@ export const NODE_PORTS: Record<NodeKind, readonly string[]> = {
 
 /** Node kinds the Plan 01 runtime can execute; the rest are reported by checkManifest. */
 export const RUNNABLE_NODE_KINDS: readonly NodeKind[] = [
-  'trigger', 'llm', 'tool', 'condition', 'approval', 'output',
+  'trigger', 'llm', 'retrieval', 'tool', 'condition', 'approval', 'output',
 ];
 
 const idSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/);
