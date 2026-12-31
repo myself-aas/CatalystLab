@@ -1240,18 +1240,63 @@ async function runBrowserVariant(
           return originalInsert.call(this, node, child);
         };
         const mentionsStyle = (node) => node && node.nodeType === 1 && node.tagName && node.tagName.toLowerCase() === 'style';
-        if (typeof ParentNode !== 'undefined') {
-          const originalAppendAll = ParentNode.prototype.append;
-          ParentNode.prototype.append = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ParentNode.append ' + stackHead());
-            return originalAppendAll.apply(this, nodes);
-          };
-          const originalPrepend = ParentNode.prototype.prepend;
-          ParentNode.prototype.prepend = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ParentNode.prepend ' + stackHead());
-            return originalPrepend.apply(this, nodes);
-          };
-        }
+        // WebKit does not expose ParentNode/ChildNode globals; its
+        // append/prepend/before/after/replaceWith live on Element
+        // (and DocumentFragment/Document). Patch per-prototype with
+        // existence guards instead of referencing those globals.
+        const patchParentMethods = (proto, label) => {
+          if (!proto) return;
+          if (typeof proto.append === 'function') {
+            const originalAppendAll = proto.append;
+            proto.append = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.append ' + stackHead());
+              return originalAppendAll.apply(this, nodes);
+            };
+          }
+          if (typeof proto.prepend === 'function') {
+            const originalPrepend = proto.prepend;
+            proto.prepend = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.prepend ' + stackHead());
+              return originalPrepend.apply(this, nodes);
+            };
+          }
+          if (typeof proto.replaceChildren === 'function') {
+            const originalReplaceChildren = proto.replaceChildren;
+            proto.replaceChildren = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.replaceChildren ' + stackHead());
+              return originalReplaceChildren.apply(this, nodes);
+            };
+          }
+        };
+        patchParentMethods(Element.prototype, 'Element');
+        patchParentMethods(Document.prototype, 'Document');
+        if (typeof DocumentFragment !== 'undefined') patchParentMethods(DocumentFragment.prototype, 'DocumentFragment');
+        const patchChildMethods = (proto, label) => {
+          if (!proto) return;
+          if (typeof proto.before === 'function') {
+            const originalBefore = proto.before;
+            proto.before = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.before ' + stackHead());
+              return originalBefore.apply(this, nodes);
+            };
+          }
+          if (typeof proto.after === 'function') {
+            const originalAfter = proto.after;
+            proto.after = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.after ' + stackHead());
+              return originalAfter.apply(this, nodes);
+            };
+          }
+          if (typeof proto.replaceWith === 'function') {
+            const originalReplaceWith = proto.replaceWith;
+            proto.replaceWith = function (...nodes) {
+              if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ ' + label + '.replaceWith ' + stackHead());
+              return originalReplaceWith.apply(this, nodes);
+            };
+          }
+        };
+        patchChildMethods(Element.prototype, 'Element');
+        patchChildMethods(CharacterData.prototype, 'CharacterData');
         const originalInsertHTML = Element.prototype.insertAdjacentHTML;
         Element.prototype.insertAdjacentHTML = function (position, html) {
           if (typeof html === 'string' && html.toLowerCase().includes('<style')) {
@@ -1290,30 +1335,10 @@ async function runBrowserVariant(
             return originalReplace.call(this, node, child);
           };
         });
-        patch('replaceChildren', () => {
-          const originalReplaceChildren = ParentNode.prototype.replaceChildren;
-          ParentNode.prototype.replaceChildren = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ replaceChildren ' + stackHead());
-            return originalReplaceChildren.apply(this, nodes);
-          };
-        });
-        patch('childnode', () => {
-          const originalBefore = ChildNode.prototype.before;
-          ChildNode.prototype.before = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ before ' + stackHead());
-            return originalBefore.apply(this, nodes);
-          };
-          const originalAfter = ChildNode.prototype.after;
-          ChildNode.prototype.after = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ after ' + stackHead());
-            return originalAfter.apply(this, nodes);
-          };
-          const originalReplaceWith = ChildNode.prototype.replaceWith;
-          ChildNode.prototype.replaceWith = function (...nodes) {
-            if (nodes.some(mentionsStyle)) console.log('__STYLE_APPEND__ replaceWith ' + stackHead());
-            return originalReplaceWith.apply(this, nodes);
-          };
-        });
+        patch('replaceChildren', () => {}); // superseded by per-prototype patches above
+
+        patch('childnode', () => {}); // superseded by per-prototype patches above
+
         patch('contextualFragment', () => {
           const originalFragment = Range.prototype.createContextualFragment;
           Range.prototype.createContextualFragment = function (html) {
@@ -1400,7 +1425,7 @@ async function runBrowserVariant(
     // Browser-specific divergences (e.g. WebKit) are diagnosable only from
     // CI annotations in this environment, so snapshot the page state and
     // the recorder into the failure message itself.
-    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 6).join(' ; ').slice(0, 1100);
+    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 14).join(' ; ').slice(0, 2400);
     let diagnostic = ` | url=${page?.url() ?? 'no-page'} styleCreations=[${styleCreationsHead}]`;
     try {
       const html = await Promise.race([
