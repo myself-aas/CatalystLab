@@ -1258,4 +1258,25 @@ async function main() {
   if (failures.length || blocked.length) process.exitCode = 1;
 }
 
-await main();
+try {
+  await main();
+} catch (error) {
+  // Last-resort evidence: an unexpected throw outside the guarded sections
+  // (harness/DB setup) must still leave a report artifact and a failure
+  // annotation — never a silent death with neither (observed on the
+  // WebKit CI job: exit 1, no annotations, no artifact).
+  const message = error instanceof Error ? error.message : String(error);
+  const stack = error instanceof Error && error.stack ? error.stack.split('\n').slice(0, 6).join('\n') : message;
+  try {
+    await mkdir(output, { recursive: true });
+    await writeFile(
+      path.join(output, 'report.json'),
+      `${JSON.stringify({ crashed: true, error: message, stack, generatedAt: new Date().toISOString() }, null, 2)}\n`,
+    );
+  } catch {
+    // Best-effort evidence write; the failure annotation below still lands.
+  }
+  fail(`audit crashed before completing: ${message}`);
+  console.error(error);
+  process.exitCode = 1;
+}
