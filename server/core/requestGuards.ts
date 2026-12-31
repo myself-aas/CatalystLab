@@ -2,7 +2,7 @@ import express, { type Request, type RequestHandler, type Response } from 'expre
 import { eq } from 'drizzle-orm';
 import { logger } from './logger';
 import { getDb } from '../db';
-import { labAuthOwnerAliases } from '../db/schema';
+import { authOwnerAliases } from '../db/schema';
 import { supabaseOwnerId, verifySupabaseAccessToken } from '../../src/lib/serverAuth';
 
 export type ResolveUser = (req: Request, res: Response) => Promise<string | null>;
@@ -32,8 +32,8 @@ export async function requireVerifiedOwner(
         plan: 'supabase', uid: identity.uid,
       };
       try {
-        const [alias] = await database().select({ legacyOwnerId: labAuthOwnerAliases.legacyOwnerId })
-          .from(labAuthOwnerAliases).where(eq(labAuthOwnerAliases.supabaseUserId, identity.uid)).limit(1);
+        const [alias] = await database().select({ legacyOwnerId: authOwnerAliases.legacyOwnerId })
+          .from(authOwnerAliases).where(eq(authOwnerAliases.supabaseUserId, identity.uid)).limit(1);
         return alias?.legacyOwnerId ?? supabaseOwnerId(identity.uid);
       } catch (error) {
         const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;

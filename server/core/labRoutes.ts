@@ -4,7 +4,7 @@ import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { logger } from './logger';
 import { getDb } from '../db';
-import { labProjectRevisions, labProjects, type LabProjectRevisionSource } from '../db/schema';
+import { projectRevisions, projects, type LabProjectRevisionSource } from '../db/schema';
 import { validateProjectFiles } from '../../src/lib/projectFileValidation';
 import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from './requestGuards';
 
@@ -36,7 +36,7 @@ const saveSchema = z
   })
   .strict();
 
-function projectSummary(project: typeof labProjects.$inferSelect) {
+function projectSummary(project: typeof projects.$inferSelect) {
   return {
     id: project.id,
     name: project.name,
@@ -46,7 +46,7 @@ function projectSummary(project: typeof labProjects.$inferSelect) {
   };
 }
 
-function projectPayload(project: typeof labProjects.$inferSelect) {
+function projectPayload(project: typeof projects.$inferSelect) {
   return { ...project, userId: undefined };
 }
 
@@ -66,13 +66,13 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     if (!userId) return;
 
     try {
-      const projects = await database()
+      const rows = await database()
         .select()
-        .from(labProjects)
-        .where(eq(labProjects.userId, userId))
-        .orderBy(desc(labProjects.updatedAt))
+        .from(projects)
+        .where(eq(projects.userId, userId))
+        .orderBy(desc(projects.updatedAt))
         .limit(100);
-      res.json({ ok: true, projects: projects.map(projectSummary) });
+      res.json({ ok: true, projects: rows.map(projectSummary) });
     } catch (error) {
       logger.error({ error }, '[lab] project list failed');
       res.status(500).json({ ok: false, error: 'Projects could not be loaded.' });
@@ -94,12 +94,12 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${userId}))`);
         const [ownerProjects] = await tx
           .select({ total: count() })
-          .from(labProjects)
-          .where(eq(labProjects.userId, userId));
+          .from(projects)
+          .where(eq(projects.userId, userId));
         if (ownerProjects.total >= MAX_PROJECTS_PER_USER) return null;
 
         const [created] = await tx
-          .insert(labProjects)
+          .insert(projects)
           .values({
             id: randomUUID(),
             userId,
@@ -108,7 +108,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
             files: parsed.data.files,
           })
           .returning();
-        await tx.insert(labProjectRevisions).values({
+        await tx.insert(projectRevisions).values({
           id: randomUUID(),
           projectId: created.id,
           ownerId: userId,
@@ -136,8 +136,8 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     const id = req.params.id;
 
     try {
-      const project = await database().query.labProjects.findFirst({
-        where: and(eq(labProjects.id, id), eq(labProjects.userId, userId)),
+      const project = await database().query.projects.findFirst({
+        where: and(eq(projects.id, id), eq(projects.userId, userId)),
       });
       if (!project) {
         res.status(404).json({ ok: false, error: 'Project not found.' });
@@ -164,7 +164,7 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
       const source: LabProjectRevisionSource = parsed.data.source ?? 'manual';
       const updated = await db.transaction(async (tx) => {
         const [row] = await tx
-          .update(labProjects)
+          .update(projects)
           .set({
             name: parsed.data.name,
             files: parsed.data.files,
@@ -173,14 +173,14 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
           })
           .where(
             and(
-              eq(labProjects.id, req.params.id),
-              eq(labProjects.userId, userId),
-              eq(labProjects.revision, parsed.data.revision),
+              eq(projects.id, req.params.id),
+              eq(projects.userId, userId),
+              eq(projects.revision, parsed.data.revision),
             ),
           )
           .returning();
         if (!row) return null;
-        await tx.insert(labProjectRevisions).values({
+        await tx.insert(projectRevisions).values({
           id: randomUUID(),
           projectId: row.id,
           ownerId: userId,
@@ -208,8 +208,8 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
     if (!userId) return;
 
     try {
-      const project = await database().query.labProjects.findFirst({
-        where: and(eq(labProjects.id, req.params.id), eq(labProjects.userId, userId)),
+      const project = await database().query.projects.findFirst({
+        where: and(eq(projects.id, req.params.id), eq(projects.userId, userId)),
       });
       if (!project) {
         res.status(404).json({ ok: false, error: 'Project not found.' });
@@ -217,9 +217,9 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
       }
       const revisions = await database()
         .select()
-        .from(labProjectRevisions)
-        .where(and(eq(labProjectRevisions.projectId, project.id), eq(labProjectRevisions.ownerId, userId)))
-        .orderBy(desc(labProjectRevisions.revision))
+        .from(projectRevisions)
+        .where(and(eq(projectRevisions.projectId, project.id), eq(projectRevisions.ownerId, userId)))
+        .orderBy(desc(projectRevisions.revision))
         .limit(100);
       res.json({
         ok: true,
@@ -245,17 +245,17 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
       const outcome = await db.transaction(async (tx) => {
         const [checkpoint] = await tx
           .select()
-          .from(labProjectRevisions)
+          .from(projectRevisions)
           .where(and(
-            eq(labProjectRevisions.id, req.params.revisionId),
-            eq(labProjectRevisions.projectId, req.params.id),
-            eq(labProjectRevisions.ownerId, userId),
+            eq(projectRevisions.id, req.params.revisionId),
+            eq(projectRevisions.projectId, req.params.id),
+            eq(projectRevisions.ownerId, userId),
           ))
           .limit(1);
         if (!checkpoint) return { kind: 'missing' as const };
 
         const [project] = await tx
-          .update(labProjects)
+          .update(projects)
           .set({
             name: checkpoint.name,
             files: checkpoint.files,
@@ -263,14 +263,14 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
             updatedAt: new Date(),
           })
           .where(and(
-            eq(labProjects.id, req.params.id),
-            eq(labProjects.userId, userId),
-            eq(labProjects.revision, parsed.data.expectedRevision),
+            eq(projects.id, req.params.id),
+            eq(projects.userId, userId),
+            eq(projects.revision, parsed.data.expectedRevision),
           ))
           .returning();
         if (!project) return { kind: 'conflict' as const };
 
-        await tx.insert(labProjectRevisions).values({
+        await tx.insert(projectRevisions).values({
           id: randomUUID(),
           projectId: project.id,
           ownerId: userId,
@@ -302,9 +302,9 @@ export function createLabRouter(dependencies: LabRouterDependencies = {}): Route
 
     try {
       const [deleted] = await database()
-        .delete(labProjects)
-        .where(and(eq(labProjects.id, req.params.id), eq(labProjects.userId, userId)))
-        .returning({ id: labProjects.id });
+        .delete(projects)
+        .where(and(eq(projects.id, req.params.id), eq(projects.userId, userId)))
+        .returning({ id: projects.id });
       if (!deleted) {
         res.status(404).json({ ok: false, error: 'Project not found.' });
         return;

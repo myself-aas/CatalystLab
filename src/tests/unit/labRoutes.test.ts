@@ -7,7 +7,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { createLabRouter, validateProjectFiles, type LabRouterDependencies } from '../../../server/core/labRoutes';
 import { getDb } from '../../../server/db';
-import { labProjectRevisions } from '../../../server/db/schema';
+import { projectRevisions } from '../../../server/db/schema';
 import type { LabFiles } from '../../pages/labTemplates';
 
 interface ProjectRow {
@@ -53,7 +53,7 @@ function matchesRevision(revision: RevisionRow, condition?: SQL): boolean {
   if (!condition) return true;
   const query = dialect.sqlToQuery(condition);
   const fields = { id: 'id', project_id: 'projectId', owner_id: 'ownerId', revision: 'revision' } as const;
-  for (const match of query.sql.matchAll(/"lab_project_revisions"\."(id|project_id|owner_id|revision)"\s*=\s*\$(\d+)/g)) {
+  for (const match of query.sql.matchAll(/"project_revisions"\."(id|project_id|owner_id|revision)"\s*=\s*\$(\d+)/g)) {
     const field = fields[match[1] as keyof typeof fields];
     if (revision[field] !== query.params[Number(match[2]) - 1]) return false;
   }
@@ -71,7 +71,7 @@ function fakeDatabase() {
     select: (selection?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
         where: (condition?: SQL) => {
-          if (table === labProjectRevisions) {
+          if (table === projectRevisions) {
             const revisions = [...storedRevisions.values()].filter((revision) => matchesRevision(revision, condition));
             return {
               orderBy: () => ({
@@ -97,7 +97,7 @@ function fakeDatabase() {
     }),
     insert: (table: unknown) => ({
       values: (row: Record<string, unknown>) => {
-        if (table === labProjectRevisions) {
+        if (table === projectRevisions) {
           const revision = { ...row, createdAt: new Date() } as unknown as RevisionRow;
           storedRevisions.set(revision.id, revision);
           return Promise.resolve();
@@ -113,7 +113,7 @@ function fakeDatabase() {
       },
     }),
     query: {
-      labProjects: {
+      projects: {
         findFirst: async ({ where }: { where?: SQL }) => [...storedProjects.values()].find((project) => matches(project, where)),
       },
     },
