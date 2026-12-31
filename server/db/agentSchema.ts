@@ -281,7 +281,12 @@ export const connections = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('connections_workspace_created_at_idx').on(table.workspaceId, table.createdAt)],
+  (table) => [
+    index('connections_workspace_created_at_idx').on(table.workspaceId, table.createdAt),
+    // SQL also has a partial lower(label) unique index (active labels);
+    // the drizzle mirror keeps the plain shape, SQL stays authoritative.
+    uniqueIndex('connections_active_label_unique').on(table.workspaceId, table.label),
+  ],
 );
 
 export const oauthStates = pgTable(

@@ -1,6 +1,12 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { SecretOpenError } from '../../crypto/aead';
+import { keyringFromEntries } from '../../crypto/keys';
+import { createSecretStore, SecretsUnavailableError } from '../../../server/agents/secrets';
+import {
+  createConnection, disconnectConnection, getConnection, listConnections,
+} from '../../../server/agents/connections';
 
 let testDb: AgentTestDb;
 
@@ -101,5 +107,129 @@ describe('Plan 04 connections schema (010)', () => {
       );
     await insertState('state-1');
     await expect(insertState('state-2')).rejects.toThrow();
+  });
+});
+
+describe('Plan 04 sealed secrets + connection lifecycle', () => {
+  let secrets: ReturnType<typeof createSecretStore>;
+  let noSecrets: ReturnType<typeof createSecretStore>;
+
+  beforeAll(async () => {
+    const keyB64 = Buffer.from(new Uint8Array(32).fill(7)).toString('base64');
+    const keyring = await keyringFromEntries({ 1: keyB64 }, 1);
+    secrets = createSecretStore(keyring);
+    noSecrets = createSecretStore(null);
+    await exec(
+      `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
+       ('mem-owner-1', 'ws-1', 'owner-1', 'owner'), ('mem-viewer-1', 'ws-1', 'viewer-1', 'viewer'), ('mem-owner-2', 'ws-2', 'owner-2', 'owner')`,
+    );
+  });
+
+  it('seal/open round-trips; wrong context and tampered envelopes fail closed', async () => {
+    const envelope = await secrets.sealConnectionSecret('conn-x', 'sk-secret-123');
+    expect(envelope).toMatchObject({ v: 1, kv: 1 });
+    expect(JSON.stringify(envelope)).not.toContain('sk-secret-123');
+    await expect(secrets.openConnectionSecret('conn-x', envelope)).resolves.toBe('sk-secret-123');
+    await expect(secrets.openConnectionSecret('conn-other', envelope)).rejects.toBeInstanceOf(SecretOpenError);
+    const tampered = { ...envelope, ct: `${envelope.ct.slice(0, -2)}AA` };
+    await expect(secrets.openConnectionSecret('conn-x', tampered)).rejects.toBeInstanceOf(SecretOpenError);
+    await expect(secrets.sealConnectionSecret('conn-x', 'again')).resolves.toBeTypeOf('object');
+    await expect(noSecrets.sealConnectionSecret('conn-x', 'sk')).rejects.toBeInstanceOf(SecretsUnavailableError);
+    await expect(noSecrets.openConnectionSecret('conn-x', envelope)).rejects.toBeInstanceOf(SecretsUnavailableError);
+  });
+
+  it('create/list/get/disconnect lifecycle stores only a sealed envelope', async () => {
+    const created = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+      kind: 'api_key', provider: 'mock', label: 'Lifecycle API', secret: 'sk-secret-123', scopes: ['read'],
+    });
+    expect(created.kind).toBe('ok');
+    if (created.kind !== 'ok') return;
+    expect(created.value).toMatchObject({ status: 'pending', hasSecret: true, label: 'Lifecycle API' });
+    expect(created.value).not.toHaveProperty('secretSealed');
+    expect(created.value).not.toHaveProperty('secret');
+    expect(JSON.stringify(created.value)).not.toContain('sk-secret-123');
+
+    const listed = await listConnections(testDb.db, 'owner-1', 'ws-1');
+    expect(listed.kind).toBe('ok');
+    if (listed.kind === 'ok') expect(listed.value.map((c) => c.id)).toContain(created.value.id);
+
+    const fetched = await getConnection(testDb.db, 'owner-1', 'ws-1', created.value.id);
+    expect(fetched).toMatchObject({ kind: 'ok', value: { id: created.value.id, hasSecret: true } });
+
+    // The stored row holds an envelope, never the plaintext.
+    const raw = JSON.stringify(await exec(`SELECT secret_sealed::text AS s FROM connections WHERE id = '${created.value.id}'`));
+    expect(raw).not.toContain('sk-secret-123');
+    expect(raw).toContain('\\"ct\\"');
+
+    const disconnected = await disconnectConnection(testDb.db, 'owner-1', 'ws-1', created.value.id);
+    expect(disconnected).toMatchObject({ kind: 'ok', value: { status: 'disconnected', hasSecret: false } });
+    const wiped = JSON.stringify(await exec(`SELECT count(*) AS n FROM connections WHERE id = '${created.value.id}' AND secret_sealed IS NULL`));
+    expect(wiped).toContain('1');
+
+    // Audit rows carry ids/status only — no secret material.
+    const audit = JSON.stringify(await exec(`SELECT action, detail::text AS d FROM audit_events WHERE target_id = '${created.value.id}'`));
+    expect(audit).not.toContain('sk-secret-123');
+    expect(audit).toContain('connection.created');
+    expect(audit).toContain('connection.disconnected');
+  });
+
+  it('missing keyring fails closed: secret-bearing creates store nothing', async () => {
+    await expect(
+      createConnection(testDb.db, noSecrets, 'owner-1', 'ws-1', {
+        kind: 'api_key', provider: 'mock', label: 'No Keyring', secret: 'sk-secret-123',
+      }),
+    ).rejects.toBeInstanceOf(SecretsUnavailableError);
+    const listed = await listConnections(testDb.db, 'owner-1', 'ws-1');
+    if (listed.kind === 'ok') expect(listed.value.map((c) => c.label)).not.toContain('No Keyring');
+
+    // Secret-less creates still work without a keyring.
+    const bare = await createConnection(testDb.db, noSecrets, 'owner-1', 'ws-1', {
+      kind: 'oauth', provider: 'mock', label: 'Bare OAuth',
+    });
+    expect(bare).toMatchObject({ kind: 'ok', value: { hasSecret: false, status: 'pending' } });
+  });
+
+  it('duplicate active label conflicts per workspace; disconnect frees the label', async () => {
+    const first = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+      kind: 'oauth', provider: 'mock', label: 'Dup Label',
+    });
+    expect(first.kind).toBe('ok');
+    const dupe = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+      kind: 'oauth', provider: 'mock', label: 'dup label',
+    });
+    expect(dupe).toEqual({ kind: 'conflict' });
+
+    // Same label in another workspace is fine.
+    const otherWs = await createConnection(testDb.db, secrets, 'owner-2', 'ws-2', {
+      kind: 'oauth', provider: 'mock', label: 'Dup Label',
+    });
+    expect(otherWs.kind).toBe('ok');
+
+    if (first.kind === 'ok') {
+      await disconnectConnection(testDb.db, 'owner-1', 'ws-1', first.value.id);
+      const recreated = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+        kind: 'oauth', provider: 'mock', label: 'Dup Label',
+      });
+      expect(recreated.kind).toBe('ok');
+    }
+  });
+
+  it('cross-workspace access is missing (404 semantics) and viewers cannot mutate', async () => {
+    const created = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+      kind: 'api_key', provider: 'mock', label: 'Tenant Guard',
+    });
+    if (created.kind !== 'ok') throw new Error('setup create failed');
+
+    expect(await getConnection(testDb.db, 'owner-2', 'ws-1', created.value.id)).toEqual({ kind: 'missing' });
+    expect(await getConnection(testDb.db, 'owner-1', 'ws-2', created.value.id)).toEqual({ kind: 'missing' });
+    expect(await listConnections(testDb.db, 'owner-2', 'ws-1')).toEqual({ kind: 'missing' });
+    expect(await disconnectConnection(testDb.db, 'owner-2', 'ws-1', created.value.id)).toEqual({ kind: 'missing' });
+
+    const viewerList = await listConnections(testDb.db, 'viewer-1', 'ws-1');
+    expect(viewerList.kind).toBe('ok');
+    expect(
+      await createConnection(testDb.db, secrets, 'viewer-1', 'ws-1', { kind: 'oauth', provider: 'mock', label: 'Viewer lifelong' }),
+    ).toEqual({ kind: 'forbidden' });
+    expect(await disconnectConnection(testDb.db, 'viewer-1', 'ws-1', created.value.id)).toEqual({ kind: 'forbidden' });
   });
 });

@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS public.connections (
 CREATE INDEX IF NOT EXISTS connections_workspace_created_at_idx
   ON public.connections (workspace_id, created_at DESC);
 
+-- One active (non-disconnected) connection per label per workspace,
+-- case-insensitive. SQL is authoritative; the drizzle mirror is noted.
+CREATE UNIQUE INDEX IF NOT EXISTS connections_active_label_unique
+  ON public.connections (workspace_id, lower(label))
+  WHERE status <> 'disconnected';
+
 -- Single-use OAuth state rows: only hashes of state/nonce/verifier are
 -- stored raw; the verifier itself is sealed for the token exchange.
 -- consumed_at is the single-use CAS stamp; expires_at bounds replay.
