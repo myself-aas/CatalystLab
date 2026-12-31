@@ -30,8 +30,8 @@ function HistoryProbe() {
 }
 
 function renderProjectHistory(initialEntries: string[]) {
-  swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/lab/projects' ? { projects: [project] } : Array.isArray(key) && key[0] === '/api/lab/projects/one' ? { project } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
-  return render(<MemoryRouter initialEntries={initialEntries}><HistoryProbe /><Routes><Route path="/start" element={<p>Start destination</p>} /><Route path="/lab" element={<LabPage />} /><Route path="/lab/:projectId" element={<LabPage />} /></Routes></MemoryRouter>);
+  swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/workspace/projects' ? { projects: [project] } : Array.isArray(key) && key[0] === '/api/workspace/projects/one' ? { project } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
+  return render(<MemoryRouter initialEntries={initialEntries}><HistoryProbe /><Routes><Route path="/start" element={<p>Start destination</p>} /><Route path="/workspace" element={<LabPage />} /><Route path="/workspace/:projectId" element={<LabPage />} /></Routes></MemoryRouter>);
 }
 
 beforeEach(() => {
@@ -40,13 +40,13 @@ beforeEach(() => {
   localStorage.clear();
   listener = undefined;
   subscribe.mockImplementation((callback) => { listener = callback; callback({ id: 'owner-a' } as User); return () => undefined; });
-  swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/lab/projects' ? { projects: [project] } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
+  swr.mockImplementation((key) => ({ data: Array.isArray(key) && key[0] === '/api/workspace/projects' ? { projects: [project] } : undefined, error: undefined, isLoading: false, isValidating: false, mutate: mutateList }) as ReturnType<typeof useSWR>);
   mutation.mockResolvedValue(undefined);
 });
 
 describe('account-scoped project list', () => {
   it('uses distinct SWR keys when the authenticated account changes', async () => {
-    render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
     expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     const projectsHeading = screen.getByRole('heading', { name: 'Your projects' });
@@ -55,35 +55,35 @@ describe('account-scoped project list', () => {
     expect(screen.getByRole('button', { name: 'Remix' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export ZIP' })).toBeInTheDocument();
     expect(screen.getByText('Preview available')).toBeInTheDocument();
-    expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-a'], expect.any(Function));
+    expect(swr).toHaveBeenCalledWith(['/api/workspace/projects', 'owner-a'], expect.any(Function));
     act(() => listener?.({ id: 'owner-b' } as User));
-    expect(swr).toHaveBeenCalledWith(['/api/lab/projects', 'owner-b'], expect.any(Function));
+    expect(swr).toHaveBeenCalledWith(['/api/workspace/projects', 'owner-b'], expect.any(Function));
   });
 
   it('opens project cards as links and returns to the dashboard without a duplicate history entry', async () => {
-    renderProjectHistory(['/start', '/lab']);
+    renderProjectHistory(['/start', '/workspace']);
     const card = await screen.findByRole('link', { name: /one/i });
-    expect(card).toHaveAttribute('href', '/lab/one');
+    expect(card).toHaveAttribute('href', '/workspace/one');
     fireEvent.click(card);
     await screen.findByRole('button', { name: 'Close project' });
     fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/lab'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/workspace'));
     fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     await waitFor(() => expect(screen.getByText('Start destination')).toBeInTheDocument());
   });
 
   it('replaces a directly opened project with the dashboard when it closes', async () => {
-    renderProjectHistory(['/start', '/lab/one']);
+    renderProjectHistory(['/start', '/workspace/one']);
     await screen.findByRole('button', { name: 'Close project' });
     fireEvent.click(screen.getByRole('button', { name: 'Close project' }));
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/lab'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/workspace'));
     fireEvent.click(screen.getByRole('button', { name: 'Browser back' }));
     await waitFor(() => expect(screen.getByText('Start destination')).toBeInTheDocument());
   });
 
   it('requires confirmation before deleting and refreshes the owner-scoped list', async () => {
     localStorage.setItem('clab.projectDraft:owner-a:one', '{"name":"draft"}');
-    render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('One')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Delete One' }));
     expect(mutation).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe('account-scoped project list', () => {
     expect(screen.queryByRole('group', { name: 'Confirm deletion of One' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete One' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete project' }));
-    await waitFor(() => expect(mutation).toHaveBeenCalledWith('/api/lab/projects/one', 'DELETE'));
+    await waitFor(() => expect(mutation).toHaveBeenCalledWith('/api/workspace/projects/one', 'DELETE'));
     expect(mutateList).toHaveBeenCalled();
     expect(localStorage.getItem('clab.projectDraft:owner-a:one')).toBeNull();
   });

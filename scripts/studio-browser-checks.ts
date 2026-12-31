@@ -260,10 +260,10 @@ async function rollbackRehearsal(): Promise<{ elapsedMs: number; agentId: string
       assert.equal(list.status, 404, `flag off: GET /api/agents is 404 (got ${list.status})`);
       const detail = await fetch(`${second.baseUrl}/api/agents/${agentId}`);
       assert.equal(detail.status, 404, `flag off: GET agent is 404 (got ${detail.status})`);
-      const lab = await fetch(`${second.baseUrl}/lab`);
-      assert.equal(lab.status, 200, `flag off: /lab shell still serves (got ${lab.status})`);
-      const labHtml = await lab.text();
-      assert.ok(labHtml.includes('client') || labHtml.includes('<html'), '/lab serves the application shell');
+      const workspace = await fetch(`${second.baseUrl}/workspace`);
+      assert.equal(workspace.status, 200, `flag off: /workspace shell still serves (got ${workspace.status})`);
+      const labHtml = await workspace.text();
+      assert.ok(labHtml.includes('client') || labHtml.includes('<html'), '/workspace serves the application shell');
     } finally {
       await second.close();
       await secondDb.close();

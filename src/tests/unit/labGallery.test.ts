@@ -13,8 +13,8 @@ describe('starter gallery and remix', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ project: { ...source, id: 'copy-1', name: 'Remix of Source', revision: 1 } }), { status: 201, headers: { 'Content-Type': 'application/json' } }));
     const result = await remixProject('source-1');
     expect(result.id).toBe('copy-1');
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/lab/projects/source-1');
-    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/lab/projects');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/workspace/projects/source-1');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/workspace/projects');
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({ name: 'Remix of Source', files: source.files });
     fetchMock.mockRestore();
   });

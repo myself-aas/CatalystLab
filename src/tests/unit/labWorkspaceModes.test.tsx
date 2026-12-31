@@ -73,7 +73,7 @@ describe('LabWorkspace builder modes', () => {
       fireEvent.click(await screen.findByRole('button', { name: /restore a small starter/i }));
       await waitFor(() => expect(onProjectChange).toHaveBeenCalledWith(restored.files, restored.name, restored.revision));
       expect(beforeRestore).toHaveBeenCalledTimes(1);
-      expect(fetchMock).toHaveBeenCalledWith(`/api/lab/projects/${project.id}/revisions/${revision.id}/restore`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 3 }) }));
+      expect(fetchMock).toHaveBeenCalledWith(`/api/workspace/projects/${project.id}/revisions/${revision.id}/restore`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ expectedRevision: 3 }) }));
       expect(onProjectChange.mock.calls.filter((call) => call.length === 2)).toHaveLength(0);
     } finally {
       fetchMock.mockRestore();
@@ -109,7 +109,7 @@ describe('LabWorkspace builder modes', () => {
     fireEvent.click(screen.getByRole('button', { name: /history/i }));
 
     expect(await screen.findByText(project.name)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith(`/api/lab/projects/${project.id}/revisions`, expect.any(Object));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/workspace/projects/${project.id}/revisions`, expect.any(Object));
     fetchMock.mockRestore();
   });
 });

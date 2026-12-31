@@ -14,12 +14,16 @@ afterEach(() => {
 
 describe('Cloudflare workspace routing', () => {
   it('serves static routes from the asset binding and keeps workspace routes private', async () => {
-    const request = new Request('https://www.example.com/lab');
+    const request = new Request('https://www.example.com/workspace');
     const response = await worker.fetch(request, env());
     expect(await response.text()).toBe('asset');
-    expect((assetFetch.mock.calls[0][0] as Request).url).toBe('https://www.example.com/lab/index.html');
+    expect((assetFetch.mock.calls[0][0] as Request).url).toBe('https://www.example.com/workspace/index.html');
     expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(response.headers.get('cache-control')).toContain('no-store');
+    // Stage-1 legacy alias: /lab permanently redirects to /workspace.
+    const legacy = await worker.fetch(new Request('https://www.example.com/lab'), env());
+    expect(legacy.status).toBe(308);
+    expect(legacy.headers.get('location')).toBe('/workspace');
   });
 
   it('serves public HTML with indexable headers and preserves static files', async () => {
@@ -56,12 +60,12 @@ describe('Cloudflare workspace routing', () => {
   it('proxies API methods, bodies and auth headers without exposing the backend origin', async () => {
     const upstream = vi.fn(async (_request: Request) => new Response('ok'));
     vi.stubGlobal('fetch', upstream);
-    const request = new Request('https://www.example.com/api/lab/projects?limit=2', {
+    const request = new Request('https://www.example.com/api/workspace/projects?limit=2', {
       method: 'POST', headers: { Authorization: 'Bearer token', Origin: 'https://www.example.com', 'Content-Type': 'application/json' }, body: '{"name":"test"}',
     });
     expect(await (await worker.fetch(request, env('https://api.example.com'))).text()).toBe('ok');
     const forwarded = upstream.mock.calls[0][0] as Request;
-    expect(forwarded.url).toBe('https://api.example.com/api/lab/projects?limit=2');
+    expect(forwarded.url).toBe('https://api.example.com/api/workspace/projects?limit=2');
     expect(forwarded.method).toBe('POST');
     expect(forwarded.headers.get('authorization')).toBe('Bearer token');
     expect(forwarded.headers.get('origin')).toBe('https://www.example.com');

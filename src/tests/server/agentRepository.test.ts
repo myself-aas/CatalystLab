@@ -153,16 +153,25 @@ describe('agent repository tenancy', () => {
     }
   });
 
-  it('preserves existing lab_projects rows when migrations run again', async () => {
+  it('carries legacy lab_projects rows into projects across the Stage-1 rename migration', async () => {
     const { db, exec } = testDb;
     const agent = ok(await createAgent(db, 'supabase:a', template('support-triage')));
+    // Simulate a pre-Stage-1 deployment: legacy table shape + a live row.
+    await exec(`CREATE TABLE lab_projects (
+      id text PRIMARY KEY, user_id text NOT NULL, name varchar(80) NOT NULL,
+      framework varchar(24) NOT NULL, files jsonb NOT NULL,
+      revision integer NOT NULL DEFAULT 1, created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now())`);
     await exec(`INSERT INTO lab_projects (id, user_id, name, framework, files) VALUES ('project-1', 'supabase:a', 'Kept', 'react-vite', '{}')`);
     const dir = path.resolve('server/db');
     const files = (await readdir(dir)).filter((name) => /^\d+.*\.sql$/.test(name)).sort();
-    for (const file of files) await exec(await readFile(path.join(dir, file), 'utf8'));
-    const rows = await db.execute<{ id: string }>(sql`select id from lab_projects where id = 'project-1'`);
+    for (let run = 0; run < 2; run++) for (const file of files) await exec(await readFile(path.join(dir, file), 'utf8'));
+    const rows = await db.execute<{ id: string }>(sql`select id from projects where id = 'project-1'`);
     const list = (rows as unknown as { rows?: { id: string }[] }).rows ?? (rows as unknown as { id: string }[]);
     expect(list).toEqual([{ id: 'project-1' }]);
+    const legacy = await db.execute<{ count: number }>(sql`select count(*)::int as count from information_schema.tables where table_schema = 'public' and table_name = 'lab_projects'`);
+    const legacyList = (legacy as unknown as { rows?: { count: number }[] }).rows ?? (legacy as unknown as { count: number }[]);
+    expect(legacyList[0].count).toBe(0);
     expect(ok(await getAgent(db, 'supabase:a', agent.id)).id).toBe(agent.id);
   });
 });
