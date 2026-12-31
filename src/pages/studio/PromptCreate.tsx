@@ -1,20 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CompileResult, CompileResponse } from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import { workspaceMutation } from '../workspaceApi';
 import { CompilerQuestions } from './CompilerQuestions';
+import {
+  CAPABILITY_OPTIONS, COMPOSER_MODELS, MAX_ATTACHMENTS, PROMPT_SUGGESTIONS,
+  clearComposerDraft, saveComposerDraft, validateAttachments, validateComposerPrompt,
+  type ComposerAttachmentMeta,
+} from './composerDraft';
 
 interface CreatedResponse { ok: boolean; agent: { id: string } }
 
 /**
- * Create-from-prompt panel for the studio home (Plan 03). The prompt goes to
- * `POST /api/agents/compile`; the deterministic compiler answers with a
- * previewable candidate, clarifying questions, or a refusal. Creating posts
- * the compiled manifest through the existing create endpoint — the compiler
- * itself writes nothing. Mounted only when capabilities advertise the
- * compiler, so the flag-off deployment shows no prompt entry point.
+ * Agent composer for the studio home (Plan 03 compiler surface, WS-03
+ * interaction contract). The prompt goes to `POST /api/agents/compile`;
+ * the deterministic compiler answers with a previewable candidate,
+ * clarifying questions, or a refusal. Creating posts the compiled
+ * manifest through the existing create endpoint — the compiler itself
+ * writes nothing. Model/capability selections are preferences recorded
+ * in the draft; attachments are validated locally and never sent.
+ * Mounted only when capabilities advertise the compiler, so the flag-off
+ * deployment shows no prompt entry point.
  */
 export function PromptCreatePanel() {
   const navigate = useNavigate();
@@ -24,11 +32,43 @@ export function PromptCreatePanel() {
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const [modelPreference, setModelPreference] = useState('deterministic-simulator');
+  const [capabilities, setCapabilities] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<ComposerAttachmentMeta[]>([]);
+  const [attachmentIssues, setAttachmentIssues] = useState<string[]>([]);
+  const [announcement, setAnnouncement] = useState('');
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const resultRef = useRef<HTMLDivElement>(null);
+  const summaryRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+
+  const validation = useMemo(() => validateComposerPrompt(prompt), [prompt]);
+  const liveModel = COMPOSER_MODELS.find((model) => model.id === 'live-model');
 
   useEffect(() => {
     if (result) resultRef.current?.focus();
   }, [result]);
+
+  // Draft autosave (continuity across navigation/auth; Task 4 adds resume).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (prompt.trim() === '' && attachments.length === 0 && capabilities.length === 0) {
+        clearComposerDraft();
+        return;
+      }
+      saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [prompt, modelPreference, capabilities, attachments]);
+
+  function attemptSubmit() {
+    if (!validation.meaningful) {
+      setSubmitAttempted(true);
+      window.requestAnimationFrame(() => summaryRef.current?.focus());
+      return;
+    }
+    void submit(answers);
+  }
 
   async function submit(withAnswers: Record<string, string>) {
     setBusy(true);
@@ -55,6 +95,7 @@ export function PromptCreatePanel() {
       const response = await workspaceMutation<CreatedResponse>('/api/agents', 'POST', {
         manifest: result.manifest,
       });
+      clearComposerDraft();
       navigate(`/studio/${encodeURIComponent(response.agent.id)}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Agent could not be created.');
@@ -62,8 +103,44 @@ export function PromptCreatePanel() {
     }
   }
 
+  function pickSuggestion(id: string) {
+    const suggestion = PROMPT_SUGGESTIONS.find((entry) => entry.id === id);
+    if (!suggestion) return;
+    setPrompt(suggestion.prompt);
+    setSubmitAttempted(false);
+    setAnnouncement(`Suggestion "${suggestion.label}" added to the description.`);
+    promptRef.current?.focus();
+  }
+
+  function addAttachments(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const metas = [...files].map((file) => ({ name: file.name, size: file.size, type: file.type }));
+    const issues: string[] = [];
+    const accepted: ComposerAttachmentMeta[] = [];
+    for (const meta of metas) {
+      const metaIssues = validateAttachments([meta]);
+      if (metaIssues.length > 0) issues.push(...metaIssues);
+      else accepted.push(meta);
+    }
+    const combined = [...attachments, ...accepted];
+    if (combined.length > MAX_ATTACHMENTS) {
+      issues.push(`Attach at most ${MAX_ATTACHMENTS} files.`);
+      setAttachments(combined.slice(0, MAX_ATTACHMENTS));
+    } else {
+      setAttachments(combined);
+    }
+    setAttachmentIssues(issues);
+  }
+
+  function toggleCapability(id: string) {
+    setCapabilities((current) => (current.includes(id)
+      ? current.filter((entry) => entry !== id)
+      : [...current, id]));
+  }
+
   const allAnswered = result?.mode === 'clarify'
     && result.questions.every((question) => (answers[question.id] ?? '') !== '');
+  const showSummary = submitAttempted && !validation.meaningful;
 
   return (
     <section className="studio-panel studio-prompt-panel" aria-label="Start from a description">
@@ -77,24 +154,131 @@ export function PromptCreatePanel() {
         className="studio-prompt-form"
         onSubmit={(event) => {
           event.preventDefault();
-          void submit(answers);
+          attemptSubmit();
         }}
       >
         <div className="studio-field">
           <label htmlFor="studio-prompt-input">Describe the agent you want</label>
           <textarea
             id="studio-prompt-input"
+            ref={promptRef}
             value={prompt}
-            maxLength={2000}
-            rows={3}
-            placeholder="For example: an agent that searches hotels for a city and books one for a guest"
-            onChange={(event) => setPrompt(event.target.value)}
+            rows={4}
+            placeholder="Describe the AI agent you want to build..."
+            aria-describedby={validation.issues.length > 0 && (submitAttempted || prompt !== '') ? 'studio-prompt-issues' : undefined}
+            aria-invalid={submitAttempted && !validation.meaningful}
+            onChange={(event) => { setPrompt(event.target.value); setSubmitAttempted(false); }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                attemptSubmit();
+              }
+            }}
           />
+          {prompt !== '' && validation.issues.length > 0 && (
+            <p id="studio-prompt-issues" className="studio-field-error">{validation.issues.join(' ')}</p>
+          )}
         </div>
-        <button type="submit" disabled={busy || prompt.trim() === ''}>
-          {busy ? 'Building…' : 'Build draft from description'}
+
+        <div className="studio-composer-toolbar">
+          <div className="studio-field">
+            <label htmlFor="studio-composer-model">Model</label>
+            <select
+              id="studio-composer-model"
+              value={modelPreference}
+              aria-describedby="studio-composer-model-hint"
+              onChange={(event) => setModelPreference(event.target.value)}
+            >
+              {COMPOSER_MODELS.map((model) => (
+                <option key={model.id} value={model.id} disabled={!model.available}>
+                  {model.label}{model.available ? '' : ' — unavailable'}
+                </option>
+              ))}
+            </select>
+            <p id="studio-composer-model-hint" className="studio-panel-note">
+              Model choice is a preference. Drafts are built by the deterministic simulator.
+              {liveModel?.unavailableReason ? ` Live model: ${liveModel.unavailableReason}` : ''}
+            </p>
+          </div>
+
+          <div className="studio-field">
+            <label htmlFor="studio-composer-attachments">Attach knowledge files</label>
+            <input
+              id="studio-composer-attachments"
+              type="file"
+              multiple
+              accept=".md,.txt,.json,.pdf"
+              onChange={(event) => addAttachments(event.target.files)}
+            />
+            <p className="studio-panel-note">
+              Attachments are checked on this device and are not sent anywhere.
+            </p>
+            {attachmentIssues.map((issue) => (
+              <p key={issue} className="studio-field-error">{issue}</p>
+            ))}
+            {attachments.length > 0 && (
+              <ul className="studio-composer-attachment-list">
+                {attachments.map((attachment) => (
+                  <li key={`${attachment.name}-${attachment.size}`}>
+                    <span>{attachment.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${attachment.name}`}
+                      onClick={() => setAttachments((current) => current.filter((entry) => entry !== attachment))}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+
+        <fieldset className="studio-composer-capabilities">
+          <legend>Capabilities</legend>
+          {CAPABILITY_OPTIONS.map((option) => (
+            <label key={option.id} className="studio-composer-capability">
+              <input
+                type="checkbox"
+                checked={capabilities.includes(option.id)}
+                onChange={() => toggleCapability(option.id)}
+              />
+              <span>
+                <strong>{option.label}</strong> — {option.description}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        <button type="submit" disabled={busy || !validation.meaningful}>
+          {busy ? 'Building…' : 'Create agent'}
         </button>
+        <p className="studio-panel-note">Tip: Ctrl+Enter (or Cmd+Enter) submits. Enter adds a new line.</p>
       </form>
+
+      {showSummary && (
+        <div ref={summaryRef} tabIndex={-1} role="alert" className="studio-composer-summary">
+          <p><strong>Before creating your agent:</strong></p>
+          <ul>
+            {validation.issues.map((issue) => <li key={issue}>{issue}</li>)}
+          </ul>
+        </div>
+      )}
+
+      <div className="studio-composer-chips" aria-label="Suggested agent prompts">
+        {PROMPT_SUGGESTIONS.map((suggestion) => (
+          <button
+            key={suggestion.id}
+            type="button"
+            className="studio-composer-chip"
+            onClick={() => pickSuggestion(suggestion.id)}
+          >
+            {suggestion.label}
+          </button>
+        ))}
+      </div>
+      {announcement && <p className="studio-panel-note" role="status">{announcement}</p>}
 
       {error && (
         <p className="studio-field-error" role="alert">{error}</p>
@@ -169,3 +353,4 @@ export function PromptCreatePanel() {
     </section>
   );
 }
+

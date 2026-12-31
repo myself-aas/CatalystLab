@@ -404,7 +404,7 @@ async function browserJourney(
     'Create an agent that searches hotels for a city and books one for a guest',
     'prompt-describe-agent',
   );
-  await act(page.getByRole('button', { name: 'Build draft from description' }), 'prompt-build-draft');
+  await act(page.getByRole('button', { name: 'Create agent' }), 'prompt-build-draft');
   const promptPreview = page.getByRole('region', { name: 'Compiled draft preview', exact: true });
   await promptPreview.waitFor({ timeout: 20000 });
   await promptPreview.getByRole('heading', { name: 'Hotel booking', exact: true })
