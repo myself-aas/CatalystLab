@@ -1,14 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AgentDb } from './db';
 import { validateOutboundUrl } from './outboundUrl';
-import { canonicalStringify } from './profiles';
+import { canonicalStringify, type McpPinResolver } from './profiles';
 import type { Outcome, Role } from './repository';
 import { ProviderCallbackError, pkceCodeChallenge, type ProviderAdapter } from './providerAdapters';
 import { SecretsUnavailableError, type SecretStore } from './secrets';
 import {
-  auditEvents, connections, mcpServers, mcpTools, memberships, oauthStates,
-  type ConnectionKind, type ConnectionStatus, type McpServerStatus, type McpToolStatus, type McpTransport,
+  agentConnectionGrants, agents, auditEvents, connections, mcpServers, mcpTools, memberships, oauthStates,
+  type ConnectionKind, type ConnectionStatus, type McpPin, type McpServerStatus, type McpToolStatus, type McpTransport,
 } from '../db/agentSchema';
 
 export type { ConnectionKind, ConnectionStatus, McpServerStatus, McpToolStatus, McpTransport };
@@ -384,6 +384,7 @@ export async function completeOAuthCallback(
 export interface McpServerSummary {
   id: string;
   workspaceId: string;
+  connectionId: string | null;
   name: string;
   endpoint: string;
   transport: McpTransport;
@@ -406,12 +407,15 @@ export interface RegisterMcpServerInput {
   name: string;
   endpoint: string;
   transport?: McpTransport;
+  /** Optional backing connection; grants/pins resolve tools through it. */
+  connectionId?: string;
 }
 
 function toMcpServerSummary(row: typeof mcpServers.$inferSelect): McpServerSummary {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
+    connectionId: row.connectionId,
     name: row.name,
     endpoint: row.endpoint,
     transport: row.transport,
@@ -458,6 +462,10 @@ export async function registerMcpServer(
   const role = await findWorkspaceRole(db, userId, workspaceId);
   if (!role) return { kind: 'missing' };
   if (role === 'viewer') return { kind: 'forbidden' };
+  if (input.connectionId) {
+    const backing = await findConnectionRow(db, workspaceId, input.connectionId);
+    if (!backing) return { kind: 'missing' };
+  }
   const transport = input.transport ?? 'http';
   let endpoint = input.endpoint.trim();
   if (transport === 'http') {
@@ -469,6 +477,7 @@ export async function registerMcpServer(
   const [row] = await db.insert(mcpServers).values({
     id: randomUUID(),
     workspaceId,
+    connectionId: input.connectionId ?? null,
     name: input.name,
     endpoint,
     transport,
@@ -634,4 +643,167 @@ export async function reacceptMcpTool(
     schemaHash: row.schemaHash,
   }, 'mcp_server');
   return { kind: 'ok', value: toMcpToolSummary(row) };
+}
+
+// ---------------------------------------------------------------------------
+// Per-agent connection grants (deny by default) + MCP pin resolution.
+// ---------------------------------------------------------------------------
+
+export interface GrantSummary {
+  id: string;
+  agentId: string;
+  workspaceId: string;
+  connectionId: string;
+  toolIds: string[] | null;
+  createdAt: Date;
+}
+
+export interface CreateGrantInput {
+  connectionId: string;
+  /** Optional MCP tool allowlist; null/omitted grants every tool the connection exposes. */
+  toolIds?: string[] | null;
+}
+
+function toGrantSummary(row: typeof agentConnectionGrants.$inferSelect): GrantSummary {
+  return {
+    id: row.id,
+    agentId: row.agentId,
+    workspaceId: row.workspaceId,
+    connectionId: row.connectionId,
+    toolIds: row.toolIds ? [...row.toolIds] : null,
+    createdAt: row.createdAt,
+  };
+}
+
+async function findAgentInWorkspace(db: AgentDb, workspaceId: string, agentId: string) {
+  const [row] = await db.select({ id: agents.id }).from(agents)
+    .where(and(
+      eq(agents.id, agentId),
+      eq(agents.workspaceId, workspaceId),
+      isNull(agents.archivedAt),
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function createGrant(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string, input: CreateGrantInput,
+): Promise<Outcome<GrantSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  if (!(await findAgentInWorkspace(db, workspaceId, agentId))) return { kind: 'missing' };
+  if (!(await findConnectionRow(db, workspaceId, input.connectionId))) return { kind: 'missing' };
+  try {
+    const [row] = await db.insert(agentConnectionGrants).values({
+      id: randomUUID(),
+      agentId,
+      workspaceId,
+      connectionId: input.connectionId,
+      toolIds: input.toolIds ?? null,
+      createdBy: userId,
+    }).returning();
+    await auditConnection(db, workspaceId, userId, 'grant.created', row.id, {
+      agentId,
+      connectionId: input.connectionId,
+    }, 'connection_grant');
+    return { kind: 'ok', value: toGrantSummary(row) };
+  } catch (error) {
+    if (isUniqueViolation(error)) return { kind: 'conflict' };
+    throw error;
+  }
+}
+
+export async function listGrants(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string,
+): Promise<Outcome<GrantSummary[]>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (!(await findAgentInWorkspace(db, workspaceId, agentId))) return { kind: 'missing' };
+  const rows = await db.select().from(agentConnectionGrants)
+    .where(and(eq(agentConnectionGrants.workspaceId, workspaceId), eq(agentConnectionGrants.agentId, agentId)))
+    .orderBy(desc(agentConnectionGrants.createdAt));
+  return { kind: 'ok', value: rows.map(toGrantSummary) };
+}
+
+export async function revokeGrant(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string, grantId: string,
+): Promise<Outcome<GrantSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const [row] = await db.delete(agentConnectionGrants)
+    .where(and(
+      eq(agentConnectionGrants.id, grantId),
+      eq(agentConnectionGrants.agentId, agentId),
+      eq(agentConnectionGrants.workspaceId, workspaceId),
+    ))
+    .returning();
+  if (!row) return { kind: 'missing' };
+  await auditConnection(db, workspaceId, userId, 'grant.revoked', row.id, {
+    agentId,
+    connectionId: row.connectionId,
+  }, 'connection_grant');
+  return { kind: 'ok', value: toGrantSummary(row) };
+}
+
+/**
+ * Resolves the MCP pins an agent may snapshot right now: tools of trusted
+ * servers backed by a *connected* granted connection, restricted to the
+ * grant's allowlist when one is set. Disconnected connections and
+ * quarantined/disabled tools never resolve (deny by default).
+ */
+export async function resolveAgentMcpPins(
+  db: AgentDb, workspaceId: string, agentId: string,
+): Promise<McpPin[]> {
+  const grants = await db.select().from(agentConnectionGrants)
+    .where(and(eq(agentConnectionGrants.workspaceId, workspaceId), eq(agentConnectionGrants.agentId, agentId)));
+  if (grants.length === 0) return [];
+
+  const connectionIds = [...new Set(grants.map((grant) => grant.connectionId))];
+  const connectedRows = await db.select({ id: connections.id }).from(connections)
+    .where(and(
+      eq(connections.workspaceId, workspaceId),
+      eq(connections.status, 'connected'),
+      inArray(connections.id, connectionIds),
+    ));
+  const connected = new Set(connectedRows.map((row) => row.id));
+  const activeGrants = grants.filter((grant) => connected.has(grant.connectionId));
+  if (activeGrants.length === 0) return [];
+
+  const servers = await db.select().from(mcpServers)
+    .where(and(
+      eq(mcpServers.workspaceId, workspaceId),
+      eq(mcpServers.status, 'trusted'),
+      inArray(mcpServers.connectionId, [...connected]),
+    ));
+  if (servers.length === 0) return [];
+  const serverConnection = new Map(servers.map((server) => [server.id, server.connectionId]));
+
+  const tools = await db.select().from(mcpTools)
+    .where(and(
+      eq(mcpTools.workspaceId, workspaceId),
+      eq(mcpTools.status, 'active'),
+      inArray(mcpTools.serverId, servers.map((server) => server.id)),
+    ));
+  const pins: McpPin[] = [];
+  for (const tool of tools) {
+    const connectionId = serverConnection.get(tool.serverId);
+    const granted = activeGrants.some((grant) =>
+      grant.connectionId === connectionId
+      && (grant.toolIds === null || grant.toolIds.includes(tool.id)));
+    if (granted) {
+      pins.push({ serverId: tool.serverId, toolId: tool.id, schemaHash: tool.schemaHash });
+    }
+  }
+  pins.sort((a, b) => {
+    if (a.serverId !== b.serverId) return a.serverId < b.serverId ? -1 : 1;
+    return a.toolId < b.toolId ? -1 : a.toolId > b.toolId ? 1 : 0;
+  });
+  return pins;
+}
+
+/** Adapter matching the profiles.ts injection point (routes wire this in). */
+export function mcpPinResolver(): McpPinResolver {
+  return (db, workspaceId, agentId) => resolveAgentMcpPins(db, workspaceId, agentId);
 }

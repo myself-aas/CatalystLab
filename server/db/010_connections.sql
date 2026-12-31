@@ -63,6 +63,7 @@ CREATE INDEX IF NOT EXISTS oauth_states_connection_created_at_idx
 CREATE TABLE IF NOT EXISTS public.mcp_servers (
   id text PRIMARY KEY,
   workspace_id text NOT NULL REFERENCES public.workspaces (id) ON DELETE RESTRICT,
+  connection_id text REFERENCES public.connections (id) ON DELETE RESTRICT,
   name varchar(80) NOT NULL,
   endpoint text NOT NULL,
   transport text NOT NULL DEFAULT 'http' CHECK (transport IN ('http', 'stdio')),

@@ -5,8 +5,10 @@ import { SecretOpenError } from '../../crypto/aead';
 import { keyringFromEntries } from '../../crypto/keys';
 import { createSecretStore, SecretsUnavailableError } from '../../../server/agents/secrets';
 import {
-  createConnection, disconnectConnection, getConnection, listConnections,
+  createConnection, createGrant, disconnectConnection, discoverMcpServer, getConnection,
+  listGrants, listConnections, listMcpTools, registerMcpServer, resolveAgentMcpPins, revokeGrant,
 } from '../../../server/agents/connections';
+import { createMockProviderAdapter } from '../../../server/agents/providerAdapters';
 
 let testDb: AgentTestDb;
 
@@ -231,5 +233,114 @@ describe('Plan 04 sealed secrets + connection lifecycle', () => {
       await createConnection(testDb.db, secrets, 'viewer-1', 'ws-1', { kind: 'oauth', provider: 'mock', label: 'Viewer lifelong' }),
     ).toEqual({ kind: 'forbidden' });
     expect(await disconnectConnection(testDb.db, 'viewer-1', 'ws-1', created.value.id)).toEqual({ kind: 'forbidden' });
+  });
+});
+
+describe('agent grants + MCP pin resolution (Plan 04 Task 5)', () => {
+  let secrets: ReturnType<typeof createSecretStore>;
+  let adapter: ReturnType<typeof createMockProviderAdapter>;
+
+  beforeAll(async () => {
+    const keyB64 = Buffer.from(new Uint8Array(32).fill(11)).toString('base64');
+    secrets = createSecretStore(await keyringFromEntries({ 1: keyB64 }, 1));
+    adapter = createMockProviderAdapter();
+    await exec(
+      `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
+       ('mem-g-owner-1', 'ws-1', 'owner-1', 'owner'), ('mem-g-viewer-1', 'ws-1', 'viewer-1', 'viewer'),
+       ('mem-g-owner-2', 'ws-2', 'owner-2', 'owner')
+       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
+    );
+  });
+
+  async function connectedConnection(label: string) {
+    const created = await createConnection(testDb.db, secrets, 'owner-1', 'ws-1', {
+      kind: 'mcp', provider: 'mock', label,
+    });
+    if (created.kind !== 'ok') throw new Error('setup connection failed');
+    await exec(`UPDATE connections SET status = 'connected' WHERE id = '${created.value.id}'`);
+    return created.value;
+  }
+
+  async function serverWithTools(connectionId: string, name: string) {
+    const registered = await registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name, endpoint: `https://${name.toLowerCase().replaceAll(' ', '-')}.example.com/mcp`, connectionId,
+    });
+    if (registered.kind !== 'ok') throw new Error('setup server failed');
+    return registered.value;
+  }
+
+  it('no grant resolves zero pins (deny by default)', async () => {
+    const connection = await connectedConnection('Deny Default');
+    const server = await serverWithTools(connection.id, 'Deny MCP');
+    adapter.declareTools([
+      { name: 'search', description: 'Search', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    ]);
+    await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', server.id);
+    expect(await resolveAgentMcpPins(testDb.db, 'ws-1', 'agent-1')).toEqual([]);
+  });
+
+  it('grant lifecycle, allowlist, quarantine exclusion and disconnect suspension', async () => {
+    const connection = await connectedConnection('Grant Lifecycle');
+    const server = await serverWithTools(connection.id, 'Grant MCP');
+    const schema = { type: 'object', properties: { q: { type: 'string' } } };
+    adapter.declareTools([
+      { name: 'search', description: 'Search', inputSchema: schema },
+      { name: 'fetch', description: 'Fetch', inputSchema: schema },
+      { name: 'legacy', description: 'Legacy', inputSchema: schema },
+    ]);
+    await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', server.id);
+    // Drift 'legacy' into quarantine.
+    adapter.declareTools([
+      { name: 'search', description: 'Search', inputSchema: schema },
+      { name: 'fetch', description: 'Fetch', inputSchema: schema },
+      { name: 'legacy', description: 'Legacy', inputSchema: { type: 'object', properties: { other: { type: 'string' } } } },
+    ]);
+    await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', server.id);
+
+    const grant = await createGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', { connectionId: connection.id });
+    expect(grant.kind).toBe('ok');
+    expect(await createGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', { connectionId: connection.id }))
+      .toEqual({ kind: 'conflict' });
+
+    const pins = await resolveAgentMcpPins(testDb.db, 'ws-1', 'agent-1');
+    expect(pins.map((p) => p.serverId)).toEqual([server.id, server.id]);
+    const tools = (await listMcpTools(testDb.db, 'owner-1', 'ws-1', server.id));
+    if (tools.kind !== 'ok') throw new Error('list tools failed');
+    const activeHashes = tools.value.filter((t) => t.status === 'active').map((t) => t.schemaHash).sort();
+    expect(pins.map((p) => p.schemaHash).sort()).toEqual(activeHashes);
+    expect(pins).toHaveLength(2);
+
+    // Revoke, then re-grant with an allowlist containing only 'fetch'.
+    if (grant.kind !== 'ok') throw new Error('grant missing');
+    expect((await revokeGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', grant.value.id)).kind).toBe('ok');
+    expect(await resolveAgentMcpPins(testDb.db, 'ws-1', 'agent-1')).toEqual([]);
+    expect(await revokeGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', grant.value.id)).toEqual({ kind: 'missing' });
+
+    const fetchTool = tools.value.find((t) => t.name === 'fetch');
+    if (!fetchTool) throw new Error('fetch tool missing');
+    const allowGrant = await createGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', {
+      connectionId: connection.id, toolIds: [fetchTool.id],
+    });
+    expect(allowGrant.kind).toBe('ok');
+    const allowPins = await resolveAgentMcpPins(testDb.db, 'ws-1', 'agent-1');
+    expect(allowPins).toEqual([{ serverId: server.id, toolId: fetchTool.id, schemaHash: fetchTool.schemaHash }]);
+
+    // Disconnect suspends resolution entirely.
+    await disconnectConnection(testDb.db, 'owner-1', 'ws-1', connection.id);
+    expect(await resolveAgentMcpPins(testDb.db, 'ws-1', 'agent-1')).toEqual([]);
+  });
+
+  it('grant scoping: cross-workspace and foreign ids are missing; viewers forbidden', async () => {
+    const ws2Connection = await createConnection(testDb.db, secrets, 'owner-2', 'ws-2', {
+      kind: 'mcp', provider: 'mock', label: 'Other WS Conn',
+    });
+    if (ws2Connection.kind !== 'ok') throw new Error('setup failed');
+    expect(await createGrant(testDb.db, 'owner-1', 'ws-1', 'agent-1', { connectionId: ws2Connection.value.id }))
+      .toEqual({ kind: 'missing' });
+    expect(await createGrant(testDb.db, 'owner-2', 'ws-2', 'agent-1', { connectionId: ws2Connection.value.id }))
+      .toEqual({ kind: 'missing' });
+    expect(await createGrant(testDb.db, 'viewer-1', 'ws-1', 'agent-1', { connectionId: ws2Connection.value.id }))
+      .toEqual({ kind: 'forbidden' });
+    expect(await listGrants(testDb.db, 'owner-2', 'ws-1', 'agent-1')).toEqual({ kind: 'missing' });
   });
 });

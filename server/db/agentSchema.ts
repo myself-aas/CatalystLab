@@ -174,12 +174,19 @@ export interface ProfileGrantSnapshot {
   scopes: string[];
 }
 
+/** One pinned MCP tool in a profile snapshot (Plan 04 fills these from grants). */
+export interface McpPin {
+  serverId: string;
+  toolId: string;
+  schemaHash: string;
+}
+
 export interface ProfileConfigSnapshot {
   workerType: string;
   model: { provider: string; modelId: string };
   agentVersion: number;
   grants: ProfileGrantSnapshot[];
-  mcpPins: string[];
+  mcpPins: McpPin[];
   skillPins: string[];
 }
 
@@ -317,6 +324,7 @@ export const mcpServers = pgTable(
   {
     id: text('id').primaryKey(),
     workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    connectionId: text('connection_id').references(() => connections.id, { onDelete: 'restrict' }),
     name: varchar('name', { length: 80 }).notNull(),
     endpoint: text('endpoint').notNull(),
     transport: text('transport').$type<McpTransport>().notNull().default('http'),
