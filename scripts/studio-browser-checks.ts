@@ -667,10 +667,11 @@ async function browserJourney(
   const evaluationRegion = page.getByRole('region', { name: 'Evaluation', exact: true });
   await evaluationRegion.waitFor({ timeout: 20000 });
   const agentSelect = evaluationRegion.getByLabel('Agent for evaluation', { exact: true });
+  // Options are never "visible" to Playwright — attached is the right state.
   // The seeded agent landed after first mount; SWR revalidates on focus.
-  await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ timeout: 20000 }).catch(async () => {
+  await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ state: 'attached', timeout: 20000 }).catch(async () => {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ timeout: 20000 });
+    await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ state: 'attached', timeout: 20000 });
   });
   await agentSelect.selectOption({ label: evalAgentName });
   steps.push('evaluation-agent-selected');
