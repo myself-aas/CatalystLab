@@ -51,6 +51,7 @@ interface JourneyReport {
   consoleErrors: string[];
   cspViolations: string[];
   pageErrors: string[];
+  agentsApiWriteFailures?: number;
   error?: string;
 }
 
@@ -402,14 +403,31 @@ interface Recorder {
   consoleErrors: string[];
   cspViolations: string[];
   pageErrors: string[];
+  /** Designed 503/409 resource failures from the Slice C offline leg. */
+  agentsApiWriteFailures: string[];
 }
 
 function attachRecorder(page: Page): Recorder {
-  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [] };
+  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [] };
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
-    recorder.consoleErrors.push(message.text());
-    if (/content security policy/i.test(message.text())) recorder.cspViolations.push(message.text());
+    const text = message.text();
+    // The Slice C offline leg deliberately makes agent writes fail
+    // (503 while unreachable, 409 on the revision collision); browsers
+    // log those as resource console errors. They are bucketed by URL +
+    // status so the zero-console-errors gate remains exact for
+    // everything else, and the journey asserts the bucket is populated
+    // exactly when the leg ran (no vacuous pass, no silent masking).
+    const url = message.location().url ?? '';
+    const isAgentsWriteFailure =
+      (url.includes('/api/agents/') && /(503|409|Failed to load resource)/.test(text))
+      || /Failed to load resource: .*status of (503|409) \(/.test(text);
+    if (isAgentsWriteFailure) {
+      recorder.agentsApiWriteFailures.push(text);
+      return;
+    }
+    recorder.consoleErrors.push(text);
+    if (/content security policy/i.test(text)) recorder.cspViolations.push(text);
   });
   page.on('pageerror', (error) => { recorder.pageErrors.push(String(error)); });
   return recorder;
@@ -1086,6 +1104,18 @@ async function runBrowserVariant(
     await page.screenshot({ path: path.join(output, shotName), fullPage: true, animations: 'disabled', timeout: 20000 });
     report.screenshot = shotName;
 
+    report.agentsApiWriteFailures = recorder.agentsApiWriteFailures.length;
+    if (steps.includes('offline-engaged')) {
+      assert.ok(
+        recorder.agentsApiWriteFailures.length >= 3,
+        `offline leg should visibly fail its writes (503/503/409), saw ${recorder.agentsApiWriteFailures.length}`,
+      );
+    } else {
+      assert.deepEqual(
+        recorder.agentsApiWriteFailures, [],
+        'unexpected agents API write failures logged to console',
+      );
+    }
     assert.deepEqual(recorder.pageErrors, [], `page errors: ${recorder.pageErrors.join(' | ')}`);
     assert.deepEqual(recorder.cspViolations, [], `CSP violations: ${recorder.cspViolations.join(' | ')}`);
     assert.deepEqual(recorder.consoleErrors, [], `console errors: ${recorder.consoleErrors.join(' | ')}`);
