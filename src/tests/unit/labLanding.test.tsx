@@ -24,7 +24,7 @@ describe('public workspace landing', () => {
     expect(screen.getByLabelText(/what are you building/i)).toHaveAttribute('aria-describedby', disclosure.id);
     expect(screen.getByRole('link', { name: 'Conversation demo' })).toHaveAttribute('href', '/chat');
     expect(screen.getByRole('heading', { name: /keep the making part simple/i })).toBeInTheDocument();
-    expect(screen.getAllByRole('link', { name: /clab build space/i })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: /clab agent platform/i })).toHaveLength(2);
   });
 
   it('provides one clearly labeled header action for both account modes', () => {
@@ -69,7 +69,7 @@ describe('public workspace landing', () => {
     renderLanding();
     const brief = screen.getByLabelText(/what are you building/i);
     fireEvent.change(brief, { target: { value: 'Keep this draft' } });
-    fireEvent.click(screen.getAllByRole('link', { name: /clab build space/i })[0]);
+    fireEvent.click(screen.getAllByRole('link', { name: /clab agent platform/i })[0]);
     expect(screen.getByLabelText(/what are you building/i)).toBe(brief);
     expect(brief).toHaveValue('Keep this draft');
   });

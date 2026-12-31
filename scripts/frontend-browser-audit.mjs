@@ -256,6 +256,11 @@ async function collect(page, state) {
       const rect = element.getBoundingClientRect();
       return rect.width > 0 && rect.right > innerWidth + 2 && getComputedStyle(element).position !== 'fixed' && !element.closest('[aria-hidden="true"]');
     }).slice(0, 15).map((element) => ({ tag: element.tagName, class: typeof element.className === 'string' ? element.className : '', right: round(element.getBoundingClientRect().right) }));
+    const wideText = [...document.querySelectorAll('body *')].filter((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 0 && element.scrollWidth > element.clientWidth + 2 && style.overflowX === 'visible' && !element.closest('[aria-hidden="true"]');
+    }).slice(0, 8).map((element) => ({ tag: element.tagName, class: typeof element.className === 'string' ? element.className : '', right: round(element.getBoundingClientRect().left + element.scrollWidth) }));
     const targets = [...document.querySelectorAll('a,button,input:not([type="hidden"]),select,textarea')].filter((element) => visible(element) && !element.closest('[aria-hidden="true"]')).map((element) => {
       const rect = element.getBoundingClientRect();
       return { tag: element.tagName, text: (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 65), width: round(rect.width), height: round(rect.height) };
@@ -307,7 +312,7 @@ async function collect(page, state) {
       brandText: document.querySelector('.brand > span:last-child')?.textContent,
       brandAria: document.querySelector('.brand')?.getAttribute('aria-label'),
     } : undefined;
-    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry, workspacePanels, standaloneReadability };
+    return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, documentHeight: document.documentElement.scrollHeight, headings, mainCount: document.querySelectorAll('main').length, mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')), targets, overflowing, found, material, landingReadability, surfaceReadability, composerGeometry, previewGeometry, workspacePanels, standaloneReadability, wideText };
   }, selectors);
   await page.addScriptTag({ url: '/__audit/axe.js' });
   const accessibility = await page.evaluate(async (tags) => {
@@ -445,7 +450,8 @@ if (gate) {
   for (const result of results) {
     if (result.error) continue; // The capture failure already fails the gate and carries the actionable error.
     if (result.mainCount !== 1 || !result.mainTopLevel) failures.push(`${result.name} ${result.width}: expected one top-level main`);
-    if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: page overflows horizontally`);
+    const overflowDetail = [...(result.overflowing || []), ...(result.wideText || [])].slice(0, 4).map((item) => `${item.tag}.${item.class}@${item.right}`).join(' ');
+    if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: page overflows horizontally (scrollWidth ${result.scrollWidth}; ${overflowDetail})`);
     if (result.errors?.length) failures.push(`${result.name} ${result.width}: page JavaScript errors`);
     if (result.name !== 'login' && result.name !== 'signup' && (result.headings || []).filter((heading) => heading.tag === 'H1').length !== 1) failures.push(`${result.name} ${result.width}: expected one H1`);
     if (result.name === 'standalone-chat') {
@@ -455,7 +461,7 @@ if (gate) {
       if (result.accessibility?.violations.some((violation) => violation.id === 'color-contrast' || violation.id === 'target-size')) failures.push(`${result.name} ${result.width}: standalone contrast or target violation`);
     }
     if (result.name === 'home') {
-      if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: landing overflows horizontally`);
+      if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: landing overflows horizontally (scrollWidth ${result.scrollWidth}; ${overflowDetail})`);
       const readability = result.landingReadability;
       if (!readability || Object.entries({ nav: 14, workflow: 14, starter: 14, starterMeta: 12, brief: 12, footer: 12, footerLink: 14, input: 16 }).some(([name, minimum]) => (readability.text[name] ?? 0) < minimum)) failures.push(`${result.name} ${result.width}: landing text below readable floors`);
       if (readability?.controls.some((control) => control.width < 44 || control.height < 44)) failures.push(`${result.name} ${result.width}: landing control below 44px`);

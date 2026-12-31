@@ -11,15 +11,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import postcss from 'postcss';
 
 const TS_BASELINE = 0;
-// Authored CSS baseline: frozen 2026-12-24. New CSS files start at zero.
+// Authored CSS baselines: zero since the Sunny Beach token migration.
+// All authored CSS is token-only (Sunny Beach palette migration, 2026-12-31):
+// every baseline is zero and new literals fail the gate.
 const CSS_BASELINES = {
-  'apps/cloudflare-ai-chat/src/styles.css': 44,
-  'src/index.css': 7,
-  'src/pages/lab-capabilities.css': 2,
+  'apps/cloudflare-ai-chat/src/styles.css': 0,
+  'src/index.css': 0,
+  'src/pages/lab-capabilities.css': 0,
   'src/pages/lab-history.css': 0,
   'src/pages/lab-prompt-composer.css': 0,
   'src/pages/lab-prompt-proposal.css': 0,
-  'src/pages/lab.css': 157,
+  'src/pages/lab.css': 0,
 };
 const EXEMPT = /(?:^|\/)src\/(?:lib\/emailService\.ts|pages\/labStarterTemplates\.ts)$/;
 const HEX = /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{4}|[\da-f]{3})(?![\w-])/gi;

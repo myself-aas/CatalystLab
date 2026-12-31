@@ -4,7 +4,7 @@
 .lab-history-panel > header h2 { margin: 0; scroll-margin-top: 5.5rem; font-size: 0.9rem; }
 .lab-history-panel > header h2:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 4px; }
 .lab-history-panel > header p, .lab-history-entry-heading span { display: block; margin: 0.25rem 0 0; color: var(--color-mist-dim); font-size: 0.64rem; }
-.lab-history-panel > header > span { color: var(--color-capability-teal); font: 0.58rem var(--font-mono); text-transform: uppercase; }
+.lab-history-panel > header > span { color: color-mix(in srgb, var(--color-capability-teal) 60%, var(--color-white)); font: 0.58rem var(--font-mono); text-transform: uppercase; }
 .lab-history-list { display: grid; gap: 0.7rem; margin-top: 0.9rem; }
 .lab-history-entry { padding: 0.8rem; border: 1px solid var(--color-bench-line); border-radius: 0.65rem; background: var(--color-bench-deep); }
 .lab-history-entry-heading strong { font-size: 0.72rem; }

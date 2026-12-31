@@ -1,6 +1,6 @@
-# AGENTS.md — CatalystLab Build Space
+# AGENTS.md — CatalystLab
 
-CatalystLab is a private vibe-coding workspace built with React 19, Vite 8, Express 5, Supabase Auth (email/password and Google) and Neon Postgres. React + Vite is the only runnable framework adapter. Next.js and Angular are planned and must not be represented as supported until their isolated runtimes are implemented.
+CatalystLab is an AI agent builder and live deployment platform — with a private coding workspace — built with React 19, Vite 8, Express 5, Supabase Auth (email/password and Google) and Neon Postgres. React + Vite is the only runnable framework adapter. Next.js and Angular are planned and must not be represented as supported until their isolated runtimes are implemented.
 
 ## Product and security rules
 

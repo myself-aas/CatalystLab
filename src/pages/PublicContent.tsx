@@ -20,7 +20,7 @@ export function BlogIndex() {
     <div className="lab-public-page">
       <Breadcrumb />
       <header className="lab-public-intro">
-        <p className="kicker kicker--amber">Build Space / Guides</p>
+        <p className="kicker kicker--amber">Agent Platform / Guides</p>
         <h1 className="type-heading-1">Make the next version better.</h1>
         <p className="lede">Practical guides for the CatalystLab coding workspace: start a React project, make visual changes that stay in your source, and understand what happens when you save.</p>
         <p>These guides describe the current product, not a roadmap promise. React is runnable through Sandpack; Next.js and Angular are not available yet. The articles are written for people who want to understand how the tools behave, not just which buttons to click.</p>
@@ -85,7 +85,7 @@ export function AboutContent() {
       <header className="lab-public-intro">
         <p className="kicker kicker--amber">About / CatalystLab</p>
         <h1 className="type-heading-1">A small workspace for ideas in progress.</h1>
-        <p className="lede">CatalystLab Build Space is a private coding workspace for building and refining React interfaces. It combines editable source, an isolated live preview and visual styling controls for marked starter elements.</p>
+        <p className="lede">CatalystLab is an AI agent builder and live deployment platform with a private coding workspace for building and refining React interfaces. It combines editable source, an isolated live preview and visual styling controls for marked starter elements, and an agent studio for creating, testing and deploying agents.</p>
       </header>
       <section className="lab-public-section"><h2 className="type-heading-2">What it is for</h2><p>The workspace is intended for people who want to make a first working version of an interface and keep improving it. You can start from a designer portfolio, a team dashboard or a coffee launch page, or use the default React starter. The project brief is saved as a README; it is not automatically converted into code.</p><p>Projects are associated with a signed-in account. The editor, preview and save status are there to help you work with real source. The public guides explain the current tools and their limitations without presenting a planned feature as available.</p></section>
       <section className="lab-public-section"><h2 className="type-heading-2">Who maintains it</h2><p>{PROJECT_AUTHOR} is listed as the project author in the repository. {ENTITY_NAME} maintains this workspace and its public product guides. The project is published at <a href={PROJECT_REPOSITORY}>github.com/myself-aas/CatalystLab</a>. For questions or corrections, use the <Link to="/contact">contact page</Link>.</p></section>

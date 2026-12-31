@@ -1,9 +1,9 @@
 /**
- * The adopted clab "Prompt" mark (concept 3) with its 1.4s reveal:
- * stroke draw-on of the `c`, amber cursor keystroke pop, then a
- * 1.04-to-1.00 micro-settle. Used as the app splash/loading mark.
- * Keyframes live in `src/pages/lab.css` (`.lab-splash-mark-*`).
- * Reduced motion shows the static final mark (base CSS state).
+ * The clab kinetic tile mark with its one-shot 1.4s reveal: tiles fly in
+ * from their corners with an overshoot, then lock in around the cross.
+ * Keyframes live in `src/pages/lab.css` (`.lab-splash-mark-*`), mirroring
+ * `public/brand/clab-mark.svg`. Reduced motion shows the settled mark.
+ * Used as the app splash/loading mark.
  */
 export function BrandSplashMark({ size = 64 }: { size?: number }) {
   return (
@@ -11,21 +11,18 @@ export function BrandSplashMark({ size = 64 }: { size?: number }) {
       className="lab-splash-mark"
       width={size}
       height={size}
-      viewBox="0 0 64 64"
+      viewBox="0 0 1000 1000"
       aria-hidden="true"
       focusable="false"
     >
-      <g className="lab-splash-mark-settle">
-        <rect className="lab-splash-mark-tile" width="64" height="64" rx="16" />
-        <path
-          className="lab-splash-mark-c"
-          d="M36 18.28 A14 14 0 1 0 36 39.72"
-          strokeWidth="10"
-          strokeLinecap="round"
-          pathLength={1}
-        />
-        <rect className="lab-splash-mark-cursor" x="42" y="43" width="16" height="7.5" rx="3.75" />
-      </g>
+      <rect className="lab-splash-mark-tile lab-splash-mark-tl" x="8" y="8" width="342" height="342" rx="28" />
+      <rect className="lab-splash-mark-tile lab-splash-mark-tr" x="650" y="8" width="342" height="342" rx="28" />
+      <rect className="lab-splash-mark-tile lab-splash-mark-bl" x="8" y="650" width="342" height="342" rx="28" />
+      <rect className="lab-splash-mark-tile lab-splash-mark-br" x="650" y="650" width="342" height="342" rx="28" />
+      <path
+        className="lab-splash-mark-cross"
+        d="M378 160H622V316A62 62 0 0 0 684 378H840V622H684A62 62 0 0 0 622 684V840H378V684A62 62 0 0 0 316 622H160V378H316A62 62 0 0 0 378 316Z"
+      />
     </svg>
   );
 }

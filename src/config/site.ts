@@ -30,24 +30,24 @@ export interface RouteMetadata {
 const PUBLIC_DATE = '2026-12-24';
 
 export const PUBLIC_ROUTES: RouteMetadata[] = [
-  { path: '/', title: 'clab — Build Space', description: 'Build and refine private React projects with a source editor, isolated live preview, visual styling and revisioned autosave. Explore practical CatalystLab guides.', file: 'index.html', lastmod: PUBLIC_DATE, public: true },
-  { path: '/blog', title: 'CatalystLab guides and articles | clab Build Space', description: 'Practical guides to building React projects, editing styles visually and understanding autosave and project privacy in CatalystLab.', file: 'blog/index.html', lastmod: PUBLIC_DATE, public: true },
-  ...PUBLIC_ARTICLES.map((article): RouteMetadata => ({ path: `/blog/${article.slug}`, title: `${article.title} | clab Build Space`, description: article.description, file: `blog/${article.slug}/index.html`, lastmod: article.date, public: true })),
-  { path: '/about', title: 'About CatalystLab | clab Build Space', description: 'Learn who maintains CatalystLab, what the private React coding workspace does and what is not supported yet.', file: 'about/index.html', lastmod: PUBLIC_DATE, public: true },
-  { path: '/contact', title: 'Contact CatalystLab | clab Build Space', description: 'Contact CatalystLab for workspace help, privacy requests and feedback using the published support and legal email addresses.', file: 'contact/index.html', lastmod: PUBLIC_DATE, public: true },
-  { path: '/privacy', title: 'Privacy Policy | clab Build Space', description: 'How CatalystLab Build Space handles account, project, preview and browser data, and its current advertising disclosure.', file: 'privacy/index.html', lastmod: PUBLIC_DATE, public: true },
-  { path: '/terms', title: 'Terms of Use | clab Build Space', description: 'Terms for using CatalystLab Build Space, accounts, project code and live previews.', file: 'terms/index.html', lastmod: '2026-12-14', public: true },
+  { path: '/', title: 'clab — AI Agent Builder & Live Deployment Platform', description: 'Build, test and deploy AI agents with a visual studio, simulated runs with human approvals, immutable versions and live deployment — plus a private coding workspace. Explore practical CatalystLab guides.', file: 'index.html', lastmod: PUBLIC_DATE, public: true },
+  { path: '/blog', title: 'CatalystLab guides and articles | clab Agent Platform', description: 'Practical guides to building AI agents, editing workflows visually and understanding approvals, autosave and project privacy in CatalystLab.', file: 'blog/index.html', lastmod: PUBLIC_DATE, public: true },
+  ...PUBLIC_ARTICLES.map((article): RouteMetadata => ({ path: `/blog/${article.slug}`, title: `${article.title} | clab Agent Platform`, description: article.description, file: `blog/${article.slug}/index.html`, lastmod: article.date, public: true })),
+  { path: '/about', title: 'About CatalystLab | clab Agent Platform', description: 'Learn who maintains CatalystLab, what the AI agent builder and deployment platform does and what is not supported yet.', file: 'about/index.html', lastmod: PUBLIC_DATE, public: true },
+  { path: '/contact', title: 'Contact CatalystLab | clab Agent Platform', description: 'Contact CatalystLab for workspace help, privacy requests and feedback using the published support and legal email addresses.', file: 'contact/index.html', lastmod: PUBLIC_DATE, public: true },
+  { path: '/privacy', title: 'Privacy Policy | clab Agent Platform', description: 'How CatalystLab Agent Platform handles account, project, preview and browser data, and its current advertising disclosure.', file: 'privacy/index.html', lastmod: PUBLIC_DATE, public: true },
+  { path: '/terms', title: 'Terms of Use | clab Agent Platform', description: 'Terms for using CatalystLab Agent Platform, accounts, project code and live previews.', file: 'terms/index.html', lastmod: '2026-12-14', public: true },
 ];
 
 export const PRIVATE_ROUTES: RouteMetadata[] = [
-  { path: '/lab', title: 'Workspace | clab Build Space', description: 'Private account workspace for CatalystLab projects.', file: 'lab/index.html', public: false },
-  { path: '/login', title: 'Sign in | clab Build Space', description: 'Sign in to your private CatalystLab workspace.', file: 'login/index.html', public: false },
-  { path: '/signup', title: 'Create account | clab Build Space', description: 'Create an account for your private CatalystLab workspace.', file: 'signup/index.html', public: false },
-  { path: '/chat', title: 'Conversation demo | clab Build Space', description: 'Local conversation demo; replies are echoes and no model is connected.', file: 'chat/index.html', public: false },
-  { path: '/studio', title: 'Agent Studio | clab Build Space', description: 'Private agent studio for CatalystLab simulations.', file: 'studio/index.html', public: false },
+  { path: '/lab', title: 'Workspace | clab Agent Platform', description: 'Private account workspace for CatalystLab projects.', file: 'lab/index.html', public: false },
+  { path: '/login', title: 'Sign in | clab Agent Platform', description: 'Sign in to your private CatalystLab workspace.', file: 'login/index.html', public: false },
+  { path: '/signup', title: 'Create account | clab Agent Platform', description: 'Create an account for your private CatalystLab workspace.', file: 'signup/index.html', public: false },
+  { path: '/chat', title: 'Conversation demo | clab Agent Platform', description: 'Local conversation demo; replies are echoes and no model is connected.', file: 'chat/index.html', public: false },
+  { path: '/studio', title: 'Agent Studio | clab Agent Platform', description: 'Private agent studio for CatalystLab simulations.', file: 'studio/index.html', public: false },
 ];
 
-export const NOT_FOUND_ROUTE: RouteMetadata = { path: '/404', title: 'Not Found | clab Build Space', description: 'This clab workspace page does not exist.', file: '404.html', public: false };
+export const NOT_FOUND_ROUTE: RouteMetadata = { path: '/404', title: 'Not Found | clab Agent Platform', description: 'This clab workspace page does not exist.', file: '404.html', public: false };
 
 export function normalizeRoutePath(rawPath: string): string {
   return rawPath.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';

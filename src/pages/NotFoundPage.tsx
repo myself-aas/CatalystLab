@@ -16,7 +16,7 @@ export const NotFoundPage: React.FC = () => (
     <h1 className="type-heading-1 mt-2">This canvas is empty.</h1>
     <p className="lede mt-4">The page may have moved or the project link may be invalid.</p>
     <Link to="/" className="btn btn--amber btn--sm mt-8 inline-flex">
-      <ArrowLeft size={15} aria-hidden="true" /> Return to Build Space
+      <ArrowLeft size={15} aria-hidden="true" /> Return to Agent Platform
     </Link>
   </div>
 );

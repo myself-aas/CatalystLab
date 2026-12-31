@@ -56,7 +56,7 @@ describe('public route and crawler policy', () => {
     const template = await index();
     const article = PUBLIC_ROUTES.find((route) => route.path === '/blog/first-react-project')!;
     const publicHtml = htmlMetadataFor(template, article);
-    expect(publicHtml).toContain('<title>Build your first React project in CatalystLab | clab Build Space</title>');
+    expect(publicHtml).toContain('<title>Build your first React project in CatalystLab | clab Agent Platform</title>');
     expect(publicHtml).toContain('href="https://www.catalystlab.tech/blog/first-react-project"');
     expect(publicHtml).toContain('content="index, follow"');
     expect(publicHtml).not.toContain('content="noindex, nofollow"');

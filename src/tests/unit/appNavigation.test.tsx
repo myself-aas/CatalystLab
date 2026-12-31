@@ -38,7 +38,7 @@ describe('app navigation', () => {
     try {
       renderApp('/blog');
       await screen.findByRole('heading', { name: 'This page hit a snag' });
-      fireEvent.click(screen.getByRole('link', { name: 'Back to Build Space' }));
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Agent Platform' }));
       await screen.findByRole('heading', { name: 'Home destination' });
       expect(screen.queryByRole('heading', { name: 'This page hit a snag' })).not.toBeInTheDocument();
     } finally {

@@ -1,11 +1,11 @@
 {
-  "name": "clab Build Space",
+  "name": "clab Agent Platform",
   "short_name": "clab",
-  "description": "A private visual coding workspace for React projects with live preview and autosave.",
+  "description": "AI agent builder and live deployment platform with a private coding workspace, visual studio, simulated runs and human approvals.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0C1222",
-  "theme_color": "#0C1222",
+  "background_color": "#FFFFFF",
+  "theme_color": "#264653",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

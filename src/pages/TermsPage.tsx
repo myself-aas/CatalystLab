@@ -12,10 +12,10 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 export const TermsPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-    <SEOHead title="Terms of Use" description="Terms for using CatalystLab Build Space, accounts, project code and live previews." canonicalPath="/terms" />
-    <p className="kicker kicker--amber">Build Space · Effective 2026-12-14</p>
+    <SEOHead title="Terms of Use" description="Terms for using CatalystLab Agent Platform, accounts, project code and live previews." canonicalPath="/terms" />
+    <p className="kicker kicker--amber">Agent Platform · Effective 2026-12-14</p>
     <h1 className="type-heading-1 mt-2">Terms of use</h1>
-    <p className="lede mt-4">By using CatalystLab Build Space, you agree to these terms. The service provides authenticated project storage, editing tools and isolated previews.</p>
+    <p className="lede mt-4">By using CatalystLab Agent Platform, you agree to these terms. The service provides authenticated project storage, editing tools and isolated previews.</p>
 
     <Section title="Accounts and projects">
       <p>Keep your credentials secure and provide accurate account details. Projects are private to your account unless a sharing feature is explicitly provided. You retain responsibility for source code and other content you add.</p>
@@ -35,6 +35,6 @@ export const TermsPage: React.FC = () => (
       <p>These terms are governed by the laws of the jurisdiction in which {ENTITY_NAME} is organized, without regard to conflict-of-law rules. Questions: <a href={`mailto:${SUPPORT_MAILBOX}`} className="font-semibold underline underline-offset-2">{SUPPORT_MAILBOX}</a>.</p>
     </Section>
 
-    <p className="mt-10 text-sm"><Link className="font-semibold underline underline-offset-2" to="/">Return to Build Space</Link></p>
+    <p className="mt-10 text-sm"><Link className="font-semibold underline underline-offset-2" to="/">Return to Agent Platform</Link></p>
   </div>
 );

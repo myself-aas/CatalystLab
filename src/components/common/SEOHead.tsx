@@ -21,7 +21,7 @@ function setMeta(selector: string, attribute: 'name' | 'property', key: string, 
 
 export function usePageSEO({ title, description, canonicalPath, robots, pageTitle }: SEOProps) {
   useEffect(() => {
-    const fullTitle = pageTitle ?? `${title} | clab Build Space`;
+    const fullTitle = pageTitle ?? `${title} | clab Agent Platform`;
     const canonical = canonicalUrlFor(canonicalPath);
     const image = `${SITE_ORIGIN}/icon-512.png`;
 
@@ -32,7 +32,7 @@ export function usePageSEO({ title, description, canonicalPath, robots, pageTitl
     setMeta('meta[property="og:url"]', 'property', 'og:url', canonical);
     setMeta('meta[property="og:type"]', 'property', 'og:type', 'website');
     setMeta('meta[property="og:image"]', 'property', 'og:image', image);
-    setMeta('meta[property="og:site_name"]', 'property', 'og:site_name', 'clab Build Space');
+    setMeta('meta[property="og:site_name"]', 'property', 'og:site_name', 'clab Agent Platform');
     setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', fullTitle);
     setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', description);
     setMeta('meta[name="robots"]', 'name', 'robots', robots ?? robotsDirectiveFor(canonicalPath));

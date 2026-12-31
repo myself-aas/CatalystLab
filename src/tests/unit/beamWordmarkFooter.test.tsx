@@ -59,6 +59,6 @@ describe('BeamWordmarkFooter', () => {
     expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('link', { name: 'CatalystLab repository on GitHub' })).toHaveAttribute('href', 'https://github.com/myself-aas/CatalystLab');
     expect(screen.getByRole('link', { name: 'Email CatalystLab support' })).toHaveAttribute('href', 'mailto:support@catalystlab.tech');
-    expect(screen.getByText(/© \d{4} CatalystLab · clab Build Space/)).toBeInTheDocument();
+    expect(screen.getByText(/© \d{4} CatalystLab · clab Agent Platform/)).toBeInTheDocument();
   });
 });

@@ -10,8 +10,8 @@
 .lab-prompt-proposal article { margin-top: 0.7rem; }
 .lab-prompt-proposal h4 { margin: 0 0 0.3rem; color: var(--color-mist-dim); font: 0.62rem var(--font-mono); }
 .lab-prompt-diff { max-height: 12rem; margin: 0.25rem 0; padding: 0.55rem; overflow: auto; border-radius: 0.35rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.62rem/1.5 var(--font-mono); }
-.lab-prompt-diff--before { color: var(--color-fail); background: color-mix(in srgb, var(--color-fail) 12%, transparent); }
-.lab-prompt-diff--after { color: var(--color-capability-teal); background: color-mix(in srgb, var(--color-capability-teal) 12%, transparent); }
+.lab-prompt-diff--before { color: var(--color-fail-bench); background: color-mix(in srgb, var(--color-fail) 12%, transparent); }
+.lab-prompt-diff--after { color: color-mix(in srgb, var(--color-capability-teal) 60%, var(--color-white)); background: color-mix(in srgb, var(--color-capability-teal) 12%, transparent); }
 .lab-prompt-proposal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.65rem; }
 .lab-prompt-proposal-actions button { min-height: 2.1rem; padding: 0 0.75rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; font: 650 0.64rem var(--font-sans); }
 .lab-prompt-proposal-actions button:last-child { border-color: var(--color-amber-deep); color: var(--color-on-amber); background: var(--color-amber); }
