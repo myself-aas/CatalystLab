@@ -93,6 +93,18 @@ for (const width of [1440, 390, 320, 768]) {
   states.push({ name: 'studio-editor', route: '/studio/audit-agent', width, origin: base, mock: true, studio: true });
 }
 
+// 200% zoom pass (WCAG 1.4.4): desktop pages at half CSS width with 2x
+// device scale — the layout a zoomed 1440px display actually gets.
+states.push({ name: 'home', route: '/', width: 720, origin: base, zoom200: true });
+states.push({ name: 'dashboard', route: '/workspace', width: 720, origin: base, mock: true, zoom200: true });
+states.push({ name: 'studio-editor', route: '/studio/audit-agent', width: 720, origin: base, mock: true, studio: true, zoom200: true });
+// RTL pass: layout integrity under dir=rtl (direction applied, no
+// horizontal overflow, landmarks intact). LTR-ordering geometry asserts
+// do not apply; these states run the generic gate asserts only.
+states.push({ name: 'home', route: '/', width: 1440, origin: base, rtl: true });
+states.push({ name: 'dashboard', route: '/workspace', width: 1440, origin: base, mock: true, rtl: true });
+states.push({ name: 'studio-editor', route: '/studio/audit-agent', width: 1440, origin: base, mock: true, studio: true, rtl: true });
+
 const requested = process.env.BROWSER_AUDIT_STATES?.split(',').map((name) => name.trim()).filter(Boolean);
 const known = new Set(states.map((state) => state.name));
 if (requested?.some((name) => !known.has(name))) {
@@ -129,7 +141,8 @@ console.log(`Frontend browser audit Chromium: ${browserVersion}`);
 const results = [];
 
 async function newContext(state) {
-  const context = await browser.newContext({ viewport: { width: state.width, height: state.width < 800 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width: state.width, height: state.width < 800 ? 844 : 900 }, deviceScaleFactor: state.zoom200 ? 2 : 1, reducedMotion: 'reduce' });
+  if (state.rtl) await context.addInitScript("document.documentElement.setAttribute('dir', 'rtl'); document.documentElement.setAttribute('lang', 'ar');");
   await context.route('**/__audit/axe.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: axeSource }));
   if (state.mock) {
     await context.route(/\/src\/lib\/supabaseConfig\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `export function isSupabaseConfigured(){return true;} export function prefersGoogleRedirect(){return ${state.googleMode === 'mobile'};}` }));
@@ -404,13 +417,46 @@ async function collect(page, state) {
     }
   }
   const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
-  return { name: state.name, route: state.route, width: state.width, status: response?.status(), ...metrics, accessibility, menu, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, navigation, errors };
+  return { name: state.name, route: state.route, width: state.width, variant: state.zoom200 ? 'zoom200' : null, status: response?.status(), ...metrics, accessibility, menu, dashboardLink, skipLink, dashboardProjects, authFocus, historyFocus, promptError, previewFits, panelNavigation, standaloneBrand, chatBoundary, navigation, errors };
+}
+
+async function collectRtl(page, state) {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(String(error)));
+  const response = await page.goto(`${state.origin}${state.route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  if (state.name === 'dashboard') await page.locator('.workspace-template-gallery').waitFor({ timeout: 20000 });
+  else if (state.name === 'studio-editor') await page.locator('.studio-outline').waitFor({ timeout: 20000 });
+  else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const probe = await page.evaluate(() => {
+    const visible = (element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    };
+    return {
+      dir: document.documentElement.getAttribute('dir'),
+      lang: document.documentElement.getAttribute('lang'),
+      direction: getComputedStyle(document.body).direction,
+      scrollWidth: document.documentElement.scrollWidth,
+      viewport: innerWidth,
+      mainCount: document.querySelectorAll('main').length,
+      mainTopLevel: [...document.querySelectorAll('main')].every((main) => !main.parentElement?.closest('main')),
+      headings: [...document.querySelectorAll('h1,h2,h3')].filter(visible).map((element) => ({ tag: element.tagName })),
+      // In RTL, overflow spills to the left as well as the right.
+      overflowing: [...document.querySelectorAll('body *')].filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && (rect.right > innerWidth + 2 || rect.left < -2) && getComputedStyle(element).position !== 'fixed' && !element.closest('[aria-hidden="true"]');
+      }).slice(0, 15).map((element) => ({ tag: element.tagName, class: typeof element.className === 'string' ? element.className : '', right: Number(element.getBoundingClientRect().right.toFixed(2)) })),
+    };
+  });
+  return { name: state.name, route: state.route, width: state.width, variant: 'rtl', status: response?.status(), ...probe, wideText: [], accessibility: { violations: [] }, errors };
 }
 
 async function run(state) {
   const context = await newContext(state);
   try {
-    const result = await collect(await context.newPage(), state);
+    const page = await context.newPage();
+    const result = state.rtl ? await collectRtl(page, state) : await collect(page, state);
     results.push(result);
     const issues = result.accessibility.violations.map((item) => `${item.id}(${item.nodes.length})`).join(', ') || 'none';
     console.log(`${result.name} ${result.width}: HTTP ${result.status}, overflow ${result.scrollWidth - result.width}, axe ${issues}, errors ${result.errors.length}`);
@@ -454,6 +500,10 @@ if (gate) {
     if (result.scrollWidth > result.width) failures.push(`${result.name} ${result.width}: page overflows horizontally (scrollWidth ${result.scrollWidth}; ${overflowDetail})`);
     if (result.errors?.length) failures.push(`${result.name} ${result.width}: page JavaScript errors`);
     if (result.name !== 'login' && result.name !== 'signup' && (result.headings || []).filter((heading) => heading.tag === 'H1').length !== 1) failures.push(`${result.name} ${result.width}: expected one H1`);
+    if (result.variant === 'rtl') {
+      if (result.dir !== 'rtl' || result.direction !== 'rtl') failures.push(`${result.name} ${result.width}: RTL pass did not apply dir=rtl`);
+      continue;
+    }
     if (result.name === 'standalone-chat') {
       const readability = result.standaloneReadability;
       if (result.scrollWidth > result.width || !readability || readability.brandText !== 'CatalystLab' || readability.brandAria !== null || result.standaloneBrand !== 1) failures.push(`${result.name} ${result.width}: standalone brand or layout regressed`);

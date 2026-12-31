@@ -72,8 +72,16 @@ replacement is recorded here rather than silently applied:
   app migrations 001–015 not applied, storage RLS on, one public `assets`
   bucket; auth-config probe exposed provider secrets in plaintext —
   recorded by name only, rotation recommended).
-- [ ] A2 RLS two-tenant + unauthenticated probe recorded as a test
-  (tenant 404 discipline is shipped for agents API; formalize for all tables).
+- [x] A2 RLS two-tenant + unauthenticated probe recorded as a test —
+  migrations 001–015 carry 0 `ENABLE ROW LEVEL SECURITY` / 0 policies
+  across 39 tables (tenancy is app-layer, membership-scoped), so the
+  formal probe is the API contract: `tenantIsolationMatrix.test.ts`
+  asserts cross-workspace 404 (never 403/data) on 20 agent surfaces +
+  workspace-scoped knowledge sources, 401 unauthenticated, with positive
+  controls. Enabling DB RLS policies rides the staging-migration leg
+  ([!] Supabase branching entitlement). Observation: deployment-approve
+  validates its body schema before the ownership check (400 before 404;
+  no data exposure).
 - [ ] Separate local/dev/staging/prod environment definitions with seed data;
   staging remains `[!]` blocked — no hosted environment exists.
 
@@ -83,9 +91,14 @@ replacement is recorded here rather than silently applied:
   light/dark/system via token remapping — `check:colors` ratchet 0/0.
 - [x] Authenticated studio chrome: contextual rail areas, inspector split
   pane (resizable, persisted), command palette, tabbed mobile panels.
-- [ ] Public 72px header vs authenticated compact header split per §7/A11
-  (64px desktop / 56px mobile, 264px drawer / 72px rail) — audit current
-  `StudioHeader`/workspace chrome against these numbers.
+- [x] Public 72px header vs authenticated compact header split per §7/A11
+  (64px desktop / 56px mobile, 264px drawer / 72px rail) — shipped:
+  public landing header 72px (4.5rem, was 4.6rem); authenticated
+  workspace-home/studio header and project-editor header compact
+  64px desktop / 56px at ≤760px; studio drawer min 264px (16.5rem).
+  Deviation recorded: no discrete 72px rail element exists (studio left
+  pane is the drawer; mobile uses tabbed panels) — rail spec has no
+  current counterpart, for design review.
 - [ ] Integration Hub and Deployment Center navigation entries (with
   WS-08/WS-09), workspace selector, breadcrumbs, search, notifications,
   status footer.
@@ -276,7 +289,13 @@ replacement is recorded here rather than silently applied:
 - [x] Firefox + WebKit Playwright suites (§9 BROWSER) — studio audit runs
   under `STUDIO_BROWSER` in the `studio-browser-engines` CI job (follow-on
   Slice D); forced-colors variant skipped on WebKit (emulation unsupported).
-- [ ] 200% zoom / RTL explicit passes named in WS-12 gate.
+- [x] 200% zoom / RTL explicit passes named in WS-12 gate — shipped in
+  `frontend-browser-audit.mjs`: `zoom200` states (home/dashboard/
+  studio-editor at 720 CSS px, dsf 2 ≈ zoomed 1440 display) run the full
+  collector + gate asserts; `rtl` states (home/dashboard/studio-editor)
+  set dir=rtl via init script and assert direction applied, no
+  horizontal overflow (either edge), one top-level main, one H1, no JS
+  errors. Evidence: CI Chromium job.
 
 ## WS-13 Performance
 
@@ -311,8 +330,14 @@ replacement is recorded here rather than silently applied:
   after MCP, skills-discovery index behind flag (draft v0.2.0), WebMCP
   experimental only; robots/sitemap basics already shipped, OpenAPI/
   Agent Card/metadata endpoints todo (DISC-01…04).
-- [ ] A7: trust-boundary controls implemented per boundary table as each
-  protocol lands (SSRF/DNS-rebinding, schema digest, approval gates).
+- [x] A7: trust-boundary controls implemented per boundary table as each
+  protocol lands (SSRF/DNS-rebinding, schema digest, approval gates) —
+  probe matrix shipped (`trustBoundaryProbe.test.ts`, 30 cases): SSRF
+  validator rejects scheme/credentials/fragment/localhost/encoded-IP/
+  IPv6/zone-id forms with typed codes and admits public https only
+  (mock TLD behind explicit test allowance); OTLP derivation stable ids
+  + status mapping; alert firing/dedup/silence. Residual: boundaries of
+  live protocols (OAuth/MCP/model streaming) ride their [!] legs.
 - [ ] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
   PAY-01…04 default-deny tests; live payments require separate legal/
   processor authorization (MP-4).

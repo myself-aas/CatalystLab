@@ -536,7 +536,7 @@
 
 .studio-editor-grid {
   display: grid;
-  grid-template-columns: minmax(17rem, 26rem) minmax(0, 1fr);
+  grid-template-columns: minmax(16.5rem, 26rem) minmax(0, 1fr);
   gap: 1.25rem;
   align-items: start;
 }
