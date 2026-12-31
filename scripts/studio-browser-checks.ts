@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { chromium, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/pglite';
 import express from 'express';
 import helmet from 'helmet';
@@ -1149,27 +1149,42 @@ async function main() {
   if (!builtClient) {
     blocked.push('Browser journeys skipped: built client missing.');
   } else {
+    // Slice D (BROWSER gate): STUDIO_BROWSER picks the engine; unset keeps
+    // the historical Chromium behavior of the existing CI job. Unknown
+    // values fall back to Chromium with a visible blocked note.
+    const launchers = { chromium, firefox, webkit };
+    const requestedEngine = process.env.STUDIO_BROWSER ?? '';
+    const engine = (requestedEngine in launchers ? requestedEngine : 'chromium') as keyof typeof launchers;
+    if (requestedEngine && requestedEngine !== engine) {
+      blocked.push(`Unknown STUDIO_BROWSER "${requestedEngine}"; falling back to chromium.`);
+    }
     let browser: Browser | null = null;
     try {
       const executablePath = process.env.BROWSER_AUDIT_EXECUTABLE || process.env.STUDIO_AUDIT_EXECUTABLE;
-      browser = await chromium.launch({
+      browser = await launchers[engine].launch({
         ...(executablePath ? { executablePath } : {}),
         headless: true,
         args: executablePath ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
       });
     } catch (error) {
-      blocked.push(`Chromium unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      blocked.push(`${engine} unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (browser) {
       try {
-        console.log(`Studio browser audit Chromium: ${browser.version()}`);
+        console.log(`Studio browser audit ${engine}: ${browser.version()}`);
         const browserDb = await createTestDb();
         const harness = await startHarness(browserDb.db, true);
         const journeys: JourneyReport[] = [];
         try {
           journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false));
           journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false));
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true));
+          // Forced-colors emulation is unsupported in WebKit — skip that one
+          // variant there, visibly (blocked), rather than failing the leg.
+          if (engine === 'webkit') {
+            blocked.push('Forced-colors variant skipped on WebKit (emulation unsupported).');
+          } else {
+            journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true));
+          }
         } finally {
           await harness.close();
           await browserDb.close();
