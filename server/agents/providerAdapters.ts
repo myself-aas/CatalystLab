@@ -47,11 +47,18 @@ export interface TokenSet {
   nonceEcho?: string;
 }
 
+export interface DiscoveredTool {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
 export interface ProviderAdapter {
   readonly providerId: string;
   beginAuthorization(input: BeginAuthorizationInput): { authorizeUrl: string };
   completeCallback(input: CompleteCallbackInput): Promise<TokenSet>;
   revoke(input: { accessToken: string }): Promise<void>;
+  discover(input: { endpoint: string }): Promise<DiscoveredTool[]>;
 }
 
 /** PKCE S256 code challenge: base64url(SHA-256(verifier)), no padding. */
@@ -79,6 +86,16 @@ export class MockProviderAdapter implements ProviderAdapter {
   readonly providerId = 'mock';
   private pending = new Map<string, PendingAuthorization>();
   private counter = 0;
+  private declared: DiscoveredTool[] = [];
+
+  /** Simulation control: sets the tool set the next discover() calls return. */
+  declareTools(tools: DiscoveredTool[]): void {
+    this.declared = structuredClone(tools);
+  }
+
+  async discover(_input: { endpoint: string }): Promise<DiscoveredTool[]> {
+    return structuredClone(this.declared);
+  }
 
   beginAuthorization(input: BeginAuthorizationInput): { authorizeUrl: string } {
     this.counter += 1;

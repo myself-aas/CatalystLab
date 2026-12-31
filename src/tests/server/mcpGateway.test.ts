@@ -256,6 +256,7 @@ describe('mock OAuth lifecycle through the repository', () => {
       providerId: adapter.providerId,
       beginAuthorization: (input) => adapter.beginAuthorization(input),
       revoke: (input) => adapter.revoke(input),
+      discover: (input) => adapter.discover(input),
       completeCallback: async (input) => {
         const tokens = await adapter.completeCallback(input);
         return { ...tokens, nonceEcho: 'not-the-minted-nonce' };
@@ -298,6 +299,7 @@ describe('mock OAuth lifecycle through the repository', () => {
       providerId: adapter.providerId,
       beginAuthorization: (input) => adapter.beginAuthorization(input),
       completeCallback: (input) => adapter.completeCallback(input),
+      discover: (input) => adapter.discover(input),
       revoke: revokeSpy,
     };
     const first = await disconnectConnection(testDb.db, 'owner-1', 'ws-1', connection.id, { secrets, adapter: spyingAdapter });
@@ -308,5 +310,153 @@ describe('mock OAuth lifecycle through the repository', () => {
     const second = await disconnectConnection(testDb.db, 'owner-1', 'ws-1', connection.id, { secrets, adapter: spyingAdapter });
     expect(second.kind).toBe('ok');
     expect(revokeSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+import {
+  discoverMcpServer,
+  listMcpTools,
+  reacceptMcpTool,
+  registerMcpServer,
+} from '../../../server/agents/connections';
+
+describe('MCP discovery, schema hashes, drift quarantine (Plan 04 Task 4)', () => {
+  let testDb: AgentTestDb;
+  let adapter: ReturnType<typeof createMockProviderAdapter>;
+
+  const searchTool = {
+    name: 'search',
+    description: 'Search the docs',
+    inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+  };
+  const fetchTool = {
+    name: 'fetch',
+    description: 'Fetch a doc',
+    inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+  };
+
+  beforeAll(async () => {
+    testDb = await createAgentTestDb();
+    adapter = createMockProviderAdapter();
+    await testDb.exec("INSERT INTO organizations (id, name) VALUES ('org-1', 'Org')");
+    await testDb.exec("INSERT INTO workspaces (id, organization_id, name) VALUES ('ws-1', 'org-1', 'WS1'), ('ws-2', 'org-1', 'WS2')");
+    await testDb.exec(
+      `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
+       ('mem-1', 'ws-1', 'owner-1', 'owner'), ('mem-2', 'ws-1', 'viewer-1', 'viewer'), ('mem-3', 'ws-2', 'owner-2', 'owner')`,
+    );
+  });
+
+  afterAll(async () => {
+    await testDb.close();
+  });
+
+  it('register validates the endpoint through the SSRF validator', async () => {
+    await expect(registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Bad HTTP', endpoint: 'http://mcp.example.com/sse',
+    })).rejects.toBeInstanceOf(OutboundUrlError);
+    await expect(registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Cloud metadata', endpoint: 'https://169.254.169.254/latest',
+    })).rejects.toBeInstanceOf(OutboundUrlError);
+
+    const registered = await registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Docs MCP', endpoint: 'https://mcp.example.com/sse',
+    });
+    expect(registered).toMatchObject({ kind: 'ok', value: { status: 'pending', transport: 'http' } });
+  });
+
+  it('discovery stores canonical schema hashes, stable across key order; identical re-discovery is a no-op', async () => {
+    const registered = await registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Hash MCP', endpoint: 'https://hash.example.com/mcp',
+    });
+    if (registered.kind !== 'ok') throw new Error('register failed');
+    const serverId = registered.value.id;
+
+    adapter.declareTools([searchTool, fetchTool]);
+    const first = await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', serverId);
+    expect(first.kind).toBe('ok');
+    if (first.kind !== 'ok') return;
+    expect(first.value.server.status).toBe('trusted');
+    expect(first.value.tools).toHaveLength(2);
+    const search1 = first.value.tools.find((t) => t.name === 'search');
+    expect(search1?.status).toBe('active');
+    expect(search1?.schemaHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // Same schema, different key order → same canonical hash, no quarantine.
+    adapter.declareTools([
+      {
+        name: 'search',
+        description: 'Search the docs',
+        inputSchema: { required: ['query'], properties: { query: { type: 'string' } }, type: 'object' },
+      },
+      fetchTool,
+    ]);
+    const second = await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', serverId);
+    expect(second.kind).toBe('ok');
+    if (second.kind !== 'ok') return;
+    const search2 = second.value.tools.find((t) => t.name === 'search');
+    expect(search2?.schemaHash).toBe(search1?.schemaHash);
+    expect(search2?.status).toBe('active');
+  });
+
+  it('changed schema quarantines only that tool; explicit re-accept restores it (audited)', async () => {
+    const registered = await registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Drift MCP', endpoint: 'https://drift.example.com/mcp',
+    });
+    if (registered.kind !== 'ok') throw new Error('register failed');
+    const serverId = registered.value.id;
+
+    adapter.declareTools([searchTool, fetchTool]);
+    const first = await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', serverId);
+    if (first.kind !== 'ok') throw new Error('discover failed');
+    const hashBefore = first.value.tools.find((t) => t.name === 'search')?.schemaHash;
+
+    const driftedSearch = {
+      name: 'search',
+      description: 'Search the docs',
+      inputSchema: {
+        type: 'object',
+        properties: { query: { type: 'string' }, limit: { type: 'number' } },
+        required: ['query'],
+      },
+    };
+    adapter.declareTools([driftedSearch, fetchTool]);
+    const second = await discoverMcpServer(testDb.db, adapter, 'owner-1', 'ws-1', serverId);
+    expect(second.kind).toBe('ok');
+    if (second.kind !== 'ok') return;
+    const drifted = second.value.tools.find((t) => t.name === 'search');
+    expect(drifted?.status).toBe('quarantined');
+    expect(drifted?.schemaHash).not.toBe(hashBefore);
+    expect(second.value.tools.find((t) => t.name === 'fetch')?.status).toBe('active');
+
+    const audit = JSON.stringify(await testDb.exec(
+      `SELECT action FROM audit_events WHERE target_id = '${serverId}'`,
+    ));
+    expect(audit).toContain('mcp.tool.quarantined');
+
+    // Viewer cannot re-accept; owner can, and the new hash is recorded.
+    if (!drifted) throw new Error('drifted tool missing');
+    await expect(reacceptMcpTool(testDb.db, 'viewer-1', 'ws-1', serverId, drifted.id))
+      .resolves.toEqual({ kind: 'forbidden' });
+    const reaccepted = await reacceptMcpTool(testDb.db, 'owner-1', 'ws-1', serverId, drifted.id);
+    expect(reaccepted).toMatchObject({ kind: 'ok', value: { status: 'active', schemaHash: drifted.schemaHash } });
+    const auditAfter = JSON.stringify(await testDb.exec(
+      `SELECT action FROM audit_events WHERE target_id = '${serverId}'`,
+    ));
+    expect(auditAfter).toContain('mcp.tool.reaccepted');
+  });
+
+  it('cross-workspace server ids are missing everywhere (MCP-01)', async () => {
+    const registered = await registerMcpServer(testDb.db, 'owner-1', 'ws-1', {
+      name: 'Tenant MCP', endpoint: 'https://tenant.example.com/mcp',
+    });
+    if (registered.kind !== 'ok') throw new Error('register failed');
+    const serverId = registered.value.id;
+
+    expect(await listMcpTools(testDb.db, 'owner-2', 'ws-1', serverId)).toEqual({ kind: 'missing' });
+    expect(await discoverMcpServer(testDb.db, adapter, 'owner-2', 'ws-1', serverId)).toEqual({ kind: 'missing' });
+    expect(await reacceptMcpTool(testDb.db, 'owner-2', 'ws-1', serverId, 'any-tool')).toEqual({ kind: 'missing' });
+    await expect(registerMcpServer(testDb.db, 'viewer-1', 'ws-1', {
+      name: 'Viewer MCP', endpoint: 'https://viewer.example.com/mcp',
+    })).resolves.toEqual({ kind: 'forbidden' });
   });
 });

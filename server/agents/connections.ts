@@ -1,14 +1,17 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import type { AgentDb } from './db';
+import { validateOutboundUrl } from './outboundUrl';
+import { canonicalStringify } from './profiles';
 import type { Outcome, Role } from './repository';
 import { ProviderCallbackError, pkceCodeChallenge, type ProviderAdapter } from './providerAdapters';
 import { SecretsUnavailableError, type SecretStore } from './secrets';
 import {
-  auditEvents, connections, memberships, oauthStates, type ConnectionKind, type ConnectionStatus,
+  auditEvents, connections, mcpServers, mcpTools, memberships, oauthStates,
+  type ConnectionKind, type ConnectionStatus, type McpServerStatus, type McpToolStatus, type McpTransport,
 } from '../db/agentSchema';
 
-export type { ConnectionKind, ConnectionStatus };
+export type { ConnectionKind, ConnectionStatus, McpServerStatus, McpToolStatus, McpTransport };
 
 /**
  * API-safe view of a connection row. Never carries secret material:
@@ -74,13 +77,14 @@ async function auditConnection(
   action: string,
   targetId: string,
   detail: Record<string, unknown>,
+  targetType = 'connection',
 ): Promise<void> {
   await db.insert(auditEvents).values({
     id: randomUUID(),
     workspaceId,
     actorId,
     action,
-    targetType: 'connection',
+    targetType,
     targetId,
     detail,
   });
@@ -370,4 +374,264 @@ export async function completeOAuthCallback(
     provider: updated.provider,
   });
   return { kind: 'ok', value: toConnectionSummary(updated) };
+}
+
+// ---------------------------------------------------------------------------
+// MCP gateway: registration, discovery with canonical schema hashes, drift
+// quarantine (ADR decisions 5–6). Grant resolution lives in Task 5.
+// ---------------------------------------------------------------------------
+
+export interface McpServerSummary {
+  id: string;
+  workspaceId: string;
+  name: string;
+  endpoint: string;
+  transport: McpTransport;
+  status: McpServerStatus;
+  createdAt: Date;
+}
+
+export interface McpToolSummary {
+  id: string;
+  serverId: string;
+  workspaceId: string;
+  name: string;
+  description: string;
+  schemaHash: string;
+  status: McpToolStatus;
+  lastSeenAt: Date | null;
+}
+
+export interface RegisterMcpServerInput {
+  name: string;
+  endpoint: string;
+  transport?: McpTransport;
+}
+
+function toMcpServerSummary(row: typeof mcpServers.$inferSelect): McpServerSummary {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    endpoint: row.endpoint,
+    transport: row.transport,
+    status: row.status,
+    createdAt: row.createdAt,
+  };
+}
+
+function toMcpToolSummary(row: typeof mcpTools.$inferSelect): McpToolSummary {
+  return {
+    id: row.id,
+    serverId: row.serverId,
+    workspaceId: row.workspaceId,
+    name: row.name,
+    description: row.description,
+    schemaHash: row.schemaHash,
+    status: row.status,
+    lastSeenAt: row.lastSeenAt,
+  };
+}
+
+async function findMcpServerRow(
+  db: AgentDb, workspaceId: string, serverId: string,
+): Promise<typeof mcpServers.$inferSelect | null> {
+  const [row] = await db
+    .select()
+    .from(mcpServers)
+    .where(and(eq(mcpServers.id, serverId), eq(mcpServers.workspaceId, workspaceId)))
+    .limit(1);
+  return row ?? null;
+}
+
+async function listMcpToolRows(db: AgentDb, workspaceId: string, serverId: string) {
+  return db
+    .select()
+    .from(mcpTools)
+    .where(and(eq(mcpTools.workspaceId, workspaceId), eq(mcpTools.serverId, serverId)))
+    .orderBy(asc(mcpTools.name));
+}
+
+export async function registerMcpServer(
+  db: AgentDb, userId: string, workspaceId: string, input: RegisterMcpServerInput,
+): Promise<Outcome<McpServerSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const transport = input.transport ?? 'http';
+  let endpoint = input.endpoint.trim();
+  if (transport === 'http') {
+    // Throws OutboundUrlError on any SSRF violation; propagates fail-closed.
+    endpoint = validateOutboundUrl(endpoint).href;
+  } else if (!endpoint) {
+    throw new Error('stdio transport requires a non-empty endpoint command.');
+  }
+  const [row] = await db.insert(mcpServers).values({
+    id: randomUUID(),
+    workspaceId,
+    name: input.name,
+    endpoint,
+    transport,
+    createdBy: userId,
+  }).returning();
+  await auditConnection(db, workspaceId, userId, 'mcp.server.registered', row.id, {
+    name: row.name,
+    transport: row.transport,
+    status: row.status,
+  }, 'mcp_server');
+  return { kind: 'ok', value: toMcpServerSummary(row) };
+}
+
+export async function listMcpServers(
+  db: AgentDb, userId: string, workspaceId: string,
+): Promise<Outcome<McpServerSummary[]>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const rows = await db
+    .select()
+    .from(mcpServers)
+    .where(eq(mcpServers.workspaceId, workspaceId))
+    .orderBy(desc(mcpServers.createdAt));
+  return { kind: 'ok', value: rows.map(toMcpServerSummary) };
+}
+
+export async function getMcpServer(
+  db: AgentDb, userId: string, workspaceId: string, serverId: string,
+): Promise<Outcome<McpServerSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const row = await findMcpServerRow(db, workspaceId, serverId);
+  if (!row) return { kind: 'missing' };
+  return { kind: 'ok', value: toMcpServerSummary(row) };
+}
+
+export async function listMcpTools(
+  db: AgentDb, userId: string, workspaceId: string, serverId: string,
+): Promise<Outcome<McpToolSummary[]>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const server = await findMcpServerRow(db, workspaceId, serverId);
+  if (!server) return { kind: 'missing' };
+  const rows = await listMcpToolRows(db, workspaceId, serverId);
+  return { kind: 'ok', value: rows.map(toMcpToolSummary) };
+}
+
+export interface DiscoveryResult {
+  server: McpServerSummary;
+  tools: McpToolSummary[];
+}
+
+/**
+ * Discovery upserts tools by (server, name). Identical canonical hash is a
+ * no-op (lastSeen bump only); a changed hash records the newly discovered
+ * schema but quarantines the tool until an editor re-accepts it — drift is
+ * never silently absorbed into grants or pins.
+ */
+export async function discoverMcpServer(
+  db: AgentDb,
+  adapter: ProviderAdapter,
+  userId: string,
+  workspaceId: string,
+  serverId: string,
+): Promise<Outcome<DiscoveryResult>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const server = await findMcpServerRow(db, workspaceId, serverId);
+  if (!server) return { kind: 'missing' };
+  if (server.status === 'disabled') return { kind: 'conflict' };
+
+  const discovered = await adapter.discover({ endpoint: server.endpoint });
+  const now = new Date();
+  let quarantinedCount = 0;
+  for (const tool of discovered) {
+    const schemaHash = sha256Hex(canonicalStringify(tool.inputSchema));
+    const [existing] = await db.select().from(mcpTools)
+      .where(and(eq(mcpTools.serverId, serverId), eq(mcpTools.name, tool.name)))
+      .limit(1);
+    if (!existing) {
+      await db.insert(mcpTools).values({
+        id: randomUUID(),
+        serverId,
+        workspaceId,
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        schemaHash,
+        status: 'active',
+        lastSeenAt: now,
+      });
+    } else if (existing.schemaHash === schemaHash) {
+      await db.update(mcpTools)
+        .set({ description: tool.description, lastSeenAt: now, updatedAt: now })
+        .where(eq(mcpTools.id, existing.id));
+    } else {
+      await db.update(mcpTools)
+        .set({
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          schemaHash,
+          status: 'quarantined',
+          lastSeenAt: now,
+          updatedAt: now,
+        })
+        .where(eq(mcpTools.id, existing.id));
+      quarantinedCount += 1;
+      await auditConnection(db, workspaceId, userId, 'mcp.tool.quarantined', serverId, {
+        toolId: existing.id,
+        name: tool.name,
+        oldSchemaHash: existing.schemaHash,
+        newSchemaHash: schemaHash,
+      }, 'mcp_server');
+    }
+  }
+
+  const [updatedServer] = await db.update(mcpServers)
+    .set({ status: 'trusted', updatedAt: now })
+    .where(eq(mcpServers.id, serverId))
+    .returning();
+  await auditConnection(db, workspaceId, userId, 'mcp.discovery.completed', serverId, {
+    toolCount: discovered.length,
+    quarantinedCount,
+  }, 'mcp_server');
+  const toolRows = await listMcpToolRows(db, workspaceId, serverId);
+  return {
+    kind: 'ok',
+    value: { server: toMcpServerSummary(updatedServer), tools: toolRows.map(toMcpToolSummary) },
+  };
+}
+
+/**
+ * Explicit editor re-accept of a quarantined tool: flips it back to active
+ * at the hash recorded during the quarantining discovery. Never automatic.
+ */
+export async function reacceptMcpTool(
+  db: AgentDb, userId: string, workspaceId: string, serverId: string, toolId: string,
+): Promise<Outcome<McpToolSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const server = await findMcpServerRow(db, workspaceId, serverId);
+  if (!server) return { kind: 'missing' };
+  const [tool] = await db.select().from(mcpTools)
+    .where(and(
+      eq(mcpTools.id, toolId),
+      eq(mcpTools.serverId, serverId),
+      eq(mcpTools.workspaceId, workspaceId),
+    ))
+    .limit(1);
+  if (!tool) return { kind: 'missing' };
+  if (tool.status !== 'quarantined') {
+    return { kind: 'ok', value: toMcpToolSummary(tool) };
+  }
+  const [row] = await db.update(mcpTools)
+    .set({ status: 'active', updatedAt: new Date() })
+    .where(eq(mcpTools.id, toolId))
+    .returning();
+  await auditConnection(db, workspaceId, userId, 'mcp.tool.reaccepted', serverId, {
+    toolId: row.id,
+    name: row.name,
+    schemaHash: row.schemaHash,
+  }, 'mcp_server');
+  return { kind: 'ok', value: toMcpToolSummary(row) };
 }
