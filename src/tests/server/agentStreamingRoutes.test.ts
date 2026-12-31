@@ -4,6 +4,8 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAgentRouter } from '../../../server/agents/routes';
+import { stubModel } from '../../../server/agents/models';
+import { mockTools } from '../../../server/agents/tools';
 import {
   createSseParser,
   parseCompileStreamEvent,
@@ -63,7 +65,7 @@ async function driveToSucceeded(user: string, agentId: string, runId: string): P
       user,
     );
     expect(decided.status).toBe(200);
-    run = (await decided.json() as { run: { status: string } }).run;
+    run = (await decided.json() as { run: { status: string; approval: { id: string } | null } }).run;
   }
   for (let attempt = 0; attempt < 20 && run.status !== 'succeeded'; attempt++) {
     nowMs += 60_000; // expire the lease so the detail route advances the run
@@ -100,7 +102,7 @@ beforeAll(async () => {
   app.use('/api/agents', createAgentRouter({
     enabled: () => enabled,
     getDb: () => testDb.db,
-    runtime: { now: () => new Date(nowMs) },
+    runtime: { model: stubModel, tools: mockTools, now: () => new Date(nowMs) },
     runStreamPollMs: 5,
     runStreamMaxMs: 30_000,
     resolveUser: async (req, res) => {
