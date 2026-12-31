@@ -12,7 +12,8 @@ import { KIND_LABELS } from './OutlineEditor';
  * step of a failed run is `failed`. Steps a settled run never reached are
  * `skipped` (or `cancelled` for a cancelled run). Edges leaving a named port
  * (condition `true`/`false`, approval `approved`/`rejected`) carry the port
- * as their label. Positions are omitted so the graph auto-lays-out.
+ * as their label. Stored node positions carry through as manual coordinates;
+ * nodes without one keep the graph's automatic layout.
  */
 export function toWorkflowGraph(
   manifest: AgentManifest,
@@ -79,6 +80,10 @@ export function toWorkflowGraph(
       detail: detailFor(node),
       status: statusByNode.get(node.id) ?? 'pending',
     };
+    if (node.position) {
+      mapped.x = node.position.x;
+      mapped.y = node.position.y;
+    }
     const duration = durationByNode.get(node.id);
     if (duration !== undefined) mapped.durationMs = duration;
     if (mapped.status === 'in-progress') {
@@ -105,7 +110,7 @@ interface GraphViewProps {
   onSelect(id: string): void;
 }
 
-/** Read-only workflow graph sharing the outline's selection (Plan 02 adds direct editing). */
+/** Interactive workflow graph sharing the outline's selection: pan and zoom the canvas, select steps. Direct node/port editing builds on this surface in later Plan 02 tasks. */
 export function GraphView({ manifest, run, selectedId, onSelect }: GraphViewProps) {
   const { nodes, edges } = useMemo(() => toWorkflowGraph(manifest, run), [manifest, run]);
   const running = nodes.some((node) => node.status === 'in-progress');
@@ -118,9 +123,10 @@ export function GraphView({ manifest, run, selectedId, onSelect }: GraphViewProp
         running={running}
         selectedId={selectedId ?? undefined}
         onSelect={onSelect}
+        interactive
         label="Workflow graph"
       />
-      <p className="studio-panel-note">Read-only map of the workflow. Selecting a step here highlights it in the outline, and the other way round.</p>
+      <p className="studio-panel-note">Drag the canvas to pan; use the zoom controls or Ctrl+wheel to zoom. Selecting a step here highlights it in the outline, and the other way round.</p>
     </section>
   );
 }

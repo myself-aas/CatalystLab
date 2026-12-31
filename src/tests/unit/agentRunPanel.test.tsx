@@ -220,6 +220,21 @@ describe('toWorkflowGraph', () => {
     expect(graph.edges).toContainEqual(expect.objectContaining({ from: 'check', to: 'done-ok', label: 'false' }));
   });
 
+  it('carries stored node positions through and omits them when unset', () => {
+    const manifest = supportManifest();
+    const graph = toWorkflowGraph(manifest, null);
+    expect(graph.nodes.find((node) => node.id === 'approve')).toMatchObject({ x: 660, y: 160 });
+
+    const unpositioned = structuredClone(AGENT_TEMPLATES[1].manifest);
+    const book = unpositioned.workflow.nodes.find((node) => node.id === 'book');
+    if (!book) throw new Error('book node missing');
+    delete book.position;
+    const unpositionedGraph = toWorkflowGraph(unpositioned, null);
+    const bookGraphNode = unpositionedGraph.nodes.find((node) => node.id === 'book');
+    expect(bookGraphNode?.x).toBeUndefined();
+    expect(bookGraphNode?.y).toBeUndefined();
+  });
+
   it('maps finished, current, waiting and failed nodes to the matching TaskStatus', () => {
     const manifest = supportManifest();
     const waiting = makeRun({
@@ -290,6 +305,17 @@ describe('graph and outline selection', () => {
       const searchNode = within(graph).getByRole('button', { name: /Search knowledge base/ });
       expect(searchNode).toHaveAttribute('data-selected', '');
     });
+  });
+
+  it('exposes interactive canvas zoom controls', async () => {
+    installServer(supportManifest(), [makeRun()]);
+    renderEditor();
+
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    expect(graph).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fit to view' })).toBeInTheDocument();
   });
 });
 
