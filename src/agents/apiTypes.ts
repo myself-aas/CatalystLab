@@ -122,6 +122,8 @@ export interface RunDetail {
   id: string;
   agentId: string;
   version: number | null;
+  profileVersionId: string | null;
+  manifestDigest: string | null;
   mode: 'simulation';
   status: RunStatus;
   errorCode: RunErrorCode | null;

@@ -156,3 +156,41 @@ describe('agent profile routes', () => {
     expect((await call(`/api/agents/${other.agentId}/profiles/${profile.id}/versions`)).status).toBe(404);
   });
 });
+
+describe('pinned runs', () => {
+  async function profileWithVersion(agentId: string): Promise<{ profileId: string; versionId: string; manifestDigest: string }> {
+    const created = await call(`/api/agents/${agentId}/profiles`, json('POST', { name: 'Run profile', description: '' }));
+    const { profile } = await created.json() as { profile: { id: string } };
+    const snap = await call(`/api/agents/${agentId}/profiles/${profile.id}/versions`, json('POST', {}));
+    const { profileVersion } = await snap.json() as { profileVersion: { id: string; manifestDigest: string } };
+    return { profileId: profile.id, versionId: profileVersion.id, manifestDigest: profileVersion.manifestDigest };
+  }
+
+  it('records the exact profile version and digest on a pinned run; legacy runs stay unpinned', async () => {
+    const { agentId } = await createPublishedAgent();
+    const { versionId, manifestDigest } = await profileWithVersion(agentId);
+
+    const pinned = await call(`/api/agents/${agentId}/runs`, json('POST', { input: { question: 'hi' }, profileVersionId: versionId }));
+    expect(pinned.status).toBe(201);
+    const pinnedBody = await pinned.json() as { run: { id: string; profileVersionId: string | null; manifestDigest: string | null } };
+    expect(pinnedBody.run).toMatchObject({ profileVersionId: versionId, manifestDigest });
+    const detail = await call(`/api/agents/${agentId}/runs/${pinnedBody.run.id}`);
+    const detailBody = await detail.json() as { run: { profileVersionId: string | null; manifestDigest: string | null } };
+    expect(detailBody.run).toMatchObject({ profileVersionId: versionId, manifestDigest });
+
+    const legacy = await call(`/api/agents/${agentId}/runs`, json('POST', { input: { question: 'hi' } }));
+    expect(legacy.status).toBe(201);
+    const legacyBody = await legacy.json() as { run: { profileVersionId: string | null; manifestDigest: string | null } };
+    expect(legacyBody.run).toMatchObject({ profileVersionId: null, manifestDigest: null });
+  });
+
+  it('rejects unknown and other-agent profile versions with 404', async () => {
+    const { agentId } = await createPublishedAgent();
+    const other = await createPublishedAgent();
+    const { versionId } = await profileWithVersion(other.agentId);
+    const unknown = await call(`/api/agents/${agentId}/runs`, json('POST', { input: { question: 'hi' }, profileVersionId: 'pv-nope' }));
+    expect(unknown.status).toBe(404);
+    const foreign = await call(`/api/agents/${agentId}/runs`, json('POST', { input: { question: 'hi' }, profileVersionId: versionId }));
+    expect(foreign.status).toBe(404);
+  });
+});

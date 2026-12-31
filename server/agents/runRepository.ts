@@ -30,6 +30,8 @@ export interface RunRecord {
   startedBy: string;
   startedAt: Date;
   finishedAt: Date | null;
+  profileVersionId: string | null;
+  manifestDigest: string | null;
 }
 
 export interface RunEvent {
@@ -96,6 +98,8 @@ function toRunRecord(row: typeof executionRuns.$inferSelect): RunRecord {
     startedBy: row.startedBy,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,
+    profileVersionId: row.profileVersionId,
+    manifestDigest: row.manifestDigest,
   };
 }
 
@@ -140,6 +144,8 @@ export async function createRunRecord(
     state: Record<string, string>;
     startedBy: string;
     startedAt: Date;
+    profileVersionId?: string | null;
+    manifestDigest?: string | null;
   },
 ): Promise<void> {
   await db.insert(executionRuns).values({
@@ -156,6 +162,8 @@ export async function createRunRecord(
     tokensUsed: 0,
     startedBy: input.startedBy,
     startedAt: input.startedAt,
+    profileVersionId: input.profileVersionId ?? null,
+    manifestDigest: input.manifestDigest ?? null,
   });
 }
 

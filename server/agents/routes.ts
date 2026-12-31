@@ -23,7 +23,7 @@ import {
 } from './runRepository';
 import {
   createPin, createProfile, deletePin, listPins, listProfiles, listProfileVersions,
-  renameProfile, snapshotProfileVersion, softDeleteProfile,
+  renameProfile, resolveProfileVersionForAgent, snapshotProfileVersion, softDeleteProfile,
   type ProfilePinRow, type ProfileRow, type ProfileVersionRow,
 } from './profiles';
 import type {
@@ -68,6 +68,7 @@ const MAX_ACTIVE_RUNS_PER_WORKSPACE = 10;
 const createRunBodySchema = z.strictObject({
   input: z.record(z.string(), z.string().max(2000)),
   version: z.number().int().positive().optional(),
+  profileVersionId: z.string().min(1).max(64).optional(),
 });
 
 const decisionBodySchema = z.strictObject({
@@ -188,6 +189,8 @@ function toRunDetail(record: RunRecord, events: RunEvent[], approval: ApprovalRe
     id: record.id,
     agentId: record.agentId,
     version: record.version,
+    profileVersionId: record.profileVersionId,
+    manifestDigest: record.manifestDigest,
     mode: 'simulation',
     status: record.status,
     errorCode: record.errorCode,
@@ -226,6 +229,8 @@ function stripRunEvents(detail: RunDetail): RunSummary {
     id: detail.id,
     agentId: detail.agentId,
     version: detail.version,
+    profileVersionId: detail.profileVersionId,
+    manifestDigest: detail.manifestDigest,
     mode: detail.mode,
     status: detail.status,
     errorCode: detail.errorCode,
@@ -649,6 +654,14 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         manifest = snapshot;
         version = body.data.version;
       }
+      let profilePin: { id: string; manifestDigest: string } | null = null;
+      if (body.data.profileVersionId !== undefined) {
+        profilePin = await resolveProfileVersionForAgent(dbh, agentId, body.data.profileVersionId);
+        if (!profilePin) {
+          res.status(404).json({ ok: false, error: 'Profile version not found.' });
+          return;
+        }
+      }
       const issues = checkManifest(manifest);
       if (issues.length > 0) {
         res.status(422).json({ ok: false, error: 'This agent cannot be run yet.', issues });
@@ -680,13 +693,15 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
           manifest,
           startedBy: userId,
           input: body.data.input,
+          profileVersionId: profilePin?.id ?? null,
+          manifestDigest: profilePin?.manifestDigest ?? null,
         });
         await insertRunAudit(tx, {
           workspaceId: agent.workspaceId,
           actorId: userId,
           action: 'run.started',
           runId,
-          detail: { agentId, version },
+          detail: { agentId, version, profileVersionId: profilePin?.id ?? null },
         });
         return { kind: 'ok' as const, runId };
       });

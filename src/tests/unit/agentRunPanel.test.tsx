@@ -38,6 +38,8 @@ function makeRun(overrides: Partial<RunDetail> = {}): RunDetail {
     id: 'run-1',
     agentId: 'agent-1',
     version: null,
+    profileVersionId: null,
+    manifestDigest: null,
     mode: 'simulation',
     status: 'succeeded',
     errorCode: null,
