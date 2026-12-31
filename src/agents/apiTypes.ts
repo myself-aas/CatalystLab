@@ -454,3 +454,163 @@ export interface DeploymentDetailResponse { ok: boolean; deployment: DeploymentD
 export interface DeploymentApprovalResponse { ok: boolean; approval: DeploymentApprovalSummary }
 
 export interface DeploymentReconcileResponse { ok: boolean; reconcile: DeploymentReconcileReport }
+
+// ---------------------------------------------------------------------------
+// Plan 09 observability (WS-10 mock core): metrics, alerts, audit, traces,
+// retention, export, erasure. Mirrors server/agents/observability.ts views.
+// ---------------------------------------------------------------------------
+
+export interface AgentMetricsSummary {
+  generatedAt: string;
+  windowHours: number;
+  runs: {
+    started: number;
+    sampled: number;
+    succeeded: number;
+    failed: number;
+    cancelled: number;
+    errorRate: number;
+    byStatus: Record<string, number>;
+  };
+  durationMs: { sampledFinished: number; p50: number | null; p95: number | null };
+  tools: { calls: number; failed: number; failureRate: number };
+  tokens: { total: number; perFinishedRun: number | null };
+  saturation: {
+    queued: number;
+    running: number;
+    waitingApproval: number;
+    stuck: number;
+    queuedStale: number;
+    oldestApprovalWaitMs: number | null;
+  };
+  deployments: { jobs: number; byState: Record<string, number>; failed: number; successRate: number | null };
+  evaluations: { runs: number; completed: number; latestPassRate: number | null };
+}
+
+export interface MetricsResponse { ok: boolean; metrics: AgentMetricsSummary }
+
+export type AlertSeveritySummary = 'warning' | 'critical';
+export type AlertStateSummary = 'firing' | 'acknowledged' | 'resolved';
+
+export interface AlertOccurrenceSummary {
+  id: string;
+  ruleId: string;
+  severity: AlertSeveritySummary;
+  state: AlertStateSummary;
+  value: number;
+  threshold: number;
+  evidence: Record<string, unknown>;
+  acknowledgedBy: string | null;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertsResponse { ok: boolean; alerts: AlertOccurrenceSummary[] }
+
+export interface AlertRuleSummary {
+  ruleId: string;
+  severity: AlertSeveritySummary;
+  firing: boolean;
+  value: number;
+  threshold: number;
+}
+
+export interface AlertEvaluationPayload {
+  evaluatedAt: string;
+  rules: AlertRuleSummary[];
+  created: AlertOccurrenceSummary[];
+  resolved: AlertOccurrenceSummary[];
+}
+
+export interface AlertEvaluationResponse { ok: boolean; evaluation: AlertEvaluationPayload }
+
+export interface AlertResponse { ok: boolean; alert: AlertOccurrenceSummary }
+
+export interface AgentAuditEventSummary {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  actorId: string;
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AuditResponse { ok: boolean; audit: AgentAuditEventSummary[] }
+
+export interface OtlpAttributeSummary {
+  key: string;
+  value: { stringValue?: string; intValue?: string; boolValue?: boolean };
+}
+
+export interface OtlpSpanSummary {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attributes: OtlpAttributeSummary[];
+  status: { code: number; message?: string };
+}
+
+export interface RunTracePayload {
+  resourceSpans: Array<{
+    resource: { attributes: OtlpAttributeSummary[] };
+    scopeSpans: Array<{ scope: { name: string; version: string }; spans: OtlpSpanSummary[] }>;
+  }>;
+  run: {
+    id: string;
+    agentId: string;
+    status: string;
+    mode: string;
+    startedAt: string;
+    finishedAt: string | null;
+  };
+}
+
+export interface TraceResponse { ok: boolean; trace: RunTracePayload }
+
+export interface RetentionPurgeSummary {
+  cutoff: string;
+  runEvents: number;
+  runToolCalls: number;
+  approvals: number;
+}
+
+export interface RetentionResponse { ok: boolean; retention: RetentionPurgeSummary }
+
+export interface AgentExportSummary {
+  exportedAt: string;
+  agent: {
+    id: string;
+    name: string;
+    workspaceId: string;
+    revision: number;
+    latestVersion: number | null;
+    draft: Record<string, unknown>;
+    createdAt: string;
+    updatedAt: string;
+  };
+  versions: Array<{ version: number; publishedBy: string; createdAt: string; manifestDigest: string }>;
+  runs: Array<{
+    id: string; status: string; mode: string; version: number | null;
+    steps: number; tokensUsed: number; errorCode: string | null;
+    manifestDigest: string | null; profileVersionId: string | null;
+    startedAt: string; finishedAt: string | null;
+  }>;
+  deployments: {
+    jobs: Array<{ id: string; version: number; targetKind: string; state: string; planHash: string; manifestDigest: string; createdAt: string }>;
+    installations: Array<{ id: string; jobId: string; targetKind: string; state: string; destinationExternalId: string; createdAt: string }>;
+  };
+  evaluations: Array<{ id: string; status: string; total: number; passed: number; passRate: number | null; criteriaVersion: string; completedAt: string | null }>;
+  audit: AgentAuditEventSummary[];
+}
+
+export interface ExportResponse { ok: boolean; bundle: AgentExportSummary }
+
+export interface ErasureSummary { archived: boolean; counts: Record<string, number> }
+
+export interface ErasureResponse { ok: boolean; erasure: ErasureSummary }

@@ -19,6 +19,7 @@ const GraphView = lazy(() => import('./GraphView').then((module) => ({ default: 
 // Lazy like GraphView: keeps the studio route chunk inside its bundle
 // budget (Plan 08; the budget script counts static imports only).
 const DeployPanel = lazy(() => import('./DeployPanel').then((module) => ({ default: module.DeployPanel })));
+const ObservabilityPanel = lazy(() => import('./ObservabilityPanel').then((module) => ({ default: module.ObservabilityPanel })));
 const RunPanel = lazy(() => import('./RunPanel').then((module) => ({ default: module.RunPanel })));
 
 interface RunDetailResponse { ok: boolean; run: RunDetail }
@@ -327,6 +328,9 @@ export function AgentEditor({
       <ProfilePanel draft={draft} agentId={agent.id} owner={owner} />
       <Suspense fallback={null}>
         <DeployPanel agentId={agent.id} owner={owner} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ObservabilityPanel agentId={agent.id} owner={owner} />
       </Suspense>
     </>
   );
