@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/pglite';
 import express from 'express';
 import helmet from 'helmet';
@@ -442,6 +442,8 @@ async function browserJourney(
   page: Page,
   baseUrl: string,
   variant: Variant,
+  client: PGlite,
+  includeOffline: boolean,
 ): Promise<{ steps: string[]; agentId: string }> {
   const steps: string[] = [];
   const act = async (locator: ReturnType<Page['getByRole']>, name: string) => {
@@ -852,6 +854,75 @@ async function browserJourney(
   await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
+  // Slice C (OFFLINE gate): full offline reconciliation journey. The API is
+  // made unreachable for writes (PUTs fulfilled 503 at the route layer — a
+  // socket-level offline context would also block the document reload this
+  // leg needs, and exercises no additional client logic beyond this).
+  // Edit → autosave fails with a Retry affordance → full page reload → the
+  // local draft is reapplied and the failure re-surfaces → connectivity
+  // returns but the server revision moved meanwhile → Retry collides (409)
+  // → the conflict UI resolves onto the server with the offline edit intact.
+  if (includeOffline) {
+    const offlinePut = async (route: Route) => {
+      const request = route.request();
+      if (request.method() === 'PUT' && request.url().includes('/api/agents/')) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ ok: false, error: 'Service unavailable.' }),
+        });
+        return;
+      }
+      await route.continue();
+    };
+    await page.route('**/api/agents/**', offlinePut);
+    steps.push('offline-engaged');
+
+    await fillText(label, 'Book Kyoto hotel (offline edit)', 'offline-edit');
+    await page.getByRole('button', { name: 'Retry save', exact: true }).waitFor({ timeout: 20000 });
+    steps.push('offline-save-failed');
+
+    const draftRetained = await page.evaluate(() => {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (key?.includes('agentDraft') && (localStorage.getItem(key) ?? '').includes('offline edit')) {
+          return true;
+        }
+      }
+      return false;
+    });
+    assert.ok(draftRetained, 'offline draft persisted in localStorage');
+    steps.push('offline-draft-stored');
+
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    // The remounted editor reapplies the stored draft (visible in the
+    // outline) and its save re-fails against the still-unreachable API.
+    await page.getByRole('button', { name: /offline edit\) Tool step/ }).waitFor({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Retry save', exact: true }).waitFor({ timeout: 20000 });
+    steps.push('offline-reload-retained');
+
+    await page.unroute('**/api/agents/**', offlinePut);
+    await client.query('UPDATE agents SET revision = revision + 1 WHERE id = $1', [agentId]);
+    steps.push('online-server-revision-bumped');
+
+    await act(page.getByRole('button', { name: 'Retry save', exact: true }), 'offline-retry');
+    const saveMine = page.getByRole('button', { name: 'Save my version', exact: true });
+    await saveMine.waitFor({ timeout: 20000 });
+    steps.push('offline-conflict-surfaced');
+
+    await act(saveMine, 'offline-overwrite');
+    await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 20000 });
+    steps.push('offline-overwritten-saved');
+
+    const serverAgent = await (await fetch(`${baseUrl}/api/agents/${agentId}`)).json() as {
+      agent?: { manifest?: { workflow?: { nodes?: Array<{ label?: string }> } } };
+    };
+    const bookNode = serverAgent.agent?.manifest?.workflow?.nodes
+      ?.find((node) => node.label?.startsWith('Book Kyoto hotel'));
+    assert.equal(bookNode?.label, 'Book Kyoto hotel (offline edit)', 'server carries the offline edit after reconciliation');
+    steps.push('offline-server-verified');
+  }
+
   // Plan 02: direct canvas editing. Drag the renamed step on the canvas,
   // connect Search -> Book by port (already connected in the template, so
   // publish stays valid), switch views, and drive the palette by keyboard.
@@ -1001,7 +1072,7 @@ async function runBrowserVariant(
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
     report.pageErrors = recorder.pageErrors;
-    const { steps, agentId } = await browserJourney(page, baseUrl, variant);
+    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors);
     report.steps = steps;
 
     const runsResponse = await fetch(`${baseUrl}/api/agents/${agentId}/runs`);
