@@ -108,7 +108,7 @@ describe('studio destinations', () => {
     expect(labDestination('/studio/a/b')).toBe('/workspace');
     expect(labCloseDestination('/studio/abc')).toBe('/studio/abc');
     expect(labCloseDestination('/studio//evil.example')).toBe('/');
-    expect(labDestination('/lab/kept')).toBe('/lab/kept');
+    expect(labDestination('/workspace/kept')).toBe('/workspace/kept');
     expect(labDestination('https://evil.example')).toBe('/workspace');
   });
 });

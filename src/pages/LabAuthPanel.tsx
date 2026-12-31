@@ -258,7 +258,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
     setError('');
     // An explicit brief/starter starts a new project; an empty CTA on a project deep link resumes it.
-    navigate('/signup', !trimmedBrief && destination !== '/workspace' && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
+    navigate('/signup', !trimmedBrief && destination !== '/workspace' ? { state: { returnTo: destination } } : undefined);
   }
 
   async function submitEmailPassword(emailValue: string, passwordValue: string) {

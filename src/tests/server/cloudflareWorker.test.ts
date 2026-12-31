@@ -20,10 +20,9 @@ describe('Cloudflare workspace routing', () => {
     expect((assetFetch.mock.calls[0][0] as Request).url).toBe('https://www.example.com/workspace/index.html');
     expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
     expect(response.headers.get('cache-control')).toContain('no-store');
-    // Stage-1 legacy alias: /lab permanently redirects to /workspace.
-    const legacy = await worker.fetch(new Request('https://www.example.com/lab'), env());
-    expect(legacy.status).toBe(308);
-    expect(legacy.headers.get('location')).toBe('/workspace');
+    // Stage-2: the /lab alias is removed and answers 404.
+    const retired = await worker.fetch(new Request('https://www.example.com/lab'), env());
+    expect(retired.status).toBe(404);
   });
 
   it('serves public HTML with indexable headers and preserves static files', async () => {

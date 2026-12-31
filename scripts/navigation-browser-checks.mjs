@@ -104,7 +104,7 @@ async function casing(page, base) {
   await page.getByRole('dialog').waitFor();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const signup = await page.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, title: document.querySelector('.lab-auth-dialog h2')?.textContent, chrome: Boolean(document.querySelector('.lab-legal-header')), focus: document.activeElement === document.querySelector('.lab-auth-close') }));
-  const nested = await go(page, base, '/lab/id/extra');
+  const nested = await go(page, base, '/workspace/id/extra');
   await page.getByRole('heading', { name: 'This canvas is empty.' }).waitFor();
   const unknown = await page.evaluate(() => ({ header: Boolean(document.querySelector('.lab-legal-header')), footer: Boolean(document.querySelector('.beam-wordmark-footer')) }));
   return { status: response?.status(), signup, nestedStatus: nested?.status(), unknown };

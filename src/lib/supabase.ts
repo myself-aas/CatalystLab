@@ -36,7 +36,7 @@ function errorCode(error: unknown): string {
 export function authCallbackUrl(destination: unknown = '/workspace', popupFlow?: string): string {
   const url = new URL('/login', window.location.origin);
   const target = labDestination(destination);
-  if (target !== '/workspace' && target !== '/lab') url.searchParams.set('returnTo', target);
+  if (target !== '/workspace') url.searchParams.set('returnTo', target);
   if (popupFlow) url.searchParams.set('authPopup', popupFlow);
   return url.toString();
 }

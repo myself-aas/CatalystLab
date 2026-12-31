@@ -301,7 +301,7 @@ describe('authentication routing', () => {
 
   it('keeps a recovery callback on the password form until an update succeeds', async () => {
     redirectResult.mockResolvedValue({ id: 'recovery-user' } as User);
-    render(<MemoryRouter initialEntries={['/login?code=recovery&authAction=recovery&returnTo=%2Flab%2Fproject-one']}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Recovered project</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/login?code=recovery&authAction=recovery&returnTo=%2Fworkspace%2Fproject-one']}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Recovered project</p>} /></Routes></MemoryRouter>);
     expect(await screen.findByRole('heading', { name: 'Choose a new password.' })).toBeInTheDocument();
     expect(screen.queryByText('Recovered project')).not.toBeInTheDocument();
     input('password', 'password123');
@@ -367,20 +367,20 @@ describe('authentication routing', () => {
 
   it.each(['/login', '/signup'])('uses a direct Google redirect on mobile for %s', async (path) => {
     prefersRedirect.mockReturnValue(true);
-    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/workspace/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/lab/project-one'));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/workspace/project-one'));
     expect(oauth).not.toHaveBeenCalled();
-    expect(googleRedirectDestination()).toBe('/lab/project-one');
+    expect(googleRedirectDestination()).toBe('/workspace/project-one');
   });
 
   it.each(['/login', '/signup'])('falls back to a Google redirect on %s when popups are blocked', async (path) => {
     oauth.mockRejectedValue({ code: 'popup_blocked' });
-    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/workspace/project-one' } }]}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(redirect).toHaveBeenCalledOnce());
-    expect(googleRedirectDestination()).toBe('/lab/project-one');
-    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: path, state: { returnTo: '/lab/project-one' } });
+    expect(googleRedirectDestination()).toBe('/workspace/project-one');
+    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: path, state: { returnTo: '/workspace/project-one' } });
   });
 
   it.each(['/login', '/signup'])('uses GitHub for both existing and new accounts on %s', async (path) => {
@@ -393,20 +393,20 @@ describe('authentication routing', () => {
 
   it.each(['/login', '/signup'])('uses a direct GitHub redirect on mobile for %s', async (path) => {
     prefersRedirect.mockReturnValue(true);
-    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[{ pathname: path, state: { returnTo: '/workspace/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/lab/project-one'));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/workspace/project-one'));
     expect(oauth).not.toHaveBeenCalled();
-    expect(oauthRedirectDestination()).toBe('/lab/project-one');
+    expect(oauthRedirectDestination()).toBe('/workspace/project-one');
     expect(oauthRedirectProvider()).toBe('github');
   });
 
   it('falls back to a GitHub redirect when popups are blocked', async () => {
     oauth.mockRejectedValue({ code: 'popup_blocked' });
-    render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: '/lab/project-one' } }]}><LocationProbe /><Routes><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[{ pathname: '/signup', state: { returnTo: '/workspace/project-one' } }]}><LocationProbe /><Routes><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/lab/project-one'));
-    expect(oauthRedirectDestination()).toBe('/lab/project-one');
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('github', '/workspace/project-one'));
+    expect(oauthRedirectDestination()).toBe('/workspace/project-one');
     expect(oauthRedirectProvider()).toBe('github');
   });
 
@@ -420,18 +420,18 @@ describe('authentication routing', () => {
   });
 
   it('completes a GitHub redirect and restores its safe project destination', async () => {
-    rememberOAuthRedirectDestination('/lab/project-one', 'sign-up', 'github');
+    rememberOAuthRedirectDestination('/workspace/project-one', 'sign-up', 'github');
     redirectResult.mockResolvedValue({ id: 'github-user' } as User);
-    render(<MemoryRouter initialEntries={['/login']}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/login']}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
     expect(redirectResult).toHaveBeenCalledOnce();
     expect(oauthRedirectDestination()).toBeNull();
     expect(oauthRedirectProvider()).toBeNull();
-    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/lab/project-one', state: null });
+    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/workspace/project-one', state: null });
   });
 
   it('reports an unfinished GitHub redirect with GitHub copy and no stale state', async () => {
-    rememberOAuthRedirectDestination('/lab/project-one', 'sign-in', 'github');
+    rememberOAuthRedirectDestination('/workspace/project-one', 'sign-in', 'github');
     renderAuth('/login');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('GitHub sign-in did not finish'));
     expect(oauthRedirectDestination()).toBeNull();
@@ -439,13 +439,13 @@ describe('authentication routing', () => {
   });
 
   it('completes a Google redirect and restores its safe project destination', async () => {
-    rememberGoogleRedirectDestination('/lab/project-one');
+    rememberGoogleRedirectDestination('/workspace/project-one');
     redirectResult.mockResolvedValue({ id: 'google-user' } as User);
-    render(<MemoryRouter initialEntries={['/login']}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/login']}><LocationProbe /><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
     expect(redirectResult).toHaveBeenCalledOnce();
     expect(googleRedirectDestination()).toBeNull();
-    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/lab/project-one', state: null });
+    expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/workspace/project-one', state: null });
   });
 
   it('checks Google redirect results even when the destination marker is missing', async () => {
@@ -456,7 +456,7 @@ describe('authentication routing', () => {
   });
 
   it('waits for the Google redirect result before navigating an observed user', async () => {
-    rememberGoogleRedirectDestination('/lab/project-one');
+    rememberGoogleRedirectDestination('/workspace/project-one');
     subscribe.mockImplementation((listener) => { listener({ id: 'google-user' } as User); return () => undefined; });
     redirectResult.mockRejectedValue({ code: 'validation_failed' });
     renderAuth('/login');
@@ -465,15 +465,15 @@ describe('authentication routing', () => {
   });
 
   it('navigates an observed user if Supabase already consumed the redirect result', async () => {
-    rememberGoogleRedirectDestination('/lab/project-one');
+    rememberGoogleRedirectDestination('/workspace/project-one');
     subscribe.mockImplementation((listener) => { listener({ id: 'google-user' } as User); return () => undefined; });
-    render(<MemoryRouter initialEntries={['/signup']}><Routes><Route path="/signup" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/signup']}><Routes><Route path="/signup" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
     expect(googleRedirectDestination()).toBeNull();
   });
 
   it('surfaces a Google redirect failure and clears the pending destination', async () => {
-    rememberGoogleRedirectDestination('/lab/project-one');
+    rememberGoogleRedirectDestination('/workspace/project-one');
     redirectResult.mockRejectedValue({ code: 'validation_failed' });
     renderAuth('/signup');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Sign-in failed'));
@@ -482,7 +482,7 @@ describe('authentication routing', () => {
   });
 
   it('reports an unfinished Google redirect without leaving stale state', async () => {
-    rememberGoogleRedirectDestination('/lab/project-one');
+    rememberGoogleRedirectDestination('/workspace/project-one');
     renderAuth('/login');
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Google sign-in did not finish'));
     expect(googleRedirectDestination()).toBeNull();
@@ -517,7 +517,7 @@ describe('authentication routing', () => {
 
   it('restores a deep link from the safe callback query when email confirmation completes', async () => {
     redirectResult.mockResolvedValue({ id: 'confirmed-user' } as User);
-    render(<MemoryRouter initialEntries={['/login?code=confirmation&returnTo=%2Flab%2Fproject-one']}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/login?code=confirmation&returnTo=%2Fworkspace%2Fproject-one']}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
   });
 
@@ -528,7 +528,7 @@ describe('authentication routing', () => {
 
   it('preserves a safe project deep link after authentication', async () => {
     subscribe.mockImplementation((listener) => { listener({ id: 'owner' } as User); return () => undefined; });
-    render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/workspace/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
   });
 
@@ -552,7 +552,7 @@ describe('authentication routing', () => {
   });
 
   it('uses a safe explicit return destination and rejects external close destinations', async () => {
-    const first = render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/lab/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/lab/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
+    const first = render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: '/workspace/project-one' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/workspace/:id" element={<p>Project destination</p>} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Close sign in' }));
     await waitFor(() => expect(screen.getByText('Project destination')).toBeInTheDocument());
     first.unmount();
@@ -562,11 +562,11 @@ describe('authentication routing', () => {
   });
 
   it.each([
-    ['/lab/project-one', '/lab/project-one'],
+    ['/workspace/project-one', '/workspace/project-one'],
     [undefined, '/workspace'],
     ['https://example.test', '/workspace'],
   ])('opens the header account action and preserves a safe destination through both modes (%s)', async (returnTo, expected) => {
-    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('link', { name: 'Try now' }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/login', state: { returnTo: expected } }));
     expect(screen.getByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
@@ -581,15 +581,15 @@ describe('authentication routing', () => {
   });
 
   it('preserves a project return destination for an empty landing CTA and close', async () => {
-    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo="/lab/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
-    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: { returnTo: '/lab/project-one' } }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: { returnTo: '/workspace/project-one' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Close sign up' }));
-    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/lab/project-one', state: null }));
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/workspace/project-one', state: null }));
   });
 
   it('keeps an explicit brief or starter as a new-project action', async () => {
-    render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo="/lab/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace/project-one']}><LocationProbe /><Routes><Route path="/workspace/:id" element={<LabAuthPanel returnTo="/workspace/project-one" />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.change(screen.getByLabelText(/what are you building/i), { target: { value: 'A new project' } });
     fireEvent.click(screen.getByRole('button', { name: /start a project/i }));
     await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', state: null }));
