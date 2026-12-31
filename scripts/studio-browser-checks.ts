@@ -409,7 +409,7 @@ async function browserJourney(
     await page.keyboard.press('Control+Enter');
     steps.push('composer-ctrl-enter-submit');
   } else {
-    await act(page.getByRole('button', { name: 'Create agent' }), 'prompt-build-draft');
+    await act(promptPanel.getByRole('button', { name: 'Create agent', exact: true }), 'prompt-build-draft');
   }
   const promptPreview = page.getByRole('region', { name: 'Compiled draft preview', exact: true });
   await promptPreview.waitFor({ timeout: 20000 });
