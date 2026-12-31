@@ -7,6 +7,7 @@ import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
 import { OutlineEditor } from './OutlineEditor';
 import { RunPanel } from './RunPanel';
+import { DependencyView, MindMapView, TreeView } from './StudioViews';
 import { useAgentDraft } from './useAgentDraft';
 import { VersionPanel } from './VersionPanel';
 
@@ -16,6 +17,13 @@ interface RunDetailResponse { ok: boolean; run: RunDetail }
 
 type StudioPanel = 'outline' | 'inspector' | 'run';
 const STUDIO_PANELS: readonly StudioPanel[] = ['outline', 'inspector', 'run'];
+type StudioView = 'canvas' | 'tree' | 'dependencies' | 'mindmap';
+const STUDIO_VIEWS: readonly { id: StudioView; label: string }[] = [
+  { id: 'canvas', label: 'Canvas' },
+  { id: 'tree', label: 'Tree' },
+  { id: 'dependencies', label: 'Dependencies' },
+  { id: 'mindmap', label: 'Mind map' },
+];
 const PANEL_LABELS: Record<StudioPanel, string> = { outline: 'Outline', inspector: 'Inspector', run: 'Run' };
 const NARROW_STUDIO_QUERY = '(max-width: 900px)';
 
@@ -51,6 +59,7 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   const draft = useAgentDraft(owner, agent);
   const narrow = useNarrowStudio();
   const [panel, setPanel] = useState<StudioPanel>('outline');
+  const [studioView, setStudioView] = useState<StudioView>('canvas');
   const panelTabs = useRef<Partial<Record<StudioPanel, HTMLButtonElement | null>>>({});
   const [runId, setRunId] = useState<string | null>(null);
   const [tabVisible, setTabVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
@@ -89,11 +98,35 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
 
   const saveText = draft.save.status === 'saved' ? 'Saved' : draft.save.status === 'saving' ? 'Saving changes…' : 'Could not save';
 
+  const viewSwitcher = (
+    <div className="studio-view-switcher" role="group" aria-label="Studio view">
+      {STUDIO_VIEWS.map((view) => (
+        <button
+          key={view.id}
+          type="button"
+          aria-pressed={studioView === view.id}
+          onClick={() => setStudioView(view.id)}
+        >
+          {view.label}
+        </button>
+      ))}
+    </div>
+  );
+  const primaryView = studioView === 'canvas' ? (
+    <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
+      <GraphView draft={draft} run={run} />
+    </Suspense>
+  ) : studioView === 'tree' ? (
+    <TreeView draft={draft} />
+  ) : studioView === 'dependencies' ? (
+    <DependencyView draft={draft} />
+  ) : (
+    <MindMapView draft={draft} />
+  );
   const outlinePanel = (
     <>
-      <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
-        <GraphView draft={draft} run={run} />
-      </Suspense>
+      {viewSwitcher}
+      {primaryView}
       <OutlineEditor draft={draft} />
     </>
   );

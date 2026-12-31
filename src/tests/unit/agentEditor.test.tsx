@@ -414,3 +414,38 @@ describe('studio canvas port connections', () => {
     expect(server.putCalls).toHaveLength(0);
   });
 });
+
+describe('studio views', () => {
+  it('tree view selects the same node as the outline', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tree' }));
+
+    const tree = await screen.findByRole('region', { name: 'Workflow tree' });
+    const ticket = within(tree).getByRole('button', { name: /Create ticket Tool step If approved/ });
+    fireEvent.click(ticket);
+    await waitFor(() => expect(outlineRow('ticket')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('dependency view lists upstream and downstream steps and selects on click', async () => {
+    renderEditor();
+    await selectDraftRow();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dependencies' }));
+
+    const dependencies = await screen.findByRole('region', { name: 'Dependencies' });
+    const downstream = within(dependencies).getByRole('button', { name: /Approve ticket/ });
+    expect(within(dependencies).getByRole('button', { name: /Search knowledge base/ })).toBeInTheDocument();
+    fireEvent.click(downstream);
+    await waitFor(() => expect(outlineRow('approve')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('mind map shows the trigger branch with every reachable step', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Mind map' }));
+
+    const mindMap = await screen.findByRole('region', { name: 'Mind map' });
+    expect(within(mindMap).getByText('Support question')).toBeInTheDocument();
+    expect(within(mindMap).queryByText('Unconnected')).toBeNull();
+    fireEvent.click(within(mindMap).getByRole('button', { name: 'No ticket' }));
+    await waitFor(() => expect(outlineRow('no-ticket')).toHaveAttribute('aria-pressed', 'true'));
+  });
+});
