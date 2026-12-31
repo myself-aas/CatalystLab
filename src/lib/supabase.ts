@@ -33,10 +33,10 @@ function errorCode(error: unknown): string {
 }
 
 /** The application owns its callback route; never use an arbitrary redirect supplied by a caller. */
-export function authCallbackUrl(destination: unknown = '/lab', popupFlow?: string): string {
+export function authCallbackUrl(destination: unknown = '/workspace', popupFlow?: string): string {
   const url = new URL('/login', window.location.origin);
   const target = labDestination(destination);
-  if (target !== '/lab') url.searchParams.set('returnTo', target);
+  if (target !== '/workspace' && target !== '/lab') url.searchParams.set('returnTo', target);
   if (popupFlow) url.searchParams.set('authPopup', popupFlow);
   return url.toString();
 }
@@ -150,7 +150,7 @@ export async function signInWithEmail(email: string, password: string): Promise<
 }
 
 /** Supabase returns a user without a session when email confirmation is required. */
-export async function signUpWithEmail(email: string, password: string, name = '', destination: unknown = '/lab'): Promise<EmailSignUpResult> {
+export async function signUpWithEmail(email: string, password: string, name = '', destination: unknown = '/workspace'): Promise<EmailSignUpResult> {
   const displayName = name.trim();
   const { data, error } = await requireClient().signUp({
     email: email.trim(), password,
@@ -160,7 +160,7 @@ export async function signUpWithEmail(email: string, password: string, name = ''
   return data.session?.user && !data.session.user.is_anonymous ? 'signed-in' : 'confirmation-required';
 }
 
-export async function resendSignupConfirmation(email: string, destination: unknown = '/lab'): Promise<void> {
+export async function resendSignupConfirmation(email: string, destination: unknown = '/workspace'): Promise<void> {
   const { error } = await requireClient().resend({ type: 'signup', email: email.trim(), options: { emailRedirectTo: signupCallbackUrl(destination) } });
   if (error) throw error;
 }
@@ -174,7 +174,7 @@ export async function resendSignupConfirmation(email: string, destination: unkno
  * The redirect is the existing /login callback on this app's own origin with the
  * destination sanitized by labDestination — never a caller-supplied URL.
  */
-export async function sendEmailOtp(email: string, destination: unknown = '/lab'): Promise<void> {
+export async function sendEmailOtp(email: string, destination: unknown = '/workspace'): Promise<void> {
   const { error } = await requireClient().signInWithOtp({
     email: email.trim(),
     options: { emailRedirectTo: authCallbackUrl(destination), shouldCreateUser: true },
@@ -188,7 +188,7 @@ export async function verifyEmailOtp(email: string, token: string): Promise<void
   if (!data.session?.user || data.session.user.is_anonymous) throw authFailure('session_missing', 'Sign-in did not finish. Please try again.');
 }
 
-export async function requestPasswordReset(email: string, destination: unknown = '/lab'): Promise<void> {
+export async function requestPasswordReset(email: string, destination: unknown = '/workspace'): Promise<void> {
   const redirect = new URL(authCallbackUrl(destination));
   redirect.searchParams.set('authAction', 'recovery');
   const { error } = await requireClient().resetPasswordForEmail(email.trim(), { redirectTo: redirect.toString() });
@@ -230,21 +230,21 @@ async function providerOAuthUrl(provider: OAuthProvider, destination: unknown, p
   return url.toString();
 }
 
-export async function redirectToOAuthProvider(provider: OAuthProvider, destination: unknown = '/lab'): Promise<void> {
+export async function redirectToOAuthProvider(provider: OAuthProvider, destination: unknown = '/workspace'): Promise<void> {
   const url = await providerOAuthUrl(provider, destination);
   window.location.assign(url);
 }
 
-export async function redirectToGoogle(destination: unknown = '/lab'): Promise<void> {
+export async function redirectToGoogle(destination: unknown = '/workspace'): Promise<void> {
   return redirectToOAuthProvider('google', destination);
 }
 
-export async function redirectToGitHub(destination: unknown = '/lab'): Promise<void> {
+export async function redirectToGitHub(destination: unknown = '/workspace'): Promise<void> {
   return redirectToOAuthProvider('github', destination);
 }
 
 /** The panel opens a blank popup synchronously to preserve user activation, then supplies it here. */
-export async function signInWithOAuthProvider(provider: OAuthProvider, destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+export async function signInWithOAuthProvider(provider: OAuthProvider, destination: unknown = '/workspace', popup?: Window | null): Promise<void> {
   const label = OAUTH_PROVIDER_LABELS[provider];
   const opened = popup === undefined ? window.open('about:blank', '_blank') : popup;
   if (!opened) throw authFailure('popup_blocked', `The browser blocked the ${label} sign-in window.`);
@@ -287,11 +287,11 @@ export async function signInWithOAuthProvider(provider: OAuthProvider, destinati
   }
 }
 
-export async function signInWithGoogle(destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+export async function signInWithGoogle(destination: unknown = '/workspace', popup?: Window | null): Promise<void> {
   return signInWithOAuthProvider('google', destination, popup);
 }
 
-export async function signInWithGitHub(destination: unknown = '/lab', popup?: Window | null): Promise<void> {
+export async function signInWithGitHub(destination: unknown = '/workspace', popup?: Window | null): Promise<void> {
   return signInWithOAuthProvider('github', destination, popup);
 }
 

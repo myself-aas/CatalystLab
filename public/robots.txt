@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /workspace$
+Disallow: /workspace/
 Disallow: /lab$
 Disallow: /lab/
 Disallow: /login
@@ -12,6 +14,8 @@ Disallow: /404
 
 User-agent: Mediapartners-Google
 Allow: /
+Disallow: /workspace$
+Disallow: /workspace/
 Disallow: /lab$
 Disallow: /lab/
 Disallow: /login

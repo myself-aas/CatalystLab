@@ -180,7 +180,7 @@ export function ConversationPage() {
         }
         headerActions={
           <Link
-            to="/lab"
+            to="/workspace"
             className="chatcn-focus chatcn-text-13 rounded-lg text-chatcn-fg-muted hover:text-chatcn-fg"
           >
             ← Workspace

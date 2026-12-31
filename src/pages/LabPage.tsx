@@ -30,18 +30,18 @@ export function LabPage() {
   const { projectId } = useParams();
   const returnToProjects = useCallback(() => {
     if (openedFromProjects(state)) navigate(-1);
-    else navigate('/lab', { replace: true });
+    else navigate('/workspace', { replace: true });
   }, [navigate, state]);
   const supabaseEnabled = isSupabaseConfigured();
   const { user: supabaseUser, ready: supabaseReady } = useSupabaseUser();
   const signedIn = supabaseUser !== null;
   const owner = supabaseUser?.id;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
-    owner ? ['/api/lab/projects', owner] as const : null,
+    owner ? ['/api/workspace/projects', owner] as const : null,
     ([url]) => labFetcher<ProjectsResponse>(url),
   );
   const { data: selectedResponse, error: projectError, isLoading: projectLoading, mutate: mutateProject } = useSWR<ProjectResponse>(
-    owner && projectId ? [`/api/lab/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
+    owner && projectId ? [`/api/workspace/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
     ([url]) => labFetcher<ProjectResponse>(url),
   );
   const { data: agentCapabilities } = useSWR<AgentCapabilitiesResponse>(
@@ -53,7 +53,7 @@ export function LabPage() {
     title: publicHome ? PUBLIC_ROUTES[0].title : 'Workspace',
     pageTitle: publicHome ? PUBLIC_ROUTES[0].title : undefined,
     description: publicHome ? PUBLIC_ROUTES[0].description : 'Private account workspace for CatalystLab projects.',
-    canonicalPath: publicHome ? '/' : '/lab',
+    canonicalPath: publicHome ? '/' : '/workspace',
     robots: publicHome ? 'index, follow' : 'noindex, nofollow',
   });
 
@@ -95,7 +95,7 @@ export function LabPage() {
       const files = normalizedBrief
         ? { ...starterFiles, '/README.md': `# ${projectName}\n\n${normalizedBrief}\n\nThis ready-to-use starter is yours to edit and preview.` }
         : starterFiles;
-      const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', {
+      const response = await labMutation<ProjectResponse>('/api/workspace/projects', 'POST', {
         name: projectName || 'Untitled React app',
         framework: 'react-vite',
         files,
@@ -108,7 +108,7 @@ export function LabPage() {
       }
       setPendingBrief('');
       await mutateList();
-      navigate(`/lab/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
+      navigate(`/workspace/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Project could not be created.');
     } finally {
@@ -126,7 +126,7 @@ export function LabPage() {
     setDeletingId(id);
     setPageError('');
     try {
-      await labMutation<void>(`/api/lab/projects/${encodeURIComponent(id)}`, 'DELETE');
+      await labMutation<void>(`/api/workspace/projects/${encodeURIComponent(id)}`, 'DELETE');
       if (owner) clearProjectDraft(owner, id);
       await mutateList();
       setConfirmDeleteId(null);
@@ -143,9 +143,9 @@ export function LabPage() {
     setPageError('');
     try {
       const projectData = await importProjectArchive(file);
-      const response = await labMutation<ProjectResponse>('/api/lab/projects', 'POST', { ...projectData, source: 'import' });
+      const response = await labMutation<ProjectResponse>('/api/workspace/projects', 'POST', { ...projectData, source: 'import' });
       await mutateList();
-      navigate(`/lab/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
+      navigate(`/workspace/${encodeURIComponent(response.project.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Archive could not be imported.');
     } finally {
@@ -159,7 +159,7 @@ export function LabPage() {
     try {
       const remix = await remixProject(projectId);
       await mutateList();
-      navigate(`/lab/${encodeURIComponent(remix.id)}`, { state: PROJECTS_ORIGIN_STATE });
+      navigate(`/workspace/${encodeURIComponent(remix.id)}`, { state: PROJECTS_ORIGIN_STATE });
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Project could not be remixed.');
     } finally {
@@ -170,7 +170,7 @@ export function LabPage() {
   async function exportExistingProject(projectId: string) {
     setPageError('');
     try {
-      const response = await labFetcher<ProjectResponse>(`/api/lab/projects/${encodeURIComponent(projectId)}`);
+      const response = await labFetcher<ProjectResponse>(`/api/workspace/projects/${encodeURIComponent(projectId)}`);
       const archive = await exportProjectArchive(response.project);
       const objectUrl = URL.createObjectURL(archive);
       const link = document.createElement('a');
@@ -209,7 +209,7 @@ export function LabPage() {
     return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
-  if (!supabaseUser) return <LabAuthPanel returnTo={projectId ? `/lab/${encodeURIComponent(projectId)}` : '/lab'} />;
+  if (!supabaseUser) return <LabAuthPanel returnTo={projectId ? `/workspace/${encodeURIComponent(projectId)}` : '/workspace'} />;
 
   if (projectId) {
     if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
@@ -240,7 +240,7 @@ export function LabPage() {
   return (
     <div className="lab-home">
       <header className="lab-home-header">
-        <Link className="lab-brand" to="/lab">
+        <Link className="lab-brand" to="/workspace">
           <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
           <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
         </Link>
@@ -308,7 +308,7 @@ export function LabPage() {
           <div className="lab-project-grid">
             {projects.map((item) => (
               <article key={item.id} className="lab-project-card-shell lab-project-card-wrap">
-                <Link className="lab-project-card" to={`/lab/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
+                <Link className="lab-project-card" to={`/workspace/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
                   <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / SANDPACK</span></span>
                   <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><LabIcon name="arrow_forward" /></span>
                 </Link>

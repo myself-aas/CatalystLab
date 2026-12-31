@@ -9,7 +9,7 @@ export const labAuthOwnerAliases = pgTable('lab_auth_owner_aliases', {
 });
 
 export const labProjects = pgTable(
-  'lab_projects',
+  'projects', // Stage 1: physical rename from lab_projects (see 006_workspace_projects.sql); export name labProjects kept until Stage 2
   {
     id: text('id').primaryKey(),
     userId: text('user_id').notNull(),
@@ -20,7 +20,7 @@ export const labProjects = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('lab_projects_user_updated_at_idx').on(table.userId, table.updatedAt)],
+  (table) => [index('projects_user_updated_at_idx').on(table.userId, table.updatedAt)],
 );
 
 export type LabProjectRevisionSource = 'manual' | 'ai' | 'restore' | 'import';

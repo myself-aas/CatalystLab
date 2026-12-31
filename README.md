@@ -1,6 +1,6 @@
 # CatalystLab Build Space
 
-CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/lab` is the account workspace. Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
+CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/workspace` is the account workspace (legacy `/lab` URLs redirect there). Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
 
 ## Framework support
 

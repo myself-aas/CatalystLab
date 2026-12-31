@@ -147,7 +147,7 @@ export function createApp(): Promise<express.Express> {
 
   // Supabase holds the browser session; project requests send its access token
   // as a Bearer header (see labApi.ts). The retired /api/auth routes stay 404.
-  app.use('/api/lab', createLabRouter());
+  app.use(['/api/workspace', '/api/lab'], createLabRouter()); // /api/lab kept one stage as a legacy alias
   app.use('/api/agents', createAgentRouter());
   app.use(express.json({ limit: '24kb' }));
 

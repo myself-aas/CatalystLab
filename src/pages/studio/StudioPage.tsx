@@ -35,7 +35,7 @@ function StudioHeader({ user }: { user: User }) {
         <span><strong>clab</strong>{' '}<small>AGENT STUDIO</small></span>
       </Link>
       <div className="lab-home-user studio-header-user">
-        <Link className="studio-header-link" to="/lab">Projects</Link>
+        <Link className="studio-header-link" to="/workspace">Projects</Link>
         <span>{displayNameFor(user)}</span>
         <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
       </div>
@@ -99,7 +99,7 @@ export function StudioPage() {
               ? 'Agent Studio is not available on this deployment.'
               : capabilitiesError instanceof Error ? capabilitiesError.message : 'Agent Studio could not be loaded.'}
             </p>
-            <Link className="studio-back-link" to="/lab">Back to your projects</Link>
+            <Link className="studio-back-link" to="/workspace">Back to your projects</Link>
           </div>
         </div>
       </div>

@@ -46,7 +46,7 @@ function isStoredSnapshot(value: unknown): value is ProjectSnapshot {
  */
 export function useProjectAutosave(owner: string, project: LabProject, onSaved: () => void) {
   const key = draftKey(owner, project.id);
-  const url = `/api/lab/projects/${encodeURIComponent(project.id)}`;
+  const url = `/api/workspace/projects/${encodeURIComponent(project.id)}`;
   const latestProject = useRef<LabProject | null>(null);
 
   const load = useCallback(async (): Promise<{ value: ProjectSnapshot; revision: number }> => {
