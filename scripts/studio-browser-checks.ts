@@ -1145,7 +1145,19 @@ async function runBrowserVariant(
     pass(`${name} journey (${steps.join(' → ')})`);
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error);
-    fail(`${name} journey: ${report.error}`);
+    // Browser-specific divergences (e.g. WebKit) are diagnosable only from
+    // CI annotations in this environment, so snapshot the page state and
+    // the recorder into the failure message itself.
+    let diagnostic = ' | page content unavailable';
+    try {
+      const content = await page.content();
+      const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
+      const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] html=${content.replace(/\s+/g, ' ').slice(0, 500)}`;
+    } catch {
+      // Page availability is best-effort in a failure already being reported.
+    }
+    fail(`${name} journey: ${report.error}${diagnostic}`);
   } finally {
     await context.close();
   }
