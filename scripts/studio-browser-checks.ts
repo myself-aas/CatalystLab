@@ -166,11 +166,15 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     return res.sendFile(path.join(clientRoot, 'index.html'));
   });
 
-  const server: Server = app.listen(0, '127.0.0.1');
+  const server: Server = app.listen(0);
   await new Promise<void>((resolve) => { server.once('listening', resolve); });
   const { port } = server.address() as AddressInfo;
+  // `localhost`, not 127.0.0.1: WebKit applies the harness CSP's
+  // upgrade-insecure-requests to numeric loopback (mutating navigations
+  // and subresources toward HTTPS against this plain-HTTP server), while
+  // the named loopback host is treated as potentially trustworthy.
   return {
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl: `http://localhost:${port}`,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
   };
 }
@@ -544,8 +548,12 @@ async function browserJourney(
       page.evaluate(() => {
         const region = document.querySelector('[aria-label="Generated interface preview"]');
         const rect = region?.getBoundingClientRect();
+        const nav = performance.getEntriesByType('navigation')[0];
         return {
           ready: document.readyState,
+          url: location.href,
+          navName: nav?.name ?? null,
+          navRedirects: nav?.redirectCount ?? null,
           rootChildren: document.getElementById('root')?.childElementCount ?? -1,
           regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
           rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
