@@ -432,10 +432,13 @@ interface Recorder {
   pageErrors: string[];
   /** Designed 503/409 resource failures from the Slice C offline leg. */
   agentsApiWriteFailures: string[];
+  /** Failed/HTTP-error asset loads (diagnostic: names the chunk behind a
+   * WebKit "Importing a module script failed" that carries no URL). */
+  failedAssets: string[];
 }
 
 function attachRecorder(page: Page): Recorder {
-  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [] };
+  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [] };
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
     const text = message.text();
@@ -457,6 +460,21 @@ function attachRecorder(page: Page): Recorder {
     if (/content security policy/i.test(text)) recorder.cspViolations.push(text);
   });
   page.on('pageerror', (error) => { recorder.pageErrors.push(String(error)); });
+  page.on('requestfailed', (request) => {
+    if (request.url().includes('/assets/')) {
+      recorder.failedAssets.push(`requestfailed ${request.url().split('/').pop()} :: ${request.failure()?.errorText ?? 'unknown'}`);
+    }
+  });
+  page.on('response', (response) => {
+    const url = response.url();
+    if (!url.includes('/assets/')) return;
+    const type = response.headers()['content-type'] ?? '';
+    if (response.status() >= 400) {
+      recorder.failedAssets.push(`http-${response.status()} ${url.split('/').pop()}`);
+    } else if (url.split('?')[0].endsWith('.js') && !/javascript|ecmascript/.test(type)) {
+      recorder.failedAssets.push(`bad-mime ${url.split('/').pop()} :: ${type}`);
+    }
+  });
   return recorder;
 }
 
@@ -546,7 +564,7 @@ async function browserJourney(
           rootChildren: root?.childElementCount ?? -1,
           reactKeys: root ? Object.getOwnPropertyNames(root).filter((k) => k.includes('react')) : [],
           entryResources: performance.getEntriesByType('resource')
-            .filter((r) => r.name.includes('/assets/index-'))
+            .filter((r) => r.name.includes('/assets/'))
             .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
           regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
           rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
@@ -557,7 +575,8 @@ async function browserJourney(
     ]);
     const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
     const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
-    console.log(`::error::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}]`);
+    const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
+    console.log(`::error::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}]`);
   } catch (probeError) {
     console.log(`::error::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
   }
@@ -1184,7 +1203,8 @@ async function runBrowserVariant(
       ]) as string;
       const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
-      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] html=${html.replace(/\s+/g, ' ')}`;
+      const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] html=${html.replace(/\s+/g, ' ')}`;
     } catch {
       // Page availability is best-effort in a failure already being reported.
     }
