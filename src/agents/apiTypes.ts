@@ -1,5 +1,8 @@
 import type { AgentManifest } from './manifest';
 import type { ManifestIssue } from './checkManifest';
+import type { CompileInput, CompileResult } from './compiler';
+
+export type { CompileInput, CompileResult };
 
 /** JSON shapes shared by the agents API and the studio UI. Dates are ISO strings. */
 export interface AgentSummary {
@@ -56,3 +59,24 @@ export interface RunDetail {
 
 /** A run without its event log (the list endpoint returns the latest 20). */
 export type RunSummary = Omit<RunDetail, 'events'>;
+
+/** `GET /api/agents/capabilities`: simulation mode plus the prompt compiler. */
+export interface CapabilitiesResponse {
+  ok: boolean;
+  mode: 'simulation';
+  compiler: 'deterministic';
+}
+
+/** `POST /api/agents/compile` request body (mirrors `CompileInput`). */
+export interface CompileRequest {
+  prompt: string;
+  base?: AgentManifest;
+  answers?: Record<string, string>;
+  selectionNodeId?: string;
+}
+
+/** `POST /api/agents/compile` response body. */
+export interface CompileResponse {
+  ok: boolean;
+  result: CompileResult;
+}

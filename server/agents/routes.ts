@@ -5,6 +5,7 @@ import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from '../core
 import { getDb as workspaceGetDb } from '../db';
 import { logger } from '../core/logger';
 import { checkManifest } from '../../src/agents/checkManifest';
+import { deterministicCompiler, type AgentCompiler } from '../../src/agents/compiler';
 import { parseManifest, type AgentManifest, type AgentNode } from '../../src/agents/manifest';
 import { AGENT_TEMPLATES } from '../../src/agents/templates';
 import type { AgentDetail, AgentSummary, AgentVersionSummary, RunDetail, RunSummary } from '../../src/agents/apiTypes';
@@ -27,6 +28,8 @@ export interface AgentRouterDependencies {
   getDb?: () => AgentDb;
   enabled?: () => boolean;
   runtime?: Pick<RuntimeDeps, 'model' | 'tools' | 'now'>;
+  /** Prompt-to-agent compiler; deterministic by default, injectable for a live provider later. */
+  compiler?: AgentCompiler;
 }
 
 const createBodySchema = z.strictObject({
@@ -60,6 +63,13 @@ const createRunBodySchema = z.strictObject({
 
 const decisionBodySchema = z.strictObject({
   decision: z.enum(['approved', 'rejected']),
+});
+
+const compileBodySchema = z.strictObject({
+  prompt: z.string().min(1).max(2000),
+  base: z.unknown().optional(),
+  answers: z.record(z.string(), z.string().max(200)).optional(),
+  selectionNodeId: z.string().min(1).max(80).optional(),
 });
 
 function pathParam(req: Request, name: string): string {
@@ -208,6 +218,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     now: dependencies.runtime?.now,
   });
   const currentTime = (): Date => (dependencies.runtime?.now ?? (() => new Date()))();
+  const compiler = dependencies.compiler ?? deterministicCompiler;
 
   // The kill switch comes before authentication and body handling: with the
   // flag off, every agents path is a plain 404 as if the feature did not exist.
@@ -223,7 +234,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
   router.get('/capabilities', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
-    res.json({ ok: true, mode: 'simulation' });
+    res.json({ ok: true, mode: 'simulation', compiler: 'deterministic' });
   });
 
   router.get('/', async (req: Request, res: Response) => {
@@ -264,6 +275,37 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'agent creation');
+    }
+  });
+
+  // Prompt-to-agent compilation. Proposals only: this route reads no agent
+  // rows and writes nothing; applying a proposal stays with POST / (create)
+  // and the revision-checked draft PUT (edit). Registered before '/:id' so
+  // 'compile' can never be captured as an agent id.
+  router.post('/compile', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = compileBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Compile request details are invalid.');
+      return;
+    }
+    let base: AgentManifest | undefined;
+    if (body.data.base !== undefined) {
+      const parsed = parseBodyManifest(res, body.data.base);
+      if (!parsed) return;
+      base = parsed;
+    }
+    try {
+      const result = compiler.compile({
+        prompt: body.data.prompt,
+        base,
+        answers: body.data.answers,
+        selectionNodeId: body.data.selectionNodeId,
+      });
+      res.json({ ok: true, result });
+    } catch (error) {
+      serverError(res, error, 'agent compile');
     }
   });
 

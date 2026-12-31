@@ -90,7 +90,7 @@ describe('agents API', () => {
     expect((await call('/api/agents/capabilities', {}, null)).status).toBe(401);
     const response = await call('/api/agents/capabilities');
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ ok: true, mode: 'simulation' });
+    await expect(response.json()).resolves.toEqual({ ok: true, mode: 'simulation', compiler: 'deterministic' });
   });
 
   it('runs create, save, publish, versions, restore and archive', async () => {
