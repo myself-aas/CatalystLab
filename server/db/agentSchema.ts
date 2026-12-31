@@ -667,3 +667,36 @@ export const deploymentOutbox = pgTable(
     index('deployment_outbox_aggregate_created_at_idx').on(table.aggregateId, table.createdAt),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Plan 09 observability (migration 013). Drizzle mirror of
+// server/db/013_alert_occurrences.sql; the SQL file is authoritative.
+// ---------------------------------------------------------------------------
+
+export type AlertSeverity = 'warning' | 'critical';
+
+export type AlertOccurrenceState = 'firing' | 'acknowledged' | 'resolved';
+
+export const alertOccurrences = pgTable(
+  'alert_occurrences',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    ruleId: text('rule_id').notNull(),
+    severity: text('severity').$type<AlertSeverity>().notNull(),
+    state: text('state').$type<AlertOccurrenceState>().notNull().default('firing'),
+    evidence: jsonb('evidence').$type<Record<string, unknown>>().notNull().default({}),
+    value: numeric('value').notNull(),
+    threshold: numeric('threshold').notNull(),
+    acknowledgedBy: text('acknowledged_by'),
+    acknowledgedAt: timestamp('acknowledged_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_occurrences_agent_created_at_idx').on(table.agentId, table.createdAt),
+    index('alert_occurrences_workspace_state_idx').on(table.workspaceId, table.state),
+  ],
+);
