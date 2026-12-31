@@ -1,0 +1,243 @@
+# CatalystLab master-plan checklist
+
+Status checklist against `docs/CatalystLab Technical Specification.md`, which
+on 2026-12-31 was replaced (owner instruction) by the consolidated
+**CatalystLab Complete Refactoring Master Plan** (consolidation date
+31 December 2026): main plan §§1–13, Appendices 1–11 (source documents), and
+standards annexes A1–A16. Baseline for statuses below: merged `main` at
+`188cff5` (Plans 01–03 delivered, PRs #115–#121).
+
+Legend: `[x]` done with evidence in-tree · `[ ]` todo · `[!]` blocked (reason
+inline). A checked item names its evidence; simulation evidence is never
+recorded as live or staging proof.
+
+## Analysis and recorded decisions
+
+Per annex A1 ("Do not delete or silently supersede any requirement"), the
+replacement is recorded here rather than silently applied:
+
+- **Preservation (verified, not assumed).** The superseded spec's normative
+  text survives inside the new file: Appendix 8 reproduces §§1–11 (including
+  §9 Final release acceptance checklist, §10 GO/NO-GO, §11 instruction) and
+  Appendix 9 reproduces §§12–17 (pentest scope/gates, observability/SLO,
+  runbooks, rollout, rollback, GO/NO-GO addendum). A normalized text diff
+  against the pre-replacement spec shows formatting-only differences
+  (docx heading/table stripping). Nothing normative was lost.
+- **Citation mapping.** Older docs cite the spec as "§N". Those numbers now
+  resolve inside Appendices 8–9 (original numbering intact), not in the new
+  main plan (§9 there is the Testing matrix; §12 is Definition of done).
+  Shipped plan docs (01/02/03) are historical records and are not rewritten.
+- **Decision MP-1 — governing text.** Forward work is governed by the master
+  plan §§1–13 + A1–A16 at the same path. The delivery sequence remains the
+  roadmap's Plans 01–11 (`docs/superpowers/plans/2026-12-31-agent-platform-roadmap.md`),
+  which map onto WS-01…WS-14 and A12 phases below.
+- **Decision MP-2 — acceptance registers retained.** `docs/release/final-acceptance.md`
+  (FA-01…FA-40, built from old §9/§12.3/§17) and `docs/quality/wcag22-aa-matrix.md`
+  stay as the evidence record; `npm run check:acceptance` still gates them.
+  Forward acceptance language is the master plan §9 testing matrix + A13 IDs
+  (mapping at the end of this checklist). Migrating the register itself is a
+  future owner decision, not part of the replacement.
+- **Decision MP-3 — A3 profiles are new scope.** Immutable execution
+  profiles (AgentProfile/AgentProfileVersion pinning) go beyond the shipped
+  immutable `AgentVersion`. Sequencing proposal: schema + ADR before
+  Plan 05 (evaluation comparisons depend on pinned versions), UI under
+  WS-05/A11. Not started.
+- **Decision MP-4 — commerce protocols stay sandbox-only.** A5/A8 pilots
+  (ACP/UCP/AP2/x402/MPP) are disabled-by-default, mock-only, and gated on
+  legal/processor review per A8. The replacement authorizes no live wallet,
+  payment, or commerce module.
+- **Decision MP-5 — authority map (A2) vs shipped reality.** Largely
+  aligned already: Supabase Auth + Postgres (identity, manifests, RLS lab
+  migrations), D1 (control plane/edge metadata), free-tier posture per
+  `BUDGET.md`. Open verify items are listed under WS-01/A2 below; no store
+  is silently re-authoritative.
+- **Known content caveats in the replacement file itself** (retained
+  verbatim on owner instruction): it states a shared-chat source could not
+  be read and a repository audit was pending at consolidation time — both
+  are superseded by in-tree audit records (this checklist, current-state);
+  and it retains a personal chat share URL in §13.
+
+## WS-01 Repository discovery
+
+- [x] Baseline audits, compatibility record, ADRs, data authority and
+  rollback posture — `docs/architecture/current-state.md`, roadmap D1–D7
+  conflicts, `BUDGET.md` ceiling table, `docs/architecture/studio-theme-decision.md`.
+- [ ] A2 formal inventory artifact (`inventory.json`): commit SHA, package
+  manager, build/test scripts, Cloudflare routes/bindings, Supabase
+  tables/RLS/storage, D1 migrations, CI permissions, OAuth callback domains
+  (names only, never secret values).
+- [ ] A2 RLS two-tenant + unauthenticated probe recorded as a test
+  (tenant 404 discipline is shipped for agents API; formalize for all tables).
+- [ ] Separate local/dev/staging/prod environment definitions with seed data;
+  staging remains `[!]` blocked — no hosted environment exists.
+
+## WS-02 Design system and navigation
+
+- [x] Semantic tokens (Sunny Beach palette), token-only theming, studio
+  light/dark/system via token remapping — `check:colors` ratchet 0/0.
+- [x] Authenticated studio chrome: contextual rail areas, inspector split
+  pane (resizable, persisted), command palette, tabbed mobile panels.
+- [ ] Public 72px header vs authenticated compact header split per §7/A11
+  (64px desktop / 56px mobile, 264px drawer / 72px rail) — audit current
+  `StudioHeader`/workspace chrome against these numbers.
+- [ ] Integration Hub and Deployment Center navigation entries (with
+  WS-08/WS-09), workspace selector, breadcrumbs, search, notifications,
+  status footer.
+
+## WS-03 Homepage hero and composer
+
+- [x] Working prompt-composer generation path exists for the vibe-coding
+  workspace (`POST /api/generate`, Workers AI free allocation, refusal
+  telemetry) — related surface, not the master plan's agent composer.
+- [ ] Agent-creation composer per WS-03/§7: 760–880px desktop (180px min),
+  140px mobile, 10 prompt suggestions, model/capability controls,
+  attachment scanning, inline validation, auth handoff with draft
+  preservation (AUTH/IDEMP/OFFLINE tests, §9).
+- [ ] CMP-01…10 gate set defined and executed (source: Appendix 4).
+
+## WS-04 Template marketplace
+
+- [x] Code-registry templates with golden validation (3 shipped:
+  support-triage, hotel-booking, device-telemetry) and scope/approval
+  disclosure on studio cards.
+- [ ] 20-template seed with marketplace search (250–350ms debounce),
+  filters, preview sheet, prerequisites, clone-to-draft (Plan 06,
+  TMP-01…06, source-template immutability).
+
+## WS-05 Agent Studio
+
+- [x] One canonical manifest across canvas/tree/mind-map/outline;
+  typed ports, undo/redo, autosave + conflict handling, keyboard graph
+  editing (Plans 01–02; journey-verified).
+- [x] Deterministic prompt compiler + proposal review (Plan 03 slice).
+- [ ] A3/A11 Profiles UI: profile list, immutable version timeline,
+  vN-vs-vN+1 compare, pinned-run badges, profile selector in composer and
+  Test/Deploy flows.
+- [ ] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
+  landing, if adopted (Appendix 3/5 detail).
+
+## WS-06 Agent conversational editing
+
+- [x] Non-streaming slice: typed proposals, diff + permission-impacting
+  grant visibility, Apply/Reject, server-side revision/schema/grant
+  validation, never silent mutation (Plan 03).
+- [!] Streaming proposals — transport and live model provider deferred
+  until an API host and provider credentials exist (roadmap conflicts 2–3).
+- [ ] Selection-aware commands beyond node targeting (e.g. region/group
+  aware) when grouping becomes data (schema decision, not started).
+
+## WS-07 Generative UI
+
+- [ ] PoC decision: one runtime only — A2UI **or** OpenUI (not both
+  authoritative); Tambo archived-reference only (§11).
+- [ ] Allowlisted, versioned component schema; malformed schema cannot
+  execute code/actions; accessible fallback; stable keys/streaming
+  without focus loss (Plan 07; SCHEMA test).
+
+## WS-08 SaaS and MCP connect-once
+
+- [ ] Provider registry, OAuth grants (PKCE S256, exact-match redirects,
+  state/nonce), encrypted credential references only, refresh/revoke,
+  disconnect cascade (A4; Plan 04).
+- [ ] MCP gateway: discovery, tool schema hashes + drift quarantine,
+  tenant-scoped reuse, per-agent capability grants, SSRF defenses
+  (MCP-01…04 tests).
+- [ ] JWT verification hardening per A4 (fixed issuer/audience, JWKS
+  caching, fail-closed) + AUTH-01…04 negative tests formalized.
+
+## WS-09 Deployment orchestration
+
+- [ ] A9 D1 ledger tables (deployment_jobs/steps/outbox/approvals/
+  installations) via the existing D1 migration directory — illustrative
+  summaries in A9 are explicitly not verbatim SQL.
+- [ ] Adapter contract (§8): describeCapabilities → preflight → plan
+  (immutable hash) → apply → verify → rollback → reconcile; no `Active`
+  without external verification (DEPLOY/VERIFY/ROLLBACK tests).
+- [ ] Website widget, REST/webhook, Docker adapters first (Plan 08);
+  GitHub App, GitLab OAuth, React SDK after.
+
+## WS-10 Evaluation and observability
+
+- [x] Evidence registers, published performance measurements, run traces
+  for simulated runs (`docs/quality/*`, `docs/release/final-acceptance.md`).
+- [ ] Evaluation suites, golden datasets, regression comparison and
+  publish-below-pass-rate refusal (Plan 05; A3 EvaluationComparison).
+- [ ] OpenTelemetry traces/metrics, dashboards, alert routing (Plan 09);
+  old-spec §13 SLO matrix retained in Appendix 9 as the starting proposal.
+
+## WS-11 Security and privacy
+
+- [x] Tenant isolation (cross-workspace 404), tool gateway approval
+  enforcement, CSP, secret hygiene in CI (`scripts/verify-deployment.mjs`,
+  server suites).
+- [!] Independent penetration test + retest — blocked on a hosted staging
+  environment (old §12.3 gates retained in Appendix 9; Plan 11).
+
+## WS-12 Accessibility and responsive
+
+- [x] WCAG 2.2 AA matrix + Chromium journeys (pointer/keyboard/
+  forced-colors/reduced-motion), 320px layouts, ≥24px targets (axe
+  target-size enforced in CI).
+- [!] Manual assistive-technology sessions (NVDA/VoiceOver/TalkBack) —
+  FA-21/FA-22 Blocked; cannot be satisfied by automation alone.
+- [ ] Firefox + WebKit Playwright suites (§9 BROWSER) — CI is Chromium-only today.
+- [ ] 200% zoom / RTL explicit passes named in WS-12 gate.
+
+## WS-13 Performance
+
+- [x] Route bundle ceilings enforced in CI (studio 69/90 kB gzip);
+  sandbox Node-side 25/100/500-node timings published, labelled
+  non-reference.
+- [!] ≥50 fps @ 100 nodes on the recorded reference laptop — not yet
+  measured (no Chromium/reference hardware in sandbox).
+- [ ] Load/soak/spike/fault-injection execution with reports (Plan 10;
+  old §7 profiles retained in Appendix 8).
+
+## WS-14 Release governance
+
+- [x] Feature-flag kill switch + rollback rehearsal evidence (FA-03 Pass);
+  reviewable per-task commits; `check:acceptance` refuses unsupported passes.
+- [!] Staging canary, SBOM/signing, named owner sign-offs — blocked on
+  hosted environment and people (Plan 11; old §§10/15–17 in Appendices 8–9).
+
+## Annexes A2–A13 (cross-cutting remainder)
+
+- [ ] A2: per-domain authority ADR finalized (MP-5 verify items above);
+  outbox for cross-store consistency where WS-09 lands.
+- [ ] A3: AgentProfile/AgentProfileVersion/ProfilePin schema + lifecycle
+  (immutable versions, pinned runs, replay without `latest`, soft delete)
+  + PROFILE-01…04 tests. Highest-priority annex; design ADR first (MP-3).
+- [ ] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
+  after MCP, skills-discovery index behind flag (draft v0.2.0), WebMCP
+  experimental only; robots/sitemap basics already shipped, OpenAPI/
+  Agent Card/metadata endpoints todo (DISC-01…04).
+- [ ] A7: trust-boundary controls implemented per boundary table as each
+  protocol lands (SSRF/DNS-rebinding, schema digest, approval gates).
+- [ ] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
+  PAY-01…04 default-deny tests; live payments require separate legal/
+  processor authorization (MP-4).
+- [ ] A12: phase gates tracked against roadmap Plans 01–11; the
+  PRD/ADR → tests-first → review → dry-run → evidence execution rule is
+  already the working method (Plans 01–03).
+
+## Forward acceptance vocabulary (§9 testing matrix → current evidence)
+
+| ID | Status | Evidence pointer |
+| --- | --- | --- |
+| AUTH | partial | Supabase Auth + verified-owner guards shipped; formal AUTH-0x matrix todo (WS-08) |
+| IDEMP | partial | Revision-checked draft saves + run idempotency shipped; composer double-submit test todo (WS-03) |
+| OFFLINE | partial | Local draft persistence (`useAgentDraft`) shipped; offline reconciliation journey todo |
+| CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
+| SCHEMA | todo | WS-07 generative UI not built |
+| PERM | done | Rejected approval causes no side effect (journey + runtime suites) |
+| MCP | todo | WS-08 not built |
+| TENANT | done | Cross-tenant 404 across agents API (server suites) |
+| DEPLOY / VERIFY | todo | WS-09 not built |
+| ROLLBACK | partial | Flag-off rollback rehearsal (FA-03); deployment rollback with WS-09 |
+| ACCESS | partial | Keyboard journeys done; manual AT blocked [!] |
+| MOBILE | done | 320px audits in CI browser gates |
+| MOTION | done | Reduced-motion + forced-colors variants in CI |
+| BROWSER | partial | Chromium done; Firefox/WebKit todo |
+| PRIVACY | partial | Redaction/no-secret logging tests shipped; analytics minimization with WS-10 |
+| CI | done | Lint/type/unit/E2E/security gates fail build (`npm run ci`) |
+| PERF | partial | Budgets enforced; reference-laptop fps [!] |
