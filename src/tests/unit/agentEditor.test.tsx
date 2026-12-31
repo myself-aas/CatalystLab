@@ -878,7 +878,7 @@ describe('conversational edit panel', () => {
 
     fireEvent.click(toggle);
     expect(screen.queryByLabelText('Describe the change you want')).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(toggle);
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 
   it('names the selected step when one is selected', async () => {
@@ -960,7 +960,7 @@ describe('conversational edit panel', () => {
 
     fireEvent.click(within(preview).getByRole('button', { name: 'Dismiss proposal' }));
     expect(screen.queryByLabelText('Describe the change you want')).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(toggle);
+    await waitFor(() => expect(document.activeElement).toBe(toggle));
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
