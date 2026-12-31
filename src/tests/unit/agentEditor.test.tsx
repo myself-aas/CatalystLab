@@ -696,3 +696,128 @@ describe('prompt creation panel', () => {
     expect(server.createdManifests).toHaveLength(0);
   });
 });
+
+describe('conversational edit panel', () => {
+  it('does not render the toggle without the compiler capability', async () => {
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    expect(screen.queryByRole('button', { name: 'Describe a change' })).not.toBeInTheDocument();
+  });
+
+  it('opens with focus in the prompt and returns focus to the toggle on close', async () => {
+    compilerServer();
+    renderEditor();
+    const toggle = await screen.findByRole('button', { name: 'Describe a change' });
+    fireEvent.click(toggle);
+    const input = await screen.findByLabelText('Describe the change you want');
+    expect(document.activeElement).toBe(input);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggle);
+    expect(screen.queryByLabelText('Describe the change you want')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it('names the selected step when one is selected', async () => {
+    compilerServer();
+    renderEditor();
+    await selectDraftRow();
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    expect(await screen.findByText(/applies to/i)).toHaveTextContent('Draft reply');
+  });
+
+  it('proposes an approval splice, reviews it, and applies it through dispatch', async () => {
+    compilerServer();
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'add an approval step before Create ticket' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+    expect(within(preview).getByText(/deterministic compiler/i)).toBeInTheDocument();
+    expect(within(preview).getByText(/Add.*Approval/)).toBeInTheDocument();
+    expect(within(preview).getByText(/workflow\.nodes\.approval-1/)).toBeInTheDocument();
+    expect(server.compileCalls).toHaveLength(1);
+    expect(server.compileCalls[0].prompt).toBe('add an approval step before Create ticket');
+    expect(server.compileCalls[0].base?.workflow.nodes).toHaveLength(7);
+    expect(server.compileCalls[0].selectionNodeId).toBeUndefined();
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply proposed change' }));
+    await waitFor(() => {
+      expect(outlineLabels().some((label) => label.includes('Approval'))).toBe(true);
+    });
+    // Panel closed after apply; reopening starts clean (no stale proposal).
+    expect(screen.queryByLabelText('Describe the change you want')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    await screen.findByLabelText('Describe the change you want');
+    expect(screen.queryByRole('region', { name: 'Proposed change preview' })).not.toBeInTheDocument();
+  });
+
+  it('blocks Apply and lists issues when the proposal would break the workflow', async () => {
+    compilerServer();
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'remove the approval step' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+    expect(within(preview).getAllByText(/not reachable/i).length).toBeGreaterThan(0);
+    expect(within(preview).getByRole('button', { name: 'Apply proposed change' })).toBeDisabled();
+  });
+
+  it('shows a refusal and leaves the draft untouched', async () => {
+    compilerServer();
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    const before = outlineLabels();
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'make the workflow much faster' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/safe edit/i);
+    expect(outlineLabels()).toEqual(before);
+    expect(server.putCalls).toHaveLength(0);
+  });
+
+  it('dismisses a proposal, closes the panel, and returns focus to the toggle', async () => {
+    compilerServer();
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    const toggle = screen.getByRole('button', { name: 'Describe a change' });
+    fireEvent.click(toggle);
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'rename the agent to Support helper' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+
+    fireEvent.click(within(preview).getByRole('button', { name: 'Dismiss proposal' }));
+    expect(screen.queryByLabelText('Describe the change you want')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('round-trips a tool clarification into a proposal', async () => {
+    compilerServer();
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'add a send email step' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    const choose = await screen.findByLabelText('Which tool should the new step use?');
+    fireEvent.change(choose, { target: { value: 'kb.search' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+    expect(within(preview).getByText(/Search knowledge base/)).toBeInTheDocument();
+    expect(server.compileCalls).toHaveLength(2);
+    expect(server.compileCalls[1].answers).toEqual({ tool: 'kb.search' });
+    expect(server.compileCalls[1].selectionNodeId).toBeUndefined();
+  });
+});

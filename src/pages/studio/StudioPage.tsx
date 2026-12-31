@@ -122,7 +122,11 @@ export function StudioPage() {
               <Link className="studio-back-link" to="/studio">Back to agents</Link>
             </div>
           ) : detailData ? (
-            <AgentEditor owner={user.id} agent={detailData.agent} />
+            <AgentEditor
+              owner={user.id}
+              agent={detailData.agent}
+              compilerEnabled={capabilities.compiler === 'deterministic'}
+            />
           ) : (
             <StudioLoading />
           )}

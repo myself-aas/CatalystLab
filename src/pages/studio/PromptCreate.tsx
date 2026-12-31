@@ -4,6 +4,7 @@ import type { CompileResult, CompileResponse } from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import { workspaceMutation } from '../workspaceApi';
+import { CompilerQuestions } from './CompilerQuestions';
 
 interface CreatedResponse { ok: boolean; agent: { id: string } }
 
@@ -109,27 +110,13 @@ export function PromptCreatePanel() {
           )}
 
           {result.mode === 'clarify' && (
-            <div className="studio-prompt-questions">
-              {result.questions.map((question) => (
-                <div className="studio-field" key={question.id}>
-                  <label htmlFor={`studio-prompt-q-${question.id}`}>{question.text}</label>
-                  <select
-                    id={`studio-prompt-q-${question.id}`}
-                    aria-label={question.text}
-                    value={answers[question.id] ?? ''}
-                    onChange={(event) => setAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
-                  >
-                    <option value="">Choose…</option>
-                    {question.options.map((option) => (
-                      <option key={option.value} value={option.value}>{option.label}</option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-              <button type="button" disabled={!allAnswered || busy} onClick={() => void submit(answers)}>
-                Continue
-              </button>
-            </div>
+            <CompilerQuestions
+              questions={result.questions}
+              answers={answers}
+              onAnswer={(id, value) => setAnswers((current) => ({ ...current, [id]: value }))}
+              onContinue={() => void submit(answers)}
+              continueDisabled={!allAnswered || busy}
+            />
           )}
 
           {result.mode === 'create' && (

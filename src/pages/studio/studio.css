@@ -1371,14 +1371,16 @@
   outline: none;
 }
 
-.studio-prompt-questions {
+.studio-prompt-questions,
+.studio-conversation-questions {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
   align-items: flex-start;
 }
 
-.studio-prompt-questions .studio-field {
+.studio-prompt-questions .studio-field,
+.studio-conversation-questions .studio-field {
   align-self: stretch;
   max-width: 26rem;
 }
