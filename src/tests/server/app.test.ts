@@ -87,18 +87,21 @@ describe('GET /api/health', () => {
 describe('workspace authorization', () => {
   it('fails closed when workspace storage is not configured', async () => {
     await withoutStorageConfiguration(async () => {
-      const [retiredAuth, projects] = await Promise.all([
+      const [retiredAuth, projects, legacyProjects] = await Promise.all([
         fetch(`${baseUrl}/api/auth/get-session`),
+        fetch(`${baseUrl}/api/workspace/projects`),
         fetch(`${baseUrl}/api/lab/projects`),
       ]);
       // The retired session endpoints answer 404; Supabase is client-managed.
       expect(retiredAuth.status).toBe(404);
       expect(projects.status).toBe(503);
+      // Stage-1 legacy alias: /api/lab serves the same router.
+      expect(legacyProjects.status).toBe(503);
     });
   });
 
   it('rejects cross-origin project mutations before auth or database access', async () => {
-    const response = await fetch(`${baseUrl}/api/lab/projects`, {
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { Origin: 'https://untrusted.example', 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'not created', framework: 'react-vite', files: { '/App.js': 'x' } }),
@@ -107,15 +110,15 @@ describe('workspace authorization', () => {
   });
 
   it('rejects non-JSON project mutations', async () => {
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', body: 'not-json' });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', body: 'not-json' });
     expect(response.status).toBe(415);
   });
 
   it('returns client errors for malformed and oversized project JSON', async () => {
-    const malformed = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid' });
+    const malformed = await fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{invalid' });
     expect(malformed.status).toBe(400);
     expect((await malformed.json()).error).toContain('valid JSON');
-    const oversized = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: 'x'.repeat(256 * 1024) }) });
+    const oversized = await fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data: 'x'.repeat(256 * 1024) }) });
     expect(oversized.status).toBe(413);
     expect((await oversized.json()).error).toContain('too large');
   });

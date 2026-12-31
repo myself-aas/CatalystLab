@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS public.lab_project_revisions (
   id text PRIMARY KEY,
-  project_id text NOT NULL REFERENCES public.lab_projects(id) ON DELETE CASCADE,
+  project_id text NOT NULL REFERENCES public.projects(id) ON DELETE CASCADE,
   owner_id text NOT NULL,
   revision integer NOT NULL CHECK (revision > 0),
   name varchar(80) NOT NULL,

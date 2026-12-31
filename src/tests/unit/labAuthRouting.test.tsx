@@ -28,7 +28,7 @@ const prefersRedirect = vi.mocked(prefersGoogleRedirect);
 const popup = { close: vi.fn() } as unknown as Window;
 
 function renderAuth(path = '/login') {
-  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /><Route path="/lab" element={<p>Workspace destination</p>} /></Routes></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/" element={<p>Home destination</p>} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /><Route path="/workspace" element={<p>Workspace destination</p>} /></Routes></MemoryRouter>);
 }
 
 function input(name: string, value: string) {
@@ -147,7 +147,7 @@ describe('authentication routing', () => {
     renderAuth('/login');
     input('email', 'person@example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
-    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/lab'));
+    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/workspace'));
     expect(await screen.findByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
     expect(screen.getByText(/if that email can sign in/i)).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
@@ -196,7 +196,7 @@ describe('authentication routing', () => {
     render(<MemoryRouter initialEntries={[{ pathname: '/login', state: { returnTo: 'https://evil.test/phish' } }]}><Routes><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     input('email', 'person@example.com');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with email code' }));
-    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/lab'));
+    await waitFor(() => expect(sendEmailOtp).toHaveBeenCalledWith('person@example.com', '/workspace'));
   });
 
   it('reveals and hides the password without changing its value', () => {
@@ -279,7 +279,7 @@ describe('authentication routing', () => {
     expect(resend).toBeEnabled();
     fireEvent.click(resend);
     expect(await screen.findByRole('status')).toHaveTextContent('A new confirmation email has been sent');
-    expect(resendSignupConfirmation).toHaveBeenCalledWith('person@example.com', '/lab');
+    expect(resendSignupConfirmation).toHaveBeenCalledWith('person@example.com', '/workspace');
   });
 
   it('offers an email-only password reset and a clear sent state', async () => {
@@ -294,7 +294,7 @@ describe('authentication routing', () => {
     expect(await screen.findByRole('heading', { name: 'Check your email.' })).toBeInTheDocument();
     expect(screen.getByText(/if an account exists/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend reset email' })).toBeDisabled();
-    expect(requestPasswordReset).toHaveBeenCalledWith('person@example.com', '/lab');
+    expect(requestPasswordReset).toHaveBeenCalledWith('person@example.com', '/workspace');
     fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
     expect(screen.getByRole('heading', { name: 'Reset your password.' })).toBeInTheDocument();
   });
@@ -348,20 +348,20 @@ describe('authentication routing', () => {
     input('password', 'password123');
     fireEvent.submit(document.querySelector('form.lab-auth-form')!);
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', '', '/lab');
+    expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', '', '/workspace');
     first.unmount();
 
     renderAuth();
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(oauth).toHaveBeenCalledWith('google', '/lab', popup);
+    expect(oauth).toHaveBeenCalledWith('google', '/workspace', popup);
   });
 
   it.each(['/login', '/signup'])('uses Google for both existing and new accounts on %s', async (path) => {
     renderAuth(path);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(oauth).toHaveBeenCalledWith('google', '/lab', popup);
+    expect(oauth).toHaveBeenCalledWith('google', '/workspace', popup);
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -387,7 +387,7 @@ describe('authentication routing', () => {
     renderAuth(path);
     fireEvent.click(screen.getByRole('button', { name: 'Continue with GitHub' }));
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
-    expect(oauth).toHaveBeenCalledWith('github', '/lab', popup);
+    expect(oauth).toHaveBeenCalledWith('github', '/workspace', popup);
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -511,7 +511,7 @@ describe('authentication routing', () => {
     vi.mocked(window.open).mockReturnValue(null);
     renderAuth('/login');
     fireEvent.click(screen.getByRole('button', { name: 'Continue with Google' }));
-    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/lab'));
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith('google', '/workspace'));
     expect(oauth).not.toHaveBeenCalled();
   });
 
@@ -523,7 +523,7 @@ describe('authentication routing', () => {
 
   it('sanitizes persisted Google redirect destinations', () => {
     rememberGoogleRedirectDestination('https://example.test');
-    expect(googleRedirectDestination()).toBe('/lab');
+    expect(googleRedirectDestination()).toBe('/workspace');
   });
 
   it('preserves a safe project deep link after authentication', async () => {
@@ -563,8 +563,8 @@ describe('authentication routing', () => {
 
   it.each([
     ['/lab/project-one', '/lab/project-one'],
-    [undefined, '/lab'],
-    ['https://example.test', '/lab'],
+    [undefined, '/workspace'],
+    ['https://example.test', '/workspace'],
   ])('opens the header account action and preserves a safe destination through both modes (%s)', async (returnTo, expected) => {
     render(<MemoryRouter initialEntries={['/lab/project-one']}><LocationProbe /><Routes><Route path="/lab/:id" element={<LabAuthPanel returnTo={returnTo} />} /><Route path="/login" element={<AuthPage />} /><Route path="/signup" element={<AuthPage />} /></Routes></MemoryRouter>);
     fireEvent.click(screen.getByRole('link', { name: 'Try now' }));

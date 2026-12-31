@@ -42,7 +42,7 @@ function matches(project: ProjectRow, condition?: SQL): boolean {
   if (!condition) return true;
   const query = dialect.sqlToQuery(condition);
   const fields = { id: 'id', user_id: 'userId', revision: 'revision' } as const;
-  for (const match of query.sql.matchAll(/"lab_projects"\."(id|user_id|revision)"\s*=\s*\$(\d+)/g)) {
+  for (const match of query.sql.matchAll(/"projects"\."(id|user_id|revision)"\s*=\s*\$(\d+)/g)) {
     const field = fields[match[1] as keyof typeof fields];
     if (project[field] !== query.params[Number(match[2]) - 1]) return false;
   }
@@ -155,7 +155,7 @@ beforeAll(async () => {
     resolveUser: async () => activeUserId,
     getDb: () => fakeDb,
   };
-  app.use('/api/lab', createLabRouter(dependencies));
+  app.use('/api/workspace', createLabRouter(dependencies));
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => resolve());
   });
@@ -197,7 +197,7 @@ describe('validateProjectFiles', () => {
 
 describe('owner-scoped project API', () => {
   it('creates, lists, loads, revision-saves and deletes an owned project', async () => {
-    const createResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+    const createResponse = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Starter', framework: 'react-vite', files: { '/App.js': 'export default 1;' } }),
@@ -208,17 +208,17 @@ describe('owner-scoped project API', () => {
     expect(created.userId).toBeUndefined();
     expect(created.revision).toBe(1);
 
-    const listResponse = await fetch(`${baseUrl}/api/lab/projects`);
+    const listResponse = await fetch(`${baseUrl}/api/workspace/projects`);
     expect(listResponse.status).toBe(200);
     const listed = await listResponse.json();
     expect(listed.projects).toHaveLength(1);
     expect(listed.projects[0].files).toBeUndefined();
 
-    const loadedResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`);
+    const loadedResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}`);
     expect(loadedResponse.status).toBe(200);
     expect((await loadedResponse.json()).project.files['/App.js']).toBe('export default 1;');
 
-    const saveResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, {
+    const saveResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Updated', files: { '/App.js': 'export default 2;' }, revision: 1 }),
@@ -228,21 +228,21 @@ describe('owner-scoped project API', () => {
     expect(saved.revision).toBe(2);
     expect(saved.userId).toBeUndefined();
 
-    const conflictResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, {
+    const conflictResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Stale', files: { '/App.js': 'stale' }, revision: 1 }),
     });
     expect(conflictResponse.status).toBe(409);
 
-    const deleteResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, { method: 'DELETE' });
+    const deleteResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}`, { method: 'DELETE' });
     expect(deleteResponse.status).toBe(204);
     expect(storedProjects.size).toBe(0);
   });
 
   it('accepts the same preview host when HTTPS terminates at a proxy', async () => {
     const host = new URL(baseUrl).host;
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `https://${host}` }, body: JSON.stringify({ name: 'Preview', framework: 'react-vite', files: { '/App.js': 'x' } }) });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `https://${host}` }, body: JSON.stringify({ name: 'Preview', framework: 'react-vite', files: { '/App.js': 'x' } }) });
     expect(response.status).toBe(201);
   });
 
@@ -250,7 +250,7 @@ describe('owner-scoped project API', () => {
     const previous = process.env.APP_ORIGIN;
     process.env.APP_ORIGIN = 'https://www.example.com';
     try {
-      const response = await fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://www.example.com', 'X-Forwarded-Host': 'www.example.com', 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ name: 'Proxied', framework: 'react-vite', files: { '/App.js': 'x' } }) });
+      const response = await fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://www.example.com', 'X-Forwarded-Host': 'www.example.com', 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ name: 'Proxied', framework: 'react-vite', files: { '/App.js': 'x' } }) });
       expect(response.status).toBe(201);
     } finally {
       if (previous === undefined) delete process.env.APP_ORIGIN;
@@ -259,14 +259,14 @@ describe('owner-scoped project API', () => {
   });
 
   it('rejects planned frameworks and invalid source before writes', async () => {
-    const nextResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+    const nextResponse = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Next app', framework: 'nextjs', files: { '/App.js': 'x' } }),
     });
     expect(nextResponse.status).toBe(400);
 
-    const invalidFilesResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+    const invalidFilesResponse = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Bad path', framework: 'react-vite', files: { '/../outside.js': 'x' } }),
@@ -289,7 +289,7 @@ describe('owner-scoped project API', () => {
       });
     }
 
-    const response = await fetch(`${baseUrl}/api/lab/projects`, {
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Over quota', framework: 'react-vite', files: { '/App.js': 'x' } }),
@@ -301,13 +301,13 @@ describe('owner-scoped project API', () => {
     for (const id of ['first', 'second']) {
       storedProjects.set(id, { id, userId: activeUserId, name: id, framework: 'react-vite', files: { '/App.js': id }, revision: 1, createdAt: new Date(), updatedAt: new Date() });
     }
-    const response = await fetch(`${baseUrl}/api/lab/projects/second`);
+    const response = await fetch(`${baseUrl}/api/workspace/projects/second`);
     expect((await response.json()).project.name).toBe('second');
-    const saved = await fetch(`${baseUrl}/api/lab/projects/second`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'changed', files: { '/App.js': 'new' }, revision: 1 }) });
+    const saved = await fetch(`${baseUrl}/api/workspace/projects/second`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'changed', files: { '/App.js': 'new' }, revision: 1 }) });
     expect(saved.status).toBe(200);
     expect(storedProjects.get('first')?.name).toBe('first');
     expect(storedProjects.get('second')?.name).toBe('changed');
-    expect((await fetch(`${baseUrl}/api/lab/projects/second`, { method: 'DELETE' })).status).toBe(204);
+    expect((await fetch(`${baseUrl}/api/workspace/projects/second`, { method: 'DELETE' })).status).toBe(204);
     expect(storedProjects.has('first')).toBe(true);
     expect(storedProjects.has('second')).toBe(false);
   });
@@ -316,27 +316,27 @@ describe('owner-scoped project API', () => {
     for (let index = 0; index < 24; index += 1) {
       storedProjects.set(`project-${index}`, { id: `project-${index}`, userId: activeUserId, name: `Project ${index}`, framework: 'react-vite', files: { '/App.js': 'x' }, revision: 1, createdAt: new Date(), updatedAt: new Date() });
     }
-    const results = await Promise.all([1, 2].map((index) => fetch(`${baseUrl}/api/lab/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `Concurrent ${index}`, framework: 'react-vite', files: { '/App.js': 'x' } }) })));
+    const results = await Promise.all([1, 2].map((index) => fetch(`${baseUrl}/api/workspace/projects`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: `Concurrent ${index}`, framework: 'react-vite', files: { '/App.js': 'x' } }) })));
     expect(results.map((response) => response.status).sort()).toEqual([201, 429]);
     expect(storedProjects.size).toBe(25);
   });
 
   it('stores owner-scoped checkpoints on autosave and restores code as a new revision', async () => {
-    const createResponse = await fetch(`${baseUrl}/api/lab/projects`, {
+    const createResponse = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'History project', framework: 'react-vite', files: { '/App.js': 'original' } }),
     });
     const created = (await createResponse.json()).project as ProjectRow;
 
-    const saveResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}`, {
+    const saveResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'History project', files: { '/App.js': 'edited' }, revision: 1, source: 'ai' }),
     });
     expect(saveResponse.status).toBe(200);
 
-    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions`);
+    const historyResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}/revisions`);
     expect(historyResponse.status).toBe(200);
     const history = await historyResponse.json();
     expect(history.revisions.map((revision: { revision: number; source: string; userId?: string }) => ({ revision: revision.revision, source: revision.source, userId: revision.userId }))).toEqual([
@@ -344,7 +344,7 @@ describe('owner-scoped project API', () => {
       { revision: 1, source: 'manual', userId: undefined },
     ]);
 
-    const restoreResponse = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[1].id}/restore`, {
+    const restoreResponse = await fetch(`${baseUrl}/api/workspace/projects/${created.id}/revisions/${history.revisions[1].id}/restore`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedRevision: 2 }),
@@ -356,7 +356,7 @@ describe('owner-scoped project API', () => {
     expect(restored.userId).toBeUndefined();
     expect(storedRevisions.size).toBe(3);
 
-    const staleRestore = await fetch(`${baseUrl}/api/lab/projects/${created.id}/revisions/${history.revisions[0].id}/restore`, {
+    const staleRestore = await fetch(`${baseUrl}/api/workspace/projects/${created.id}/revisions/${history.revisions[0].id}/restore`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedRevision: 2 }),
@@ -365,14 +365,14 @@ describe('owner-scoped project API', () => {
   });
 
   it('labels imported projects as import checkpoints', async () => {
-    const response = await fetch(`${baseUrl}/api/lab/projects`, {
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Imported copy', framework: 'react-vite', files: { '/App.js': 'imported' }, source: 'import' }),
     });
     expect(response.status).toBe(201);
     const project = (await response.json()).project as ProjectRow;
-    const historyResponse = await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions`);
+    const historyResponse = await fetch(`${baseUrl}/api/workspace/projects/${project.id}/revisions`);
     const history = await historyResponse.json();
     expect(history.revisions[0].source).toBe('import');
   });
@@ -383,8 +383,8 @@ describe('owner-scoped project API', () => {
     storedRevisions.set('checkpoint', { id: 'checkpoint', projectId: project.id, ownerId: 'owner-one', revision: 1, name: project.name, files: project.files, source: 'manual', createdAt: new Date() });
     activeUserId = 'owner-two';
 
-    expect((await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions`)).status).toBe(404);
-    const restore = await fetch(`${baseUrl}/api/lab/projects/${project.id}/revisions/checkpoint/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 1 }) });
+    expect((await fetch(`${baseUrl}/api/workspace/projects/${project.id}/revisions`)).status).toBe(404);
+    const restore = await fetch(`${baseUrl}/api/workspace/projects/${project.id}/revisions/checkpoint/restore`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expectedRevision: 1 }) });
     expect(restore.status).toBe(404);
     expect(storedProjects.get(project.id)?.files['/App.js']).toBe('private');
   });
@@ -402,11 +402,11 @@ describe('owner-scoped project API', () => {
     });
     activeUserId = 'owner-two';
 
-    const response = await fetch(`${baseUrl}/api/lab/projects/private-project`);
+    const response = await fetch(`${baseUrl}/api/workspace/projects/private-project`);
     expect(response.status).toBe(404);
-    const update = await fetch(`${baseUrl}/api/lab/projects/private-project`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'stolen', files: { '/App.js': 'x' }, revision: 1 }) });
+    const update = await fetch(`${baseUrl}/api/workspace/projects/private-project`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'stolen', files: { '/App.js': 'x' }, revision: 1 }) });
     expect(update.status).toBe(409);
-    expect((await fetch(`${baseUrl}/api/lab/projects/private-project`, { method: 'DELETE' })).status).toBe(404);
+    expect((await fetch(`${baseUrl}/api/workspace/projects/private-project`, { method: 'DELETE' })).status).toBe(404);
     expect(storedProjects.get('private-project')?.name).toBe('Private');
   });
 });

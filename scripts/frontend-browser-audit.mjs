@@ -16,7 +16,7 @@ const axeSource = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf
 await fs.mkdir(output, { recursive: true });
 
 const publicRoutes = [
-  ['home', '/'], ['lab-guest', '/lab'], ['login', '/login'], ['signup', '/signup'],
+  ['home', '/'], ['lab-guest', '/workspace'], ['login', '/login'], ['signup', '/signup'],
   ['blog', '/blog'], ['article-first', '/blog/first-react-project'], ['article-inspector', '/blog/visual-inspector'],
   ['article-autosave', '/blog/autosave-and-project-privacy'], ['about', '/about'], ['contact', '/contact'],
   ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
@@ -83,10 +83,10 @@ for (const width of [1440, 390, 320, 768]) {
     states.push({ name, route, width, origin: base });
   }
   if (width === 1440 || width === 390) {
-    for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/lab' : '/lab/audit-project', width, origin: base, mock: true });
+    for (const name of ['dashboard', 'workspace', 'history']) states.push({ name, route: name === 'dashboard' ? '/workspace' : '/workspace/audit-project', width, origin: base, mock: true });
     states.push({ name: 'navigation', route: '/', width, origin: base, mock: 'guest' });
   } else if ((ci || process.env.BROWSER_AUDIT_EXTRA_WORKSPACE === '1') && (width === 320 || width === 768)) {
-    states.push({ name: 'workspace', route: '/lab/audit-project', width, origin: base, mock: true });
+    states.push({ name: 'workspace', route: '/workspace/audit-project', width, origin: base, mock: true });
   }
   states.push({ name: 'standalone-chat', route: '/', width, origin: standalone });
   states.push({ name: 'studio-list', route: '/studio', width, origin: base, mock: true, studio: true });
@@ -134,7 +134,7 @@ async function newContext(state) {
   if (state.mock) {
     await context.route(/\/src\/lib\/supabaseConfig\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `export function isSupabaseConfigured(){return true;} export function prefersGoogleRedirect(){return ${state.googleMode === 'mobile'};}` }));
     await context.route(/\/src\/lib\/supabase\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: supabaseMock(state.mock === 'guest', state.googleMode) }));
-    await context.route('**/api/lab/**', async (route) => {
+    await context.route('**/api/workspace/**', async (route) => {
       const url = new URL(route.request().url());
       const payload = url.pathname.endsWith('/revisions') ? { revisions: [revision] } : url.pathname.endsWith('/projects') ? { projects: [project] } : url.pathname.endsWith('/audit-project') ? { project } : { ok: true };
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) });
@@ -501,15 +501,15 @@ if (gate) {
         if (casing?.status !== 200 || casing?.signup?.path !== '/signup' || casing?.signup?.search !== '?source=navigation' || casing?.signup?.hash !== '#main-content' || casing?.signup?.title !== 'Let’s make a first version.' || !casing?.signup?.focus || casing?.signup?.chrome || casing?.nestedStatus !== 404 || !casing?.unknown?.header || !casing?.unknown?.footer) failures.push(`${result.name} ${result.width}: canonical routes or unknown workspace chrome regressed`);
         const guest = navigation.guest;
         const header = guest?.header;
-        if (header?.login?.path !== '/login' || header.login.returnTo !== '/lab/audit-project' || header?.signup?.path !== '/signup' || header.signup.returnTo !== '/lab/audit-project' || header?.signin?.path !== '/login' || header.signin.returnTo !== '/lab/audit-project' || header?.close !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: landing account action lost either mode or its return destination`);
+        if (header?.login?.path !== '/login' || header.login.returnTo !== '/workspace/audit-project' || header?.signup?.path !== '/signup' || header.signup.returnTo !== '/workspace/audit-project' || header?.signin?.path !== '/login' || header.signin.returnTo !== '/workspace/audit-project' || header?.close !== '/workspace/audit-project') failures.push(`${result.name} ${result.width}: landing account action lost either mode or its return destination`);
         if (!header?.focus?.focused || !header.focus.visible || header.focus.outline !== 'solid' || header.focus.width < 2 || (contrastRatio(header.focus.color, header.focus.background) ?? 0) < 3) failures.push(`${result.name} ${result.width}: landing account action is missing a visible keyboard focus ring`);
-        if (guest?.start?.path !== '/signup' || guest?.start?.returnTo !== '/lab/audit-project' || guest?.close !== '/lab/audit-project' || guest?.authenticated !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: guest project CTA lost its return destination`);
-        if (navigation.google?.popup?.login !== '/lab' || navigation.google?.popup?.signup !== '/lab') failures.push(`${result.name} ${result.width}: Google popup sign-in or sign-up did not reach the workspace`);
+        if (guest?.start?.path !== '/signup' || guest?.start?.returnTo !== '/workspace/audit-project' || guest?.close !== '/workspace/audit-project' || guest?.authenticated !== '/workspace/audit-project') failures.push(`${result.name} ${result.width}: guest project CTA lost its return destination`);
+        if (navigation.google?.popup?.login !== '/workspace' || navigation.google?.popup?.signup !== '/workspace') failures.push(`${result.name} ${result.width}: Google popup sign-in or sign-up did not reach the workspace`);
         for (const mode of ['mobile', 'popup-blocked']) {
-          if (navigation.google?.[mode]?.login !== '/lab/audit-project' || navigation.google?.[mode]?.signup !== '/lab/audit-project') failures.push(`${result.name} ${result.width}: Google ${mode} sign-in or sign-up lost the project destination`);
+          if (navigation.google?.[mode]?.login !== '/workspace/audit-project' || navigation.google?.[mode]?.signup !== '/workspace/audit-project') failures.push(`${result.name} ${result.width}: Google ${mode} sign-in or sign-up lost the project destination`);
         }
         const projects = navigation.projects;
-        if (projects?.brand?.marker !== 'same document' || projects?.brand?.href !== '/lab' || projects?.card?.tag !== 'A' || projects?.card?.href !== '/lab/audit-project' || !projects?.projectFocus || !projects?.dashboardFocus || projects?.closed !== '/lab' || projects?.back !== '/about' || projects?.directClosed !== '/lab' || projects?.directBack !== '/about') failures.push(`${result.name} ${result.width}: workspace links, focus or parent history regressed`);
+        if (projects?.brand?.marker !== 'same document' || projects?.brand?.href !== '/workspace' || projects?.card?.tag !== 'A' || projects?.card?.href !== '/workspace/audit-project' || !projects?.projectFocus || !projects?.dashboardFocus || projects?.closed !== '/workspace' || projects?.back !== '/about' || projects?.directClosed !== '/workspace' || projects?.directBack !== '/about') failures.push(`${result.name} ${result.width}: workspace links, focus or parent history regressed`);
         if (!navigation.recovery?.home || navigation.recovery?.error || navigation.recovery?.path !== '/') failures.push(`${result.name} ${result.width}: route error recovery did not render home`);
       }
     }

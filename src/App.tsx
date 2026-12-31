@@ -51,8 +51,8 @@ export const App: React.FC = () => {
             {redirect ? <Navigate to={{ pathname: canonical, search: location.search, hash: location.hash }} replace state={location.state} /> : (
               <Routes location={location} key={location.pathname}>
                 <Route path="/" element={<LabPage />} />
-                <Route path="/lab" element={<LabPage />} />
-                <Route path="/lab/:projectId" element={<LabPage />} />
+                <Route path="/workspace" element={<LabPage />} />
+                <Route path="/workspace/:projectId" element={<LabPage />} />
                 <Route path="/studio" element={<StudioPage />} />
                 <Route path="/studio/:agentId" element={<StudioPage />} />
                 <Route path="/login" element={<AuthPage />} />

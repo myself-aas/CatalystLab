@@ -123,7 +123,7 @@ async function signupFlow(width) {
     await (await field(page, 'email')).fill('person@example.test');
     await submit(page, 'Continue');
     await submit(page, 'Create account');
-    await page.waitForURL((url) => url.pathname === '/lab');
+    await page.waitForURL((url) => url.pathname === '/workspace');
     const events = await page.evaluate(() => window.__authEvents);
     assert.ok(events.some((item) => item.event === 'auth_form_start' && item.mode === 'sign-up'));
     assert.ok(events.some((item) => item.event === 'auth_field_error' && item.field === 'password'));
@@ -188,7 +188,7 @@ async function recoveryFlow() {
     assert.equal(new URL(page.url()).pathname, '/login');
     await (await field(page, 'password')).fill('password123');
     await submit(page, 'Update password');
-    await page.waitForURL((url) => url.pathname === '/lab/audit-project');
+    await page.waitForURL((url) => url.pathname === '/workspace/audit-project');
     return 'passed';
   } finally { await context.close(); }
 }

@@ -17,7 +17,7 @@ type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'rese
 type AuthTextField = HTMLElement & { value: string; select?: () => void };
 const UNAVAILABLE = 'Account services are temporarily unavailable. Please try again shortly.';
 
-export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/lab', closeTo = '/', initialError = '', recoveryReady = false }: { initialMode?: AuthMode; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string; recoveryReady?: boolean }) {
+export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, standalone = false, returnTo = '/workspace', closeTo = '/', initialError = '', recoveryReady = false }: { initialMode?: AuthMode; openOnMount?: boolean; standalone?: boolean; returnTo?: string; closeTo?: string; initialError?: string; recoveryReady?: boolean }) {
   const mode = initialMode;
   const location = useLocation();
   const [email, setEmail] = useState(() => typeof location.state?.authEmail === 'string' ? location.state.authEmail.slice(0, 254) : '');
@@ -258,7 +258,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
     }
     setError('');
     // An explicit brief/starter starts a new project; an empty CTA on a project deep link resumes it.
-    navigate('/signup', !trimmedBrief && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
+    navigate('/signup', !trimmedBrief && destination !== '/workspace' && destination !== '/lab' ? { state: { returnTo: destination } } : undefined);
   }
 
   async function submitEmailPassword(emailValue: string, passwordValue: string) {

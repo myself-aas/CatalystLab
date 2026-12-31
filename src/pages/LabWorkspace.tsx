@@ -298,7 +298,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
     setHistoryOpen(true);
     setHistoryError('');
     try {
-      const payload = await labFetcher<{ revisions: LabProjectRevision[] }>(`/api/lab/projects/${encodeURIComponent(project.id)}/revisions`);
+      const payload = await labFetcher<{ revisions: LabProjectRevision[] }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions`);
       setRevisions(payload.revisions ?? []);
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : 'Revision history is unavailable.');
@@ -317,7 +317,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         return;
       }
       const expectedRevision = getRevision?.() ?? project.revision;
-      const payload = await labMutation<{ project: LabProject }>(`/api/lab/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(revision.id)}/restore`, 'POST', {
+      const payload = await labMutation<{ project: LabProject }>(`/api/workspace/projects/${encodeURIComponent(project.id)}/revisions/${encodeURIComponent(revision.id)}/restore`, 'POST', {
         expectedRevision,
       });
       const restoredFiles = editableProjectFiles(payload.project.files);
@@ -364,7 +364,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
           <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">
             <LabIcon name="arrow_back" />
           </button>
-          <a className="lab-brand" href="/lab" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
+          <a className="lab-brand" href="/workspace" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
             <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
             <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
           </a>

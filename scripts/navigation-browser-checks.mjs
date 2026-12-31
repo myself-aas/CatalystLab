@@ -111,7 +111,7 @@ async function casing(page, base) {
 }
 
 async function guestProject(page, base) {
-  await go(page, base, '/lab/audit-project');
+  await go(page, base, '/workspace/audit-project');
   await page.getByRole('heading', { name: landing }).waitFor();
   const account = page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' });
   await account.focus();
@@ -159,7 +159,7 @@ async function googleAuth(state, base, newContext) {
       try {
         const page = await context.newPage();
         if (deepLink) {
-          await go(page, base, '/lab/audit-project');
+          await go(page, base, '/workspace/audit-project');
           await page.getByRole('heading', { name: landing }).waitFor();
           await page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' }).click();
           await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
@@ -182,7 +182,7 @@ async function projectHistory(context, base) {
   const page = await context.newPage();
   await go(page, base, '/about');
   await page.getByRole('heading', { name: about }).waitFor();
-  await go(page, base, '/lab');
+  await go(page, base, '/workspace');
   await page.locator('.lab-template-gallery').waitFor();
   await page.evaluate(() => { window.__navigationAuditMarker = 'same document'; });
   await page.locator('.lab-home-header .lab-brand').click();
@@ -198,7 +198,7 @@ async function projectHistory(context, base) {
   await page.goBack();
   await page.getByRole('heading', { name: about }).waitFor();
   const back = new URL(page.url()).pathname;
-  await go(page, base, '/lab/audit-project');
+  await go(page, base, '/workspace/audit-project');
   await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
   await page.locator('md-outlined-button').filter({ hasText: 'Projects' }).click();
   await page.locator('.lab-template-gallery').waitFor();

@@ -35,7 +35,7 @@ describe('project autosave', () => {
     expect(mutation).toHaveBeenCalledTimes(1);
     act(() => result.current.enqueue({ '/App.js': 'latest' }, 'Latest'));
     await act(async () => { finishFirst(response(2)); await vi.advanceTimersByTimeAsync(0); });
-    expect(mutation).toHaveBeenNthCalledWith(2, '/api/lab/projects/project', 'PUT', { files: { '/App.js': 'latest' }, name: 'Latest', revision: 2 });
+    expect(mutation).toHaveBeenNthCalledWith(2, '/api/workspace/projects/project', 'PUT', { files: { '/App.js': 'latest' }, name: 'Latest', revision: 2 });
     expect(result.current.status).toBe('saved');
     expect(onSaved).toHaveBeenCalledTimes(2);
     expect(localStorage.getItem('clab.projectDraft:owner:project')).toBeNull();
@@ -60,7 +60,7 @@ describe('project autosave', () => {
     expect(recovered.result.current.initialSnapshot?.name).toBe('Unsaved');
     await act(async () => { await recovered.result.current.retry(); });
     expect(recovered.result.current.status).toBe('saved');
-    expect(mutation).toHaveBeenLastCalledWith('/api/lab/projects/project', 'PUT', { files: { '/App.js': 'unsaved' }, name: 'Unsaved', revision: 1 });
+    expect(mutation).toHaveBeenLastCalledWith('/api/workspace/projects/project', 'PUT', { files: { '/App.js': 'unsaved' }, name: 'Unsaved', revision: 1 });
   });
 
   it('flushes a pending snapshot on unmount instead of dropping it', async () => {
@@ -69,7 +69,7 @@ describe('project autosave', () => {
     act(() => result.current.enqueue({ '/App.js': 'latest' }, 'Latest'));
     await act(async () => { unmount(); });
     expect(mutation).toHaveBeenCalledTimes(1);
-    expect(mutation).toHaveBeenCalledWith('/api/lab/projects/project', 'PUT', { files: { '/App.js': 'latest' }, name: 'Latest', revision: 1 });
+    expect(mutation).toHaveBeenCalledWith('/api/workspace/projects/project', 'PUT', { files: { '/App.js': 'latest' }, name: 'Latest', revision: 1 });
   });
 
   it('adopts a restored server revision and clears pending drafts without another save', async () => {
@@ -97,8 +97,8 @@ describe('project autosave', () => {
     expect(result.current.error).toContain('changed elsewhere');
     expect(mutation).toHaveBeenCalledTimes(1);
     await act(async () => { await result.current.overwrite(); });
-    expect(fetcher).toHaveBeenCalledWith('/api/lab/projects/project');
-    expect(mutation).toHaveBeenLastCalledWith('/api/lab/projects/project', 'PUT', { files: { '/App.js': 'mine' }, name: 'Mine', revision: 3 });
+    expect(fetcher).toHaveBeenCalledWith('/api/workspace/projects/project');
+    expect(mutation).toHaveBeenLastCalledWith('/api/workspace/projects/project', 'PUT', { files: { '/App.js': 'mine' }, name: 'Mine', revision: 3 });
     expect(result.current.status).toBe('saved');
   });
 });

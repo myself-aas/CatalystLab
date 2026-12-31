@@ -1,7 +1,7 @@
-const WORKSPACE_DESTINATION = /^\/(?:lab|studio)(?:\/[A-Za-z0-9_-]+)?$/;
+const WORKSPACE_DESTINATION = /^\/(?:lab|workspace|studio)(?:\/[A-Za-z0-9_-]+)?$/; // lab kept one stage: stored legacy destinations canonicalize on navigation
 
 export function labDestination(value: unknown): string {
-  return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/lab';
+  return typeof value === 'string' && WORKSPACE_DESTINATION.test(value) ? value : '/workspace';
 }
 
 export function labCloseDestination(value: unknown): string {

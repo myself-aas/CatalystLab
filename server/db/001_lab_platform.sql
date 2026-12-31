@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS "verification" (
   "updatedAt" timestamp NOT NULL DEFAULT now()
 );
 
-CREATE TABLE IF NOT EXISTS public.lab_projects (
+-- Stage 1 rename: projects (was lab_projects; 006 migrates existing deployments).
+CREATE TABLE IF NOT EXISTS public.projects (
   id text PRIMARY KEY,
   user_id text NOT NULL,
   name varchar(80) NOT NULL,
@@ -55,5 +56,5 @@ CREATE TABLE IF NOT EXISTS public.lab_projects (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS lab_projects_user_updated_at_idx
-  ON public.lab_projects (user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS projects_user_updated_at_idx
+  ON public.projects (user_id, updated_at DESC);

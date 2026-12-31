@@ -28,10 +28,10 @@ export function createRemixSnapshot(project: LabProject, id: string): LabProject
 }
 
 export async function remixProject(projectId: string, templateId?: LabStarterTemplateId): Promise<LabProject> {
-  const source = await labFetcher<{ project: LabProject }>(`/api/lab/projects/${encodeURIComponent(projectId)}`);
+  const source = await labFetcher<{ project: LabProject }>(`/api/workspace/projects/${encodeURIComponent(projectId)}`);
   const original = source.project;
   const files = templateId ? galleryStarterFiles(templateId) : structuredClone(original.files);
-  const created = await labMutation<{ project: LabProject }>('/api/lab/projects', 'POST', {
+  const created = await labMutation<{ project: LabProject }>('/api/workspace/projects', 'POST', {
     name: `Remix of ${original.name}`.slice(0, 80),
     framework: 'react-vite',
     files,

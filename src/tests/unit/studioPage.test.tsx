@@ -77,7 +77,7 @@ beforeEach(() => {
     if (url === '/api/agents') {
       return { data: agentsData, error: undefined, isLoading: false, isValidating: false, mutate: mutateAgents };
     }
-    if (url === '/api/lab/projects') {
+    if (url === '/api/workspace/projects') {
       return { data: { projects: [] }, error: undefined, isLoading: false, isValidating: false, mutate: vi.fn() };
     }
     if (url === '/api/agents/agent-9') {
@@ -104,12 +104,12 @@ describe('studio destinations', () => {
   it('keeps studio destinations and rejects open-redirect shapes', () => {
     expect(labDestination('/studio')).toBe('/studio');
     expect(labDestination('/studio/abc')).toBe('/studio/abc');
-    expect(labDestination('/studio//evil.example')).toBe('/lab');
-    expect(labDestination('/studio/a/b')).toBe('/lab');
+    expect(labDestination('/studio//evil.example')).toBe('/workspace');
+    expect(labDestination('/studio/a/b')).toBe('/workspace');
     expect(labCloseDestination('/studio/abc')).toBe('/studio/abc');
     expect(labCloseDestination('/studio//evil.example')).toBe('/');
     expect(labDestination('/lab/kept')).toBe('/lab/kept');
-    expect(labDestination('https://evil.example')).toBe('/lab');
+    expect(labDestination('https://evil.example')).toBe('/workspace');
   });
 });
 
@@ -131,7 +131,7 @@ describe('studio shell', () => {
     capabilitiesData = undefined;
     renderStudio();
     expect(await screen.findByText('Agent Studio is not available on this deployment.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Back to your projects' })).toHaveAttribute('href', '/lab');
+    expect(screen.getByRole('link', { name: 'Back to your projects' })).toHaveAttribute('href', '/workspace');
   });
 
   it('renders the editor shell for an agent route with noindex', async () => {
@@ -201,14 +201,14 @@ describe('agent list', () => {
 
 describe('lab header agents link', () => {
   it('shows the Agents link only when capabilities succeeds', async () => {
-    render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/studio');
   });
 
   it('hides the Agents link when capabilities 404s', async () => {
     capabilitiesError = new LabApiError('Not found.', 404);
     capabilitiesData = undefined;
-    render(<MemoryRouter initialEntries={['/lab']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Your projects' });
     expect(screen.queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
   });

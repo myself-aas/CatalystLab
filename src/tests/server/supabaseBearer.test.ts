@@ -58,7 +58,7 @@ beforeEach(() => { mockedVerify.mockReset(); aliasParams.length = 0; projectPara
 describe('Supabase bearer sessions on the workspace API', () => {
   it('answers 401 when a presented token cannot be verified', async () => {
     mockedVerify.mockResolvedValue(null);
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { headers: { Authorization: 'Bearer bad-token' } });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { headers: { Authorization: 'Bearer bad-token' } });
     expect(response.status).toBe(401);
     expect((await response.json()).error).toContain('could not be verified');
     expect(mockedVerify).toHaveBeenCalledWith('bad-token');
@@ -67,7 +67,7 @@ describe('Supabase bearer sessions on the workspace API', () => {
 
   it('scopes reads to the verified Supabase identity', async () => {
     mockedVerify.mockResolvedValue({ uid: 'supabase-user', email: null });
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { headers: { Authorization: 'Bearer good-token' } });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { headers: { Authorization: 'Bearer good-token' } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, projects: [] });
     expect(aliasParams).toEqual([['supabase-user']]);
@@ -77,7 +77,7 @@ describe('Supabase bearer sessions on the workspace API', () => {
   it('uses an explicitly linked legacy owner without trusting client ownership', async () => {
     mockedVerify.mockResolvedValue({ uid: 'linked-user', email: 'verified@example.test' });
     alias = { legacyOwnerId: 'firebase:legacy-owner' };
-    const response = await fetch(`${baseUrl}/api/lab/projects?userId=someone-else`, { headers: { Authorization: 'Bearer linked-token' } });
+    const response = await fetch(`${baseUrl}/api/workspace/projects?userId=someone-else`, { headers: { Authorization: 'Bearer linked-token' } });
     expect(response.status).toBe(200);
     expect(projectParams).toEqual([['firebase:legacy-owner']]);
   });
@@ -85,13 +85,13 @@ describe('Supabase bearer sessions on the workspace API', () => {
   it.each([false, true])('allows new owner keys when the optional alias table is absent (nested: %s)', async (nested) => {
     mockedVerify.mockResolvedValue({ uid: 'supabase-user', email: null });
     aliasFailure = nested ? Object.assign(new Error('query failed'), { cause: { code: '42P01' } }) : Object.assign(new Error('missing table'), { code: '42P01' });
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { headers: { Authorization: 'Bearer good-token' } });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { headers: { Authorization: 'Bearer good-token' } });
     expect(response.status).toBe(200);
     expect(projectParams).toEqual([['supabase:supabase-user']]);
   });
 
   it('answers 401 when no bearer token is presented', async () => {
-    const response = await fetch(`${baseUrl}/api/lab/projects`);
+    const response = await fetch(`${baseUrl}/api/workspace/projects`);
     expect(response.status).toBe(401);
     expect((await response.json()).error).toContain('Sign in');
     expect(mockedVerify).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe('Supabase bearer sessions on the workspace API', () => {
   it('fails closed when the owner lookup cannot reach storage', async () => {
     mockedVerify.mockResolvedValue({ uid: 'supabase-user', email: null });
     aliasFailure = new Error('database unavailable');
-    const response = await fetch(`${baseUrl}/api/lab/projects`, { headers: { Authorization: 'Bearer good-token' } });
+    const response = await fetch(`${baseUrl}/api/workspace/projects`, { headers: { Authorization: 'Bearer good-token' } });
     expect(response.status).toBe(503);
     expect(projectParams).toEqual([]);
   });

@@ -44,10 +44,13 @@ async function run() {
   check(home.headers.get('strict-transport-security')?.includes('max-age=63072000'), 'HSTS is enabled');
   check(home.headers.get('x-content-type-options') === 'nosniff', 'X-Content-Type-Options is set');
 
-  const lab = await fetch(`${baseUrl}/lab`);
-  check(lab.status === 200, 'GET /lab serves the application shell');
-  check((lab.headers.get('x-robots-tag') || '').includes('noindex'), 'Lab route is not indexable');
-  check((lab.headers.get('cache-control') || '').includes('no-store'), 'Lab route is not cached');
+  const workspace = await fetch(`${baseUrl}/workspace`);
+  check(workspace.status === 200, 'GET /workspace serves the application shell');
+  check((workspace.headers.get('x-robots-tag') || '').includes('noindex'), 'Workspace route is not indexable');
+  check((workspace.headers.get('cache-control') || '').includes('no-store'), 'Workspace route is not cached');
+
+  const legacyLab = await fetch(`${baseUrl}/lab`, { redirect: 'manual' });
+  check(legacyLab.status === 308 && (legacyLab.headers.get('location') || '').endsWith('/workspace'), 'Legacy GET /lab redirects permanently to /workspace');
 
   const blog = await fetch(`${baseUrl}/blog`);
   const blogHtml = await blog.text();
@@ -65,7 +68,7 @@ async function run() {
   check(robots.status === 200 && robotsText.includes('Mediapartners-Google') && robotsText.includes('Allow: /'), 'Robots allows the AdSense crawler on public content');
   const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
   const sitemapText = await sitemap.text();
-  check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/lab<'), 'Sitemap includes public guides and excludes private workspace');
+  check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/workspace<') && !sitemapText.includes('/lab<'), 'Sitemap includes public guides and excludes private workspace');
 
   const publisherId = process.env.ADSENSE_PUBLISHER_ID?.trim();
   if (publisherId) {
@@ -94,8 +97,11 @@ async function run() {
     'Retired session endpoint answers 404 (Supabase bearer authentication)',
   );
 
-  const projects = await fetch(`${baseUrl}/api/lab/projects`);
+  const projects = await fetch(`${baseUrl}/api/workspace/projects`);
   check(projects.status === 401 || projects.status === 503, 'Project API rejects unauthenticated reads or fails closed when unconfigured');
+
+  const legacyProjects = await fetch(`${baseUrl}/api/lab/projects`);
+  check(legacyProjects.status === projects.status, 'Legacy /api/lab alias still serves the project API');
 
   const api404 = await fetch(`${baseUrl}/api/does-not-exist`);
   const api404Body = await api404.json().catch(() => null);
