@@ -23,7 +23,7 @@
   --color-line-strong: #C9C9C4;
   --color-bench: #264653; /* alias of brand-charcoal */
   --color-bench-deep: #1A3038;
-  --color-bench-raise: #405C68;
+  --color-bench-raise: #2E4653; /* charcoal raised one step; mist-dim text stays >= 5:1 on it */
   --color-bench-line: rgb(233 196 106 / 0.18); /* sun 18% */
   --color-mist: #FAF2DE; /* sun 22% + white */
   --color-mist-dim: #B4BCC0;
