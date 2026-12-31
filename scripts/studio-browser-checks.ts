@@ -1106,10 +1106,17 @@ async function runBrowserVariant(
 
     report.agentsApiWriteFailures = recorder.agentsApiWriteFailures.length;
     if (steps.includes('offline-engaged')) {
-      assert.ok(
-        recorder.agentsApiWriteFailures.length >= 3,
-        `offline leg should visibly fail its writes (503/503/409), saw ${recorder.agentsApiWriteFailures.length}`,
-      );
+      // Chromium logs the designed 503/503/409 resource failures (bucketed
+      // above); Firefox/WebKit do not surface fulfilled HTTP errors as
+      // console messages, so there the leg's own UI steps (Retry banner,
+      // draft retention, conflict surface — all asserted in-leg) are the
+      // proof and the zero-console-errors assert below stays exact.
+      if (browser.browserType().name() === 'chromium') {
+        assert.ok(
+          recorder.agentsApiWriteFailures.length >= 3,
+          `offline leg should visibly fail its writes (503/503/409), saw ${recorder.agentsApiWriteFailures.length}`,
+        );
+      }
     } else {
       assert.deepEqual(
         recorder.agentsApiWriteFailures, [],
@@ -1225,6 +1232,13 @@ async function main() {
             fail(`${journey.name} journey did not complete.`);
           }
         }
+      } catch (error) {
+        // An unexpected throw here (harness/DB/browser infra) must surface
+        // as evidence — a blocked note plus a failure — not as a silent
+        // process death that skips the report write entirely.
+        const message = error instanceof Error ? error.message : String(error);
+        blocked.push(`${engine} journeys crashed before completing: ${message}`);
+        fail(`${engine} journeys crashed: ${message}`);
       } finally {
         await browser.close();
       }

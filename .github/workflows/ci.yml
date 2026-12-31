@@ -194,10 +194,11 @@ jobs:
       - name: Install ${{ matrix.browser }}
         run: npx playwright install --with-deps ${{ matrix.browser }}
 
+      - name: Build client
+        run: npm run build
+
       - name: Studio browser evidence (${{ matrix.browser }})
-        run: |
-          npm run build
-          npm run audit:studio
+        run: npm run audit:studio
 
       - name: Upload browser evidence
         if: always()
