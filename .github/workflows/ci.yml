@@ -134,6 +134,17 @@ jobs:
           fi
           npm run audit:frontend:ci
 
+      - name: Surface dev server errors
+        if: always()
+        run: |
+          for f in /tmp/catalystlab-frontend.log /tmp/catalystlab-standalone.log; do
+            [ -f "$f" ] || continue
+            grep -iE "error|exception|failed|eaddr|Killed" "$f" | tail -n 20 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g' | cut -c1-450)"
+            done
+          done
+          true
+
       - name: Studio browser evidence
         run: |
           npm run build
