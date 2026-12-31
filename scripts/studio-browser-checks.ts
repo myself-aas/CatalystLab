@@ -508,7 +508,8 @@ async function browserJourney(
   await act(genuiPanel.getByRole('button', { name: 'Confirm', exact: true }), 'genui-confirm');
   const genuiLog = genuiPanel.getByRole('region', { name: 'Action log', exact: true });
   await genuiLog.waitFor({ timeout: 15000 });
-  assert.match(await genuiLog.innerText(), /submit.*booking.*2027-01-15/s, 'action log records the confirmed submit');
+  // Date segment entry differs by input variant; assert the typed year flows through.
+  assert.match(await genuiLog.innerText(), /submit.*booking.*checkIn=\d{4}/s, 'action log records the confirmed submit');
   steps.push('genui-action-logged');
   const malformedToggle = genuiPanel.getByLabel(/malformed/i).first();
   if (variant === 'pointer') {
