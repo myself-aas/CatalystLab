@@ -102,8 +102,8 @@ describe('Plan 04 connections schema (010)', () => {
   it('oauth_states stores hashed state uniquely with expiry and consumption stamp', async () => {
     const insertState = (id: string) =>
       exec(
-        `INSERT INTO oauth_states (id, connection_id, workspace_id, user_id, state_hash, nonce_hash, code_challenge, verifier_hash, expires_at)
-         VALUES ('${id}', 'conn-seal-ok', 'ws-1', 'user-1', 'state-hash-1', 'nonce-hash-1', 'challenge-1', 'verifier-hash-1', now() + interval '10 minutes')`,
+        `INSERT INTO oauth_states (id, connection_id, workspace_id, user_id, state_hash, nonce_hash, code_challenge, verifier_hash, redirect_uri, expires_at)
+         VALUES ('${id}', 'conn-seal-ok', 'ws-1', 'user-1', 'state-hash-1', 'nonce-hash-1', 'challenge-1', 'verifier-hash-1', 'https://mock.invalid/callback', now() + interval '10 minutes')`,
       );
     await insertState('state-1');
     await expect(insertState('state-2')).rejects.toThrow();

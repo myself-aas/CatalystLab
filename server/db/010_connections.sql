@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS public.oauth_states (
   nonce_hash text NOT NULL,
   code_challenge text NOT NULL,
   verifier_hash text NOT NULL,
+  redirect_uri text NOT NULL,
   verifier_sealed jsonb
     CHECK (verifier_sealed IS NULL OR jsonb_typeof(verifier_sealed) = 'object'),
   expires_at timestamptz NOT NULL,

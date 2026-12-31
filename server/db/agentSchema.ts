@@ -300,6 +300,7 @@ export const oauthStates = pgTable(
     nonceHash: text('nonce_hash').notNull(),
     codeChallenge: text('code_challenge').notNull(),
     verifierHash: text('verifier_hash').notNull(),
+    redirectUri: text('redirect_uri').notNull(),
     verifierSealed: jsonb('verifier_sealed').$type<SealedEnvelope>(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     consumedAt: timestamp('consumed_at', { withTimezone: true }),
