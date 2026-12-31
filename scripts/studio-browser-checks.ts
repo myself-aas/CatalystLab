@@ -435,20 +435,20 @@ async function browserJourney(
   }
 
   await act(page.getByRole('button', { name: 'Mind map', exact: true }), 'show-mind-map');
-  await page.getByRole('region', { name: 'Mind map' }).waitFor({ timeout: 15000 });
+  await page.getByRole('region', { name: 'Mind map', exact: true }).waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+k');
   const paletteInput = page.getByLabel('Search commands');
   await paletteInput.waitFor({ timeout: 15000 });
   await paletteInput.fill('show tree view');
   await page.keyboard.press('Enter');
-  await page.getByRole('region', { name: 'Workflow tree' }).waitFor({ timeout: 15000 });
+  await page.getByRole('region', { name: 'Workflow tree', exact: true }).waitFor({ timeout: 15000 });
   steps.push('palette-switch-to-tree');
   await act(page.getByRole('button', { name: 'Canvas', exact: true }), 'show-canvas');
 
   await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
-  const runRegion = page.getByRole('region', { name: 'Run' });
+  const runRegion = page.getByRole('region', { name: 'Run', exact: true });
   assert.equal(await runRegion.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
   assert.equal(await runRegion.getByLabel('Guest').inputValue(), 'Ashif Ahmed', 'guest prefilled from template sample');
   steps.push('template-inputs-prefilled');
