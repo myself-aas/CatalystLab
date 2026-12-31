@@ -514,6 +514,45 @@ async function browserJourney(
     steps.push('composer-draft-restored');
   }
 
+  // WS-04 marketplace leg: debounced search, preview sheet, Esc close, clear.
+  const templatesRegion = page.getByRole('region', { name: 'Agent templates', exact: true });
+  await fillText(
+    templatesRegion.getByLabel('Search templates', { exact: true }),
+    'telemetry',
+    'marketplace-search-telemetry',
+  );
+  const telemetryCreate = templatesRegion.getByRole('button', {
+    name: 'Create agent from template Device telemetry',
+    exact: true,
+  });
+  await telemetryCreate.waitFor({ timeout: 20000 });
+  assert.equal(
+    await templatesRegion.getByRole('button', { name: 'Create agent from template Hotel booking', exact: true }).count(),
+    0,
+    'debounced search filtered the hotel card out',
+  );
+  steps.push('marketplace-debounced-filter');
+  await act(
+    templatesRegion.getByRole('button', { name: 'Preview Device telemetry template', exact: true }),
+    'marketplace-open-preview',
+  );
+  const previewDialog = page.getByRole('dialog', { name: 'Device telemetry', exact: true });
+  await previewDialog.waitFor({ timeout: 20000 });
+  await previewDialog.getByText(/Mock tool — simulation only/).first().waitFor({ timeout: 20000 });
+  steps.push('marketplace-preview-visible');
+  await page.keyboard.press('Escape');
+  await previewDialog.waitFor({ state: 'hidden', timeout: 20000 });
+  steps.push('marketplace-preview-esc-close');
+  await fillText(
+    templatesRegion.getByLabel('Search templates', { exact: true }),
+    '',
+    'marketplace-clear-search',
+  );
+  await templatesRegion
+    .getByRole('button', { name: 'Create agent from template Hotel booking', exact: true })
+    .waitFor({ timeout: 20000 });
+  steps.push('marketplace-search-cleared');
+
   const create = page.getByRole('button', { name: 'Create agent from template Hotel booking' });
   await create.waitFor({ timeout: 20000 });
   await act(create, 'create-from-template');
