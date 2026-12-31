@@ -893,6 +893,20 @@ async function browserJourney(
   await act(page.getByRole('button', { name: 'Publish', exact: true }), 'confirm-publish');
   await page.getByText(/Version 1 published/).waitFor({ timeout: 15000 });
 
+  // Plan 08: deployment leg — create a simulated widget plan, approve it,
+  // apply it, and assert the release becomes Active (VERIFY gate: never
+  // Active without its own verification step succeeding).
+  const deployPanel = page.getByRole('region', { name: 'Deployments' });
+  await deployPanel.getByRole('button', { name: 'Create deployment plan' }).waitFor({ timeout: 15000 });
+  await act(deployPanel.getByRole('button', { name: 'Create deployment plan' }), 'deploy-create-plan');
+  await deployPanel.getByRole('button', { name: 'Approve plan' }).waitFor({ timeout: 15000 });
+  steps.push('deploy-plan-created');
+  await act(deployPanel.getByRole('button', { name: 'Approve plan' }), 'deploy-approve');
+  await deployPanel.getByRole('button', { name: 'Apply deployment' }).waitFor({ timeout: 15000 });
+  await act(deployPanel.getByRole('button', { name: 'Apply deployment' }), 'deploy-apply');
+  await deployPanel.getByText('Active', { exact: true }).waitFor({ timeout: 15000 });
+  steps.push('deploy-active');
+
   // Plan 06: arm the tail expectation before starting the run so the
   // events/stream request is caught whenever the active-run effect fires.
   const tailRequest = page.waitForRequest(

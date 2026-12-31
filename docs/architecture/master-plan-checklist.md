@@ -190,14 +190,21 @@ replacement is recorded here rather than silently applied:
 
 ## WS-09 Deployment orchestration
 
-- [ ] A9 D1 ledger tables (deployment_jobs/steps/outbox/approvals/
-  installations) via the existing D1 migration directory — illustrative
-  summaries in A9 are explicitly not verbatim SQL.
-- [ ] Adapter contract (§8): describeCapabilities → preflight → plan
+- [x] A9 ledger tables (deployment_jobs/steps/outbox/approvals/
+  installations) — adapted to the existing Postgres migration directory
+  as migration 012 + Drizzle mirror (Plan 08; A9 summaries are
+  illustrative, not verbatim SQL; ADR `deployment-decision.md`).
+- [x] Adapter contract (§8): describeCapabilities → preflight → plan
   (immutable hash) → apply → verify → rollback → reconcile; no `Active`
-  without external verification (DEPLOY/VERIFY/ROLLBACK tests).
-- [ ] Website widget, REST/webhook, Docker adapters first (Plan 08);
-  GitHub App, GitLab OAuth, React SDK after.
+  without verification — mock-core equivalents (`deploymentAdapters` /
+  `agentDeployments` suites; DEPLOY/VERIFY/ROLLBACK gates flipped).
+- [x] Website widget, REST/webhook, Docker adapters first (Plan 08) —
+  deterministic mock implementations (embed snippet, SSRF-validated
+  endpoint descriptor with simulated probe, compose descriptor);
+  GitHub App, GitLab OAuth, React SDK after (same contract).
+- [!] Real staging installs for the three adapters — blocked on a real
+  destination + credentials (roadmap exit gate's staging leg); the mock
+  core claims no live install.
 
 ## WS-10 Evaluation and observability
 
@@ -287,8 +294,8 @@ replacement is recorded here rather than silently applied:
 | MCP | partial | Mock gateway shipped (Plan 04): discovery, canonical schema hashes, drift quarantine, tenant reuse, per-agent grants, SSRF validator (MCP-01…04 suites); live MCP blocked [!] on provider registrations/host |
 | EVAL | partial | Mock core shipped (Plan 05): datasets, pinned runs, comparisons, manifest-bound publish gate; live judge/embeddings blocked [!] |
 | TENANT | done | Cross-tenant 404 across agents API (server suites) |
-| DEPLOY / VERIFY | todo | WS-09 not built |
-| ROLLBACK | partial | Flag-off rollback rehearsal (FA-03); deployment rollback with WS-09 |
+| DEPLOY / VERIFY | done (mock core) | Plan 08: hash-bound approval gate, verify-before-Active, compensation on failure (`agentDeployments` suite), DeployPanel + browser leg in CI; real staging installs blocked [!] |
+| ROLLBACK | done (mock core) | Flag-off rollback rehearsal (FA-03) + Plan 08 deployment rollback (adapter compensation, prior-release reactivation; uninstall without reactivation); staging-leg rollback blocked [!] |
 | ACCESS | partial | Keyboard journeys done; manual AT blocked [!] |
 | MOBILE | done | 320px audits in CI browser gates |
 | MOTION | done | Reduced-motion + forced-colors variants in CI |
