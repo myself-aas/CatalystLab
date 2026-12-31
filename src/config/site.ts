@@ -57,11 +57,6 @@ export function normalizeRoutePath(rawPath: string): string {
 export function canonicalRoutePath(rawPath: string): string | undefined {
   const path = normalizeRoutePath(rawPath);
   if (path.toLowerCase().endsWith('/index.html')) return canonicalRoutePath(path.slice(0, -'/index.html'.length) || '/');
-  // Legacy /lab URLs (pre-Stage-1 rename) canonicalize to /workspace; the app
-  // and the dev/prod servers turn that into a replace/308 redirect.
-  if (/^\/lab$/i.test(path)) return '/workspace';
-  const legacyProject = /^\/lab\/([^/]+)$/i.exec(path);
-  if (legacyProject) return `/workspace/${legacyProject[1]}`;
   const known = [...PUBLIC_ROUTES, ...PRIVATE_ROUTES].find((route) => route.path.toLowerCase() === path.toLowerCase());
   if (known) return known.path;
   const project = /^\/workspace\/([^/]+)$/i.exec(path);
@@ -84,7 +79,7 @@ export function routeFor(rawPath: string): RouteMetadata | undefined {
   const path = normalizeRoutePath(rawPath);
   const publicRoute = publicRouteFor(path);
   if (publicRoute) return publicRoute;
-  if (/^\/(?:lab|workspace)\/[^/]+$/.test(path)) return PRIVATE_ROUTES[0]; // lab kept one stage for legacy links
+  if (/^\/workspace\/[^/]+$/.test(path)) return PRIVATE_ROUTES[0];
   if (/^\/studio\/[^/]+$/.test(path)) return PRIVATE_ROUTES.find((route) => route.path === '/studio');
   return PRIVATE_ROUTES.find((route) => route.path === path);
 }
@@ -103,7 +98,7 @@ export function sitemapXml(): string {
 }
 
 export function robotsTxt(): string {
-  const rules = 'Allow: /\nDisallow: /workspace$\nDisallow: /workspace/\nDisallow: /lab$\nDisallow: /lab/\nDisallow: /login\nDisallow: /signup\nDisallow: /chat\nDisallow: /studio$\nDisallow: /studio/\nDisallow: /api\nDisallow: /404';
+  const rules = 'Allow: /\nDisallow: /workspace$\nDisallow: /workspace/\nDisallow: /login\nDisallow: /signup\nDisallow: /chat\nDisallow: /studio$\nDisallow: /studio/\nDisallow: /api\nDisallow: /404';
   return `User-agent: *\n${rules}\n\nUser-agent: Mediapartners-Google\n${rules}\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
 }
 

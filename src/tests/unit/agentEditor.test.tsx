@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentDetail } from '../../agents/apiTypes';
 import type { AgentManifest } from '../../agents/manifest';
-import { LabApiError, labFetcher, labMutation } from '../../pages/labApi';
+import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
 import { StudioPage } from '../../pages/studio/StudioPage';
 
 const authState = vi.hoisted(() => ({
@@ -17,13 +17,13 @@ const authState = vi.hoisted(() => ({
 vi.mock('../../pages/useSupabaseUser', () => ({
   useSupabaseUser: () => ({ user: authState.user, ready: authState.ready }),
 }));
-vi.mock('../../pages/labApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../pages/labApi')>();
-  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+vi.mock('../../pages/workspaceApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/workspaceApi')>();
+  return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 
-const fetcher = vi.mocked(labFetcher);
-const mutation = vi.mocked(labMutation);
+const fetcher = vi.mocked(workspaceFetcher);
+const mutation = vi.mocked(workspaceMutation);
 
 interface PutCall { manifest: AgentManifest; revision: number }
 interface FakeServer {
@@ -53,8 +53,8 @@ function makeDetail(manifest: AgentManifest): AgentDetail {
 
 let server: FakeServer;
 
-function conflictError(): LabApiError {
-  return new LabApiError('This agent was changed elsewhere.', 409);
+function conflictError(): WorkspaceApiError {
+  return new WorkspaceApiError('This agent was changed elsewhere.', 409);
 }
 
 function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']) {
@@ -64,8 +64,8 @@ function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']
     if (url === '/api/agents/capabilities') return { ok: true, mode: 'simulation' };
     if (url === '/api/agents/agent-1') return { ok: true, agent: server.detail };
     if (url === '/api/agents/agent-1/versions') return { ok: true, versions: server.versions };
-    throw new LabApiError('Unexpected GET in test.', 404);
-  }) as typeof labFetcher);
+    throw new WorkspaceApiError('Unexpected GET in test.', 404);
+  }) as typeof workspaceFetcher);
 
   mutation.mockImplementation((async (url: string, method: string, body?: unknown) => {
     if (method === 'PUT' && url === '/api/agents/agent-1') {
@@ -93,12 +93,12 @@ function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']
       if (payload.expectedRevision !== server.detail.revision) throw conflictError();
       const version = Number(url.split('/')[4]);
       const found = server.versions.find((entry) => entry.version === version);
-      if (!found) throw new LabApiError('Version not found.', 404);
+      if (!found) throw new WorkspaceApiError('Version not found.', 404);
       server.detail = { ...server.detail, manifest: structuredClone(found.manifest), revision: payload.expectedRevision + 1 };
       return { ok: true, agent: server.detail };
     }
-    throw new LabApiError('Unexpected mutation in test.', 404);
-  }) as typeof labMutation);
+    throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+  }) as typeof workspaceMutation);
 }
 
 function defaultServer() {

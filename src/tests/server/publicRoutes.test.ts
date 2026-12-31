@@ -19,15 +19,14 @@ describe('public route and crawler policy', () => {
       expect(sitemapXml()).not.toContain(`<loc>https://www.catalystlab.tech${route.path}</loc>`);
     }
     expect(robotsDirectiveFor('/workspace/secret-id')).toBe('noindex, nofollow');
-    expect(robotsDirectiveFor('/lab/secret-id')).toBe('noindex, nofollow');
     expect(robotsDirectiveFor('/blog/missing')).toBe('noindex, nofollow');
   });
 
   it('maps private project paths without exposing their IDs and rejects unknown pages', () => {
     expect(navigationTarget('/workspace/secret-id')).toEqual({ kind: 'route', route: PRIVATE_ROUTES[0], status: 200 });
-    // Stage-1 legacy alias: /lab URLs redirect once to /workspace.
-    expect(navigationTarget('/lab/secret-id')).toEqual({ kind: 'redirect', location: '/workspace/secret-id' });
-    expect(navigationTarget('/lab')).toEqual({ kind: 'redirect', location: '/workspace' });
+    // Stage-2: the /lab alias is removed and now 404s like any unknown page.
+    expect(navigationTarget('/lab/secret-id')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
+    expect(navigationTarget('/lab')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
     expect(navigationTarget('/lab/secret-id/extra')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
     expect(navigationTarget('/blog/missing')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
     expect(navigationTarget('/404')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
@@ -41,21 +40,20 @@ describe('public route and crawler policy', () => {
     expect(navigationTarget('/blog/index.html')).toEqual({ kind: 'redirect', location: '/blog' });
     expect(navigationTarget('/blog/')).toEqual({ kind: 'redirect', location: '/blog' });
     expect(navigationTarget('/workspace/')).toEqual({ kind: 'redirect', location: '/workspace' });
-    expect(navigationTarget('/lab/')).toEqual({ kind: 'redirect', location: '/workspace' });
     expect(navigationTarget('/')).toEqual({ kind: 'route', route: PUBLIC_ROUTES[0], status: 200 });
   });
 
   it('redirects known case aliases once without changing project ID case', () => {
-    for (const [path, location] of [['/SIGNUP', '/signup'], ['/LOGIN/', '/login'], ['/BLOG', '/blog'], ['/BLOG/FIRST-REACT-PROJECT', '/blog/first-react-project'], ['/LAB/AbC-123', '/workspace/AbC-123'], ['/LAB/AbC-123/index.html', '/workspace/AbC-123'], ['/WORKSPACE/AbC-123', '/workspace/AbC-123'], ['/WORKSPACE/', '/workspace'], ['/SIGNUP/INDEX.HTML', '/signup'], ['/index.html', '/']]) {
+    for (const [path, location] of [['/SIGNUP', '/signup'], ['/LOGIN/', '/login'], ['/BLOG', '/blog'], ['/BLOG/FIRST-REACT-PROJECT', '/blog/first-react-project'], ['/WORKSPACE/AbC-123', '/workspace/AbC-123'], ['/WORKSPACE/', '/workspace'], ['/SIGNUP/INDEX.HTML', '/signup'], ['/index.html', '/']]) {
       expect(navigationTarget(path)).toEqual({ kind: 'redirect', location });
       expect(navigationTarget(location)).toMatchObject({ kind: 'route', status: 200 });
     }
     expect(canonicalRoutePath('/blog/unknown')).toBeUndefined();
     expect(navigationTarget('/LAB/AbC-123/extra')).toEqual({ kind: 'not-found', route: NOT_FOUND_ROUTE, status: 404 });
     expect(isWorkspaceRoute('/workspace/AbC-123')).toBe(true);
-    expect(isWorkspaceRoute('/lab/AbC-123')).toBe(true); // legacy alias canonicalizes to /workspace
-    expect(isWorkspaceRoute('/LAB/AbC-123')).toBe(true);
-    expect(isWorkspaceRoute('/lab/AbC-123/extra')).toBe(false);
+    expect(isWorkspaceRoute('/lab/AbC-123')).toBe(false); // Stage-2: alias removed
+    expect(isWorkspaceRoute('/WORKSPACE/AbC-123')).toBe(true);
+    expect(isWorkspaceRoute('/workspace/AbC-123/extra')).toBe(false);
   });
 
   it('uses route-specific metadata and cache policy', async () => {
@@ -78,7 +76,7 @@ describe('public route and crawler policy', () => {
     const robots = await readFile('public/robots.txt', 'utf8');
     expect(robots).toContain('User-agent: Mediapartners-Google\nAllow: /');
     expect(robots).toContain('Disallow: /workspace/');
-    expect(robots).toContain('Disallow: /lab/');
+    expect(robots).not.toContain('Disallow: /lab/');
     expect(robots).toContain('Disallow: /studio/');
     expect(robots).toContain('Disallow: /api');
     expect(robots).toContain('Sitemap: https://www.catalystlab.tech/sitemap.xml');

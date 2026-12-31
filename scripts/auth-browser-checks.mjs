@@ -27,7 +27,7 @@ async function contextFor(width) {
 
 async function go(page, route) {
   await page.goto(`${base}${route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await page.waitForFunction(() => document.querySelector('.lab-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('.workspace-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
 }
 
 async function field(page, name) { return page.locator(`md-outlined-text-field[name="${name}"]`).locator('input'); }
@@ -38,8 +38,8 @@ async function submit(page, label) { await page.getByRole('button', { name: labe
 async function geometry(page) {
   return page.evaluate(() => {
     const rect = (element) => { if (!element) return null; const r = element.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), bottom: Math.round(r.bottom) }; };
-    const card = document.querySelector('.lab-auth-dialog');
-    const controls = Object.fromEntries(Object.entries({ google: '.lab-auth-google', github: '.lab-auth-github', submit: '.lab-auth-submit md-filled-button', reveal: '.lab-auth-password-toggle', recovery: '.lab-auth-recovery', switch: '.lab-auth-switch a', trust: '.lab-auth-trust', close: '.lab-auth-close', legal: '.lab-auth-legal a' }).map(([name, selector]) => [name, rect(document.querySelector(selector))]));
+    const card = document.querySelector('.workspace-auth-dialog');
+    const controls = Object.fromEntries(Object.entries({ google: '.workspace-auth-google', github: '.workspace-auth-github', submit: '.workspace-auth-submit md-filled-button', reveal: '.workspace-auth-password-toggle', recovery: '.workspace-auth-recovery', switch: '.workspace-auth-switch a', trust: '.workspace-auth-trust', close: '.workspace-auth-close', legal: '.workspace-auth-legal a' }).map(([name, selector]) => [name, rect(document.querySelector(selector))]));
     return { viewport: innerWidth, scrollWidth: document.documentElement.scrollWidth, card: rect(card), cardScroll: card?.scrollHeight, cardClient: card?.clientHeight, controls, email: rect(document.querySelector('[name=email]')), password: rect(document.querySelector('[name=password]')) };
   });
 }
@@ -58,7 +58,7 @@ async function signupFlow(width) {
   try {
     await go(page, '/signup');
     // Contact step: providers above the single email field; the password step follows validation.
-    assert.equal(await page.locator('.lab-auth-form md-outlined-text-field').count(), 1);
+    assert.equal(await page.locator('.workspace-auth-form md-outlined-text-field').count(), 1);
     assert.equal(await (await field(page, 'email')).getAttribute('autocomplete'), 'email');
     assert.equal(await (await field(page, 'email')).getAttribute('inputmode'), 'email');
     assert.equal(await page.locator('[name=password]').count(), 0);
@@ -109,7 +109,7 @@ async function signupFlow(width) {
     await (await field(page, 'password')).fill('password123');
     await submit(page, 'Create account');
     await page.getByRole('heading', { name: 'Check your email.' }).waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement?.id), 'lab-auth-heading');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'workspace-auth-heading');
     assert.equal(await page.getByText('confirm@example.test', { exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'Resend confirmation email' }).isDisabled(), true);
     assert.equal(await page.getByText(/spam or junk folder/i).count(), 1);

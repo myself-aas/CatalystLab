@@ -4,7 +4,7 @@ import type { AgentDetail } from '../../agents/apiTypes';
 import { checkManifest, type ManifestIssue } from '../../agents/checkManifest';
 import { parseManifest, type AgentManifest } from '../../agents/manifest';
 import { applyOp, type ManifestOp } from '../../agents/ops';
-import { labFetcher, labMutation } from '../labApi';
+import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import { useRevisionedAutosave } from '../useRevisionedAutosave';
 
 export type AgentSave = ReturnType<typeof useRevisionedAutosave<AgentManifest>>;
@@ -70,11 +70,11 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
     isStoredValue: isStoredManifest,
     validate: (value) => (parseManifest(value).ok ? null : 'Fix the highlighted fields before saving.'),
     save: async (value, revision) => {
-      const response = await labMutation<DetailResponse>(url, 'PUT', { manifest: value, revision });
+      const response = await workspaceMutation<DetailResponse>(url, 'PUT', { manifest: value, revision });
       return { revision: response.agent.revision };
     },
     load: async () => {
-      const response = await labFetcher<DetailResponse>(url);
+      const response = await workspaceFetcher<DetailResponse>(url);
       return { value: response.agent.manifest, revision: response.agent.revision };
     },
     // Best-effort list refresh: a save that lands after unmount (the autosave

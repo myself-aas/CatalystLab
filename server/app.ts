@@ -1,7 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import zlib from 'node:zlib';
-import { createLabRouter } from './core/labRoutes';
+import { createWorkspaceRouter } from './core/workspaceRoutes';
 import { createAgentRouter } from './agents/routes';
 import { requestLoggingMiddleware, logger } from './core/logger';
 import { supabaseProjectUrl } from '../src/lib/supabaseShared';
@@ -146,8 +146,8 @@ export function createApp(): Promise<express.Express> {
   app.use(gzipCompressionMiddleware);
 
   // Supabase holds the browser session; project requests send its access token
-  // as a Bearer header (see labApi.ts). The retired /api/auth routes stay 404.
-  app.use(['/api/workspace', '/api/lab'], createLabRouter()); // /api/lab kept one stage as a legacy alias
+  // as a Bearer header (see workspaceApi.ts). The retired /api/auth routes stay 404.
+  app.use('/api/workspace', createWorkspaceRouter());
   app.use('/api/agents', createAgentRouter());
   app.use(express.json({ limit: '24kb' }));
 

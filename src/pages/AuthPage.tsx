@@ -5,8 +5,8 @@ import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { trackAuthEvent } from '../lib/authForm';
 import { SEOHead } from '../components/common/SEOHead';
 import { canonicalRoutePath } from '../config/site';
-import { LabAuthPanel } from './LabAuthPanel';
-import { clearOAuthRedirectDestination, labCloseDestination, labDestination, oauthRedirectDestination, oauthRedirectMode, oauthRedirectProvider } from './labNavigation';
+import { WorkspaceAuthPanel } from './WorkspaceAuthPanel';
+import { clearOAuthRedirectDestination, workspaceCloseDestination, workspaceDestination, oauthRedirectDestination, oauthRedirectMode, oauthRedirectProvider } from './workspaceNavigation';
 
 /** Dedicated, linkable entry points for account creation and sign-in. */
 export function AuthPage() {
@@ -16,8 +16,8 @@ export function AuthPage() {
   const supabaseEnabled = isSupabaseConfigured();
   const [storedDestination] = useState(() => oauthRedirectDestination());
   const queryDestination = new URLSearchParams(search).get('returnTo');
-  const destination = labDestination(state?.returnTo ?? queryDestination ?? storedDestination);
-  const closeDestination = labCloseDestination(state?.returnTo ?? queryDestination ?? storedDestination);
+  const destination = workspaceDestination(state?.returnTo ?? queryDestination ?? storedDestination);
+  const closeDestination = workspaceCloseDestination(state?.returnTo ?? queryDestination ?? storedDestination);
   const [redirectError, setRedirectError] = useState('');
   const [recoveryReady, setRecoveryReady] = useState(false);
   const redirectCheck = useRef<{ key: string; promise: Promise<User | null> } | null>(null);
@@ -111,5 +111,5 @@ export function AuthPage() {
     };
   }, [callbackInRoute, destination, hash, navigate, popupFlow, recoveryFlow, search, signupFlow, supabaseEnabled]);
 
-  return <><SEOHead title={canonical === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={canonical} robots="noindex, nofollow" /><LabAuthPanel initialMode={canonical === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} initialError={redirectError} recoveryReady={recoveryReady} /></>;
+  return <><SEOHead title={canonical === '/signup' ? 'Create account' : 'Sign in'} description="Access your private CatalystLab workspace." canonicalPath={canonical} robots="noindex, nofollow" /><WorkspaceAuthPanel initialMode={canonical === '/signup' ? 'sign-up' : 'sign-in'} openOnMount standalone returnTo={destination} closeTo={closeDestination} initialError={redirectError} recoveryReady={recoveryReady} /></>;
 }

@@ -7,7 +7,7 @@ import { RouteNavigation } from '../../components/RouteNavigation';
 function DelayedSection() {
   const [ready, setReady] = useState(false);
   useEffect(() => { const timer = window.setTimeout(() => setReady(true), 30); return () => window.clearTimeout(timer); }, []);
-  return ready ? <section id="workflow" tabIndex={-1}>Workflow target</section> : <div className="lab-loading">Loading</div>;
+  return ready ? <section id="workflow" tabIndex={-1}>Workflow target</section> : <div className="workspace-loading">Loading</div>;
 }
 
 function DialogPage() {

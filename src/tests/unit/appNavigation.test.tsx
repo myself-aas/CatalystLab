@@ -6,7 +6,7 @@ import { App } from '../../App';
 const flags = vi.hoisted(() => ({ failBlog: false }));
 vi.mock('../../components/MaterialWebLoader', () => ({ MaterialWebLoader: () => null }));
 vi.mock('../../lib/supabaseConfig', () => ({ isSupabaseConfigured: () => false, prefersGoogleRedirect: () => false }));
-vi.mock('../../pages/LabPage', () => ({ LabPage: () => <><h1>Home destination</h1><Link to="/blog">Open guides</Link></> }));
+vi.mock('../../pages/WorkspacePage', () => ({ WorkspacePage: () => <><h1>Home destination</h1><Link to="/blog">Open guides</Link></> }));
 vi.mock('../../pages/PublicPages', () => ({
   BlogPage: () => { if (flags.failBlog) throw new Error('simulated lazy route failure'); return <h1>Guides destination</h1>; },
   BlogArticlePage: () => <h1>Article destination</h1>,
@@ -56,8 +56,8 @@ describe('app navigation', () => {
   });
 
   it('redirects known uppercase paths while preserving search, fragment and state', async () => {
-    renderApp('/SIGNUP?source=audit#main-content', { returnTo: '/lab/project-one' });
-    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', search: '?source=audit', hash: '#main-content', state: { returnTo: '/lab/project-one' } }));
+    renderApp('/SIGNUP?source=audit#main-content', { returnTo: '/workspace/project-one' });
+    await waitFor(() => expect(JSON.parse(screen.getByTestId('location').textContent!)).toEqual({ pathname: '/signup', search: '?source=audit', hash: '#main-content', state: { returnTo: '/workspace/project-one' } }));
     expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Public navigation' })).not.toBeInTheDocument();
   });
@@ -69,7 +69,7 @@ describe('app navigation', () => {
   });
 
   it('shows public recovery chrome for an unknown nested lab route', () => {
-    renderApp('/lab/id/extra');
+    renderApp('/workspace/id/extra');
     expect(screen.getByRole('heading', { name: 'This canvas is empty.' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Public navigation' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Footer navigation' })).toBeInTheDocument();

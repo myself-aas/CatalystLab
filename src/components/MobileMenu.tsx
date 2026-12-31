@@ -59,8 +59,8 @@ export function useMobileMenu() {
 
 export function MobileMenuButton({ controls, open, buttonRef, onClick }: { controls: string; open: boolean; buttonRef: RefObject<HTMLButtonElement | null>; onClick: () => void }) {
   return (
-    <button ref={buttonRef} type="button" className="lab-mobile-menu-toggle" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls={controls} onClick={onClick}>
-      <span className="lab-mobile-menu-icon" aria-hidden="true"><i /><i /><i /></span>
+    <button ref={buttonRef} type="button" className="workspace-mobile-menu-toggle" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls={controls} onClick={onClick}>
+      <span className="workspace-mobile-menu-icon" aria-hidden="true"><i /><i /><i /></span>
     </button>
   );
 }

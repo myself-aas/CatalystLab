@@ -11,7 +11,7 @@ vi.mock('../../../server/db', () => ({ getDb: vi.fn() }));
 
 import { verifySupabaseAccessToken } from '../../../src/lib/serverAuth';
 import { getDb } from '../../../server/db';
-import { labAuthOwnerAliases, labProjects } from '../../../server/db/schema';
+import { authOwnerAliases, projects } from '../../../server/db/schema';
 import { createApp } from '../../../server/app';
 
 const mockedVerify = vi.mocked(verifySupabaseAccessToken);
@@ -29,12 +29,12 @@ beforeAll(async () => {
   process.env.DATABASE_URL = 'postgres://tester:tester@127.0.0.1:54999/catalystlab_test';
   vi.mocked(getDb).mockReturnValue({
     select: () => ({ from: (table: unknown) => ({ where: (condition: SQL) => {
-      if (table === labAuthOwnerAliases) return { limit: async () => {
+      if (table === authOwnerAliases) return { limit: async () => {
         aliasParams.push(dialect.sqlToQuery(condition).params);
         if (aliasFailure) throw aliasFailure;
         return alias ? [alias] : [];
       } };
-      if (table === labProjects) return { orderBy: () => ({ limit: async () => {
+      if (table === projects) return { orderBy: () => ({ limit: async () => {
         projectParams.push(dialect.sqlToQuery(condition).params);
         return [];
       } }) };

@@ -30,7 +30,7 @@ export interface BeamWordmarkFooterProps {
 /**
  * Light Beam Footer with Giant Wordmark (21st.dev: kedhareswer/beam-wordmark-footer),
  * refitted to the CatalystLab bench/amber/mist tokens defined in src/index.css and
- * src/pages/lab.css. The beam/glow layers are decorative and pointer-transparent; link
+ * src/pages/workspace.css. The beam/glow layers are decorative and pointer-transparent; link
  * columns are caller-supplied so React Router state (for example NavLink aria-current)
  * is preserved. The giant wordmark is aria-hidden because the brand lockup above it
  * already names the site.

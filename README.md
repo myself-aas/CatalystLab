@@ -1,6 +1,6 @@
 # CatalystLab Build Space
 
-CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/workspace` is the account workspace (legacy `/lab` URLs redirect there). Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
+CatalystLab is a private vibe-coding workspace for creating and refining web projects with source editing, an isolated live preview, in-viewport selection and autosave. The root route is the public introduction for signed-out visitors; `/workspace` is the account workspace. Public product guides live at `/blog`, with About, Contact, Privacy and Terms pages.
 
 ## Framework support
 
@@ -47,7 +47,7 @@ For Cloudflare Workers, set the public values in the Workers **build environment
 New Supabase owners are stored as `supabase:<user UUID>`. Existing `firebase:<uid>` projects and revisions are not changed or auto-linked by email. An operator can explicitly link a verified Supabase UUID to a known legacy owner in the Neon project database after applying migrations:
 
 ```sql
-INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id)
+INSERT INTO public.auth_owner_aliases (supabase_user_id, legacy_owner_id)
 VALUES ('<verified-supabase-user-uuid>', 'firebase:<verified-legacy-firebase-uid>')
 ON CONFLICT DO NOTHING;
 ```
@@ -97,7 +97,7 @@ Both profiles complement the repository-wide rules in [`AGENTS.md`](AGENTS.md); 
 
 `/chat` renders the [chatcn](https://chatcn.dev/docs/components/chatbot) chatbot block — conversation thread, composer with attachments, model picker, suggestions, streaming and stop affordances, stick-to-bottom scroll — driven by local structural state in `src/pages/ConversationPage.tsx`. No model runtime is wired: replies are streamed echoes generated in that file, so the whole surface runs offline.
 
-chatcn.dev is not reachable from every environment, so `npx shadcn@latest add https://chatcn.dev/r/chatbot.json` was materialized by syncing the live registry. Components that nothing imports have been removed, except a few kept for the planned agent studio (graph, trace, approvals, evaluations and similar); restore any other from the registry or git history. The files live in `src/components/ui/chatcn/` (button, conversation, message and parts, prompt-input, markdown, model-picker, reasoning, sources, suggestions, tool cards, …), `src/components/chatcn/` (the chatbot block), `src/hooks/use-chatcn-*.ts`, `src/lib/chatcn-*.ts(x)` and the `--chatcn-*` theme tokens in `src/index.css`. The lab surfaces share chatcn's motion language (`--chatcn-ease-*`, press scale, focus rings) via the microinteraction section in `src/pages/lab.css`. These chatcn files are under the chatcn License, not this repository's license.
+chatcn.dev is not reachable from every environment, so `npx shadcn@latest add https://chatcn.dev/r/chatbot.json` was materialized by syncing the live registry. Components that nothing imports have been removed, except a few kept for the planned agent studio (graph, trace, approvals, evaluations and similar); restore any other from the registry or git history. The files live in `src/components/ui/chatcn/` (button, conversation, message and parts, prompt-input, markdown, model-picker, reasoning, sources, suggestions, tool cards, …), `src/components/chatcn/` (the chatbot block), `src/hooks/use-chatcn-*.ts`, `src/lib/chatcn-*.ts(x)` and the `--chatcn-*` theme tokens in `src/index.css`. The lab surfaces share chatcn's motion language (`--chatcn-ease-*`, press scale, focus rings) via the microinteraction section in `src/pages/workspace.css`. These chatcn files are under the chatcn License, not this repository's license.
 
 Bundle budgets stay enforced: unsupported `math` and `mermaid` fences render their source as code, and Shiki loads three grammars only — TypeScript (which also tokenizes JavaScript and TSX), JSON and Bash; every other language falls back to plain text. The unused Mermaid and KaTeX renderers and their dependencies have been removed. Add a grammar by extending `GRAMMAR_LOADERS` in `src/lib/chatcn-highlighter.ts` and rebalancing the budget.
 
@@ -106,8 +106,8 @@ Bundle budgets stay enforced: unsupported `math` and `mermaid` fences render the
 - `src/pages/LabPage.tsx` — authentication gate, project list and create/open flow
 - `src/pages/ConversationPage.tsx` — chatcn Conversation demo thread at `/chat`
 - `src/pages/LabWorkspace.tsx` — source editor, preview, visual inspector and autosave state
-- `src/pages/labFrameworks.ts` — framework adapter registry and support status
-- `server/core/labRoutes.ts` — validated, Supabase-authenticated, owner-scoped project API
+- `src/pages/workspaceFrameworks.ts` — framework adapter registry and support status
+- `server/core/workspaceRoutes.ts` — validated, Supabase-authenticated, owner-scoped project API
 - `src/lib/serverAuth.ts` — Supabase access-token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle model and SQL schema
 - `src/tests/` — workspace, API validation and server tests

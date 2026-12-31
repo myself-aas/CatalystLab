@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { PublicFooter, PublicHeader } from '../src/components/PublicChrome';
 import { adsTxtFor, htmlMetadataFor, NOT_FOUND_ROUTE, PRIVATE_ROUTES, PUBLIC_ROUTES, robotsTxt, sitemapXml } from '../src/config/site';
 import { PUBLIC_ARTICLES } from '../src/content/publicArticles';
-import { LabAuthPanel } from '../src/pages/LabAuthPanel';
+import { WorkspaceAuthPanel } from '../src/pages/WorkspaceAuthPanel';
 import { NotFoundPage } from '../src/pages/NotFoundPage';
 import { PrivacyPage } from '../src/pages/PrivacyPage';
 import { TermsPage } from '../src/pages/TermsPage';
@@ -23,10 +23,10 @@ const template = await readFile(path.join(dist, 'index.html'), 'utf8');
 function shell(route: string, content: ReactNode, workspace = false): string {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <div className={`app-shell flex min-h-screen flex-col ${workspace ? 'lab-app-shell' : 'bg-[var(--color-paper)]'}`}>
+      <div className={`app-shell flex min-h-screen flex-col ${workspace ? 'workspace-app-shell' : 'bg-[var(--color-paper)]'}`}>
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:m-2 focus:rounded-lg focus:bg-[var(--color-ink)] focus:px-4 focus:py-3 focus:text-white">Skip to main content</a>
         {!workspace && <PublicHeader />}
-        <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${workspace ? 'lab-route-main' : ''}`}>{content}</main>
+        <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${workspace ? 'workspace-route-main' : ''}`}>{content}</main>
         {!workspace && <PublicFooter />}
       </div>
     </MemoryRouter>,
@@ -34,7 +34,7 @@ function shell(route: string, content: ReactNode, workspace = false): string {
 }
 
 function contentFor(route: string): ReactNode {
-  if (route === '/') return <LabAuthPanel />;
+  if (route === '/') return <WorkspaceAuthPanel />;
   if (route === '/blog') return <BlogIndex />;
   if (route === '/about') return <AboutContent />;
   if (route === '/contact') return <ContactContent />;

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PublicHeader } from '@/components/PublicChrome';
-import { LabAuthPanel } from '@/pages/LabAuthPanel';
+import { WorkspaceAuthPanel } from '@/pages/WorkspaceAuthPanel';
 
 vi.mock('@/lib/supabaseConfig', () => ({ isSupabaseConfigured: () => false, prefersGoogleRedirect: () => false }));
 
@@ -32,7 +32,7 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 function landing() {
-  return render(<MemoryRouter><LabAuthPanel /></MemoryRouter>);
+  return render(<MemoryRouter><WorkspaceAuthPanel /></MemoryRouter>);
 }
 
 function publicHeader() {

@@ -57,7 +57,7 @@ export function evaluateBudgets(sizes, routes, budgets) {
 
 const ROUTE_ENTRIES = {
   initial: 'index.html',
-  workspace: 'src/pages/LabWorkspace.tsx',
+  workspace: 'src/pages/ProjectWorkspace.tsx',
   chat: 'src/pages/ConversationPage.tsx',
   studio: 'src/pages/studio/StudioPage.tsx',
 };

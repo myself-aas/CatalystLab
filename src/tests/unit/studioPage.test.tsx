@@ -3,9 +3,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import useSWR from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LabApiError, labMutation } from '../../pages/labApi';
-import { labCloseDestination, labDestination } from '../../pages/labNavigation';
-import { LabPage } from '../../pages/LabPage';
+import { WorkspaceApiError, workspaceMutation } from '../../pages/workspaceApi';
+import { workspaceCloseDestination, workspaceDestination } from '../../pages/workspaceNavigation';
+import { WorkspacePage } from '../../pages/WorkspacePage';
 import { StudioPage } from '../../pages/studio/StudioPage';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentSummary } from '../../agents/apiTypes';
@@ -18,17 +18,17 @@ const authState = vi.hoisted(() => ({
 vi.mock('../../pages/useSupabaseUser', () => ({
   useSupabaseUser: () => ({ user: authState.user, ready: authState.ready }),
 }));
-vi.mock('../../pages/LabAuthPanel', () => ({
-  LabAuthPanel: ({ returnTo }: { returnTo?: string }) => <p>Sign-in panel for {returnTo}</p>,
+vi.mock('../../pages/WorkspaceAuthPanel', () => ({
+  WorkspaceAuthPanel: ({ returnTo }: { returnTo?: string }) => <p>Sign-in panel for {returnTo}</p>,
 }));
-vi.mock('../../pages/labApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../pages/labApi')>();
-  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+vi.mock('../../pages/workspaceApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/workspaceApi')>();
+  return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 vi.mock('swr', () => ({ default: vi.fn(), useSWRConfig: () => ({ mutate: vi.fn() }) }));
 
 const swr = vi.mocked(useSWR);
-const mutation = vi.mocked(labMutation);
+const mutation = vi.mocked(workspaceMutation);
 const mutateAgents = vi.fn();
 
 let capabilitiesData: unknown = { ok: true, mode: 'simulation' };
@@ -102,14 +102,14 @@ beforeEach(() => {
 
 describe('studio destinations', () => {
   it('keeps studio destinations and rejects open-redirect shapes', () => {
-    expect(labDestination('/studio')).toBe('/studio');
-    expect(labDestination('/studio/abc')).toBe('/studio/abc');
-    expect(labDestination('/studio//evil.example')).toBe('/workspace');
-    expect(labDestination('/studio/a/b')).toBe('/workspace');
-    expect(labCloseDestination('/studio/abc')).toBe('/studio/abc');
-    expect(labCloseDestination('/studio//evil.example')).toBe('/');
-    expect(labDestination('/lab/kept')).toBe('/lab/kept');
-    expect(labDestination('https://evil.example')).toBe('/workspace');
+    expect(workspaceDestination('/studio')).toBe('/studio');
+    expect(workspaceDestination('/studio/abc')).toBe('/studio/abc');
+    expect(workspaceDestination('/studio//evil.example')).toBe('/workspace');
+    expect(workspaceDestination('/studio/a/b')).toBe('/workspace');
+    expect(workspaceCloseDestination('/studio/abc')).toBe('/studio/abc');
+    expect(workspaceCloseDestination('/studio//evil.example')).toBe('/');
+    expect(workspaceDestination('/workspace/kept')).toBe('/workspace/kept');
+    expect(workspaceDestination('https://evil.example')).toBe('/workspace');
   });
 });
 
@@ -127,7 +127,7 @@ describe('studio shell', () => {
   });
 
   it('shows the unavailable message with a link to /lab when capabilities 404s', async () => {
-    capabilitiesError = new LabApiError('Not found.', 404);
+    capabilitiesError = new WorkspaceApiError('Not found.', 404);
     capabilitiesData = undefined;
     renderStudio();
     expect(await screen.findByText('Agent Studio is not available on this deployment.')).toBeInTheDocument();
@@ -201,14 +201,14 @@ describe('agent list', () => {
 
 describe('lab header agents link', () => {
   it('shows the Agents link only when capabilities succeeds', async () => {
-    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><WorkspacePage /></MemoryRouter>);
     expect(await screen.findByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/studio');
   });
 
   it('hides the Agents link when capabilities 404s', async () => {
-    capabilitiesError = new LabApiError('Not found.', 404);
+    capabilitiesError = new WorkspaceApiError('Not found.', 404);
     capabilitiesData = undefined;
-    render(<MemoryRouter initialEntries={['/workspace']}><LabPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/workspace']}><WorkspacePage /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Your projects' });
     expect(screen.queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
   });

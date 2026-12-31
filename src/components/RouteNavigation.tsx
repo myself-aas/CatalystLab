@@ -29,7 +29,7 @@ function openDialog(main: HTMLElement): HTMLElement | undefined {
 }
 
 function routeTarget(main: HTMLElement): HTMLElement | 'dialog' | null {
-  if ([...main.querySelectorAll<HTMLElement>('.lab-loading:not(.lab-loading-error)')].some(visible)) return null;
+  if ([...main.querySelectorAll<HTMLElement>('.workspace-loading:not(.workspace-loading-error)')].some(visible)) return null;
   if (openDialog(main)) return 'dialog';
   return [...main.querySelectorAll<HTMLElement>('h1')].find(visible) ?? (main.childElementCount ? main : null);
 }

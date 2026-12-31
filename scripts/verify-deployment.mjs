@@ -49,8 +49,8 @@ async function run() {
   check((workspace.headers.get('x-robots-tag') || '').includes('noindex'), 'Workspace route is not indexable');
   check((workspace.headers.get('cache-control') || '').includes('no-store'), 'Workspace route is not cached');
 
-  const legacyLab = await fetch(`${baseUrl}/lab`, { redirect: 'manual' });
-  check(legacyLab.status === 308 && (legacyLab.headers.get('location') || '').endsWith('/workspace'), 'Legacy GET /lab redirects permanently to /workspace');
+  const retiredLab = await fetch(`${baseUrl}/lab`, { redirect: 'manual' });
+  check(retiredLab.status === 404, 'Retired GET /lab answers 404 (Stage-2 alias removal)');
 
   const blog = await fetch(`${baseUrl}/blog`);
   const blogHtml = await blog.text();
@@ -68,7 +68,7 @@ async function run() {
   check(robots.status === 200 && robotsText.includes('Mediapartners-Google') && robotsText.includes('Allow: /'), 'Robots allows the AdSense crawler on public content');
   const sitemap = await fetch(`${baseUrl}/sitemap.xml`);
   const sitemapText = await sitemap.text();
-  check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/workspace<') && !sitemapText.includes('/lab<'), 'Sitemap includes public guides and excludes private workspace');
+  check(sitemap.status === 200 && sitemapText.includes('/blog/first-react-project') && !sitemapText.includes('/workspace<'), 'Sitemap includes public guides and excludes private workspace');
 
   const publisherId = process.env.ADSENSE_PUBLISHER_ID?.trim();
   if (publisherId) {
@@ -100,8 +100,8 @@ async function run() {
   const projects = await fetch(`${baseUrl}/api/workspace/projects`);
   check(projects.status === 401 || projects.status === 503, 'Project API rejects unauthenticated reads or fails closed when unconfigured');
 
-  const legacyProjects = await fetch(`${baseUrl}/api/lab/projects`);
-  check(legacyProjects.status === projects.status, 'Legacy /api/lab alias still serves the project API');
+  const retiredProjects = await fetch(`${baseUrl}/api/lab/projects`);
+  check(retiredProjects.status === 404, 'Retired /api/lab alias answers JSON 404 (Stage-2 alias removal)');
 
   const api404 = await fetch(`${baseUrl}/api/does-not-exist`);
   const api404Body = await api404.json().catch(() => null);

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { applyVisualEdit, isTrustedPreviewSelectionMessage } from '@/pages/previewEdits';
-import type { LabFiles } from '@/pages/labTemplates';
+import type { ProjectFiles } from '@/pages/workspaceTemplates';
 
-const starter: LabFiles = {
-  '/App.js': '<section data-lab-node="hero"><h1 data-lab-text="hero-title">Hello there</h1></section>',
-  '/styles.css': ':root { --lab-hero-surface: rgb(19 36 44); --lab-hero-padding: 24px; --lab-hero-radius: 12px; }',
+const starter: ProjectFiles = {
+  '/App.js': '<section data-workspace-node="hero"><h1 data-workspace-text="hero-title">Hello there</h1></section>',
+  '/styles.css': ':root { --workspace-hero-surface: rgb(19 36 44); --workspace-hero-padding: 24px; --workspace-hero-radius: 12px; }',
 };
 
 describe('applyVisualEdit', () => {
@@ -13,10 +13,10 @@ describe('applyVisualEdit', () => {
     expect(applyVisualEdit(starter, { nodeId: 'hero-title', property: 'text', value: 'Cost & value $1' })['/App.js']).toContain('Cost &amp; value $1');
   });
   it('allows supported design-token CSS edits', () => {
-    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'padding', value: '36' })['/styles.css']).toContain('--lab-hero-padding: 36px;');
-    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'surface', value: 'rgb(255 255 255)' })['/styles.css']).toContain('--lab-hero-surface: rgb(255 255 255);');
-    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'radius', value: '24' })['/styles.css']).toContain('--lab-hero-radius: 24px;');
-    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'radius', value: '999' })['/styles.css']).toContain('--lab-hero-radius: 999px;');
+    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'padding', value: '36' })['/styles.css']).toContain('--workspace-hero-padding: 36px;');
+    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'surface', value: 'rgb(255 255 255)' })['/styles.css']).toContain('--workspace-hero-surface: rgb(255 255 255);');
+    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'radius', value: '24' })['/styles.css']).toContain('--workspace-hero-radius: 24px;');
+    expect(applyVisualEdit(starter, { nodeId: 'hero', property: 'radius', value: '999' })['/styles.css']).toContain('--workspace-hero-radius: 999px;');
   });
   it('accepts selection messages only from the expected iframe source and origin', () => {
     const source = {} as MessageEventSource;

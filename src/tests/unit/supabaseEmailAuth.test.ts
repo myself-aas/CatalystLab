@@ -45,8 +45,8 @@ describe('Supabase email/password', () => {
   });
 
   it('signs up with display metadata and a safe email confirmation callback', async () => {
-    await expect(signUpWithEmail('  person@example.test ', 'password123', '  Ada  ', '/lab/project-one')).resolves.toBe('signed-in');
-    expect(sdk.signUp).toHaveBeenCalledWith({ email: 'person@example.test', password: 'password123', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup`, data: { full_name: 'Ada', name: 'Ada' } } });
+    await expect(signUpWithEmail('  person@example.test ', 'password123', '  Ada  ', '/workspace/project-one')).resolves.toBe('signed-in');
+    expect(sdk.signUp).toHaveBeenCalledWith({ email: 'person@example.test', password: 'password123', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one&authAction=signup`, data: { full_name: 'Ada', name: 'Ada' } } });
   });
 
   it('reports when Supabase requires email confirmation without pretending to be signed in', async () => {
@@ -72,13 +72,13 @@ describe('Supabase email/password', () => {
   });
 
   it('resends signup confirmation with a safe, attributable callback', async () => {
-    await resendSignupConfirmation('  person@example.test ', '/lab/project-one');
-    expect(sdk.resend).toHaveBeenCalledWith({ type: 'signup', email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=signup` } });
+    await resendSignupConfirmation('  person@example.test ', '/workspace/project-one');
+    expect(sdk.resend).toHaveBeenCalledWith({ type: 'signup', email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one&authAction=signup` } });
   });
 
   it('sends a passwordless email code with a safe magic-link callback', async () => {
-    await sendEmailOtp('  person@example.test ', '/lab/project-one');
-    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`, shouldCreateUser: true } });
+    await sendEmailOtp('  person@example.test ', '/workspace/project-one');
+    expect(sdk.signInWithOtp).toHaveBeenCalledWith({ email: 'person@example.test', options: { emailRedirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one`, shouldCreateUser: true } });
   });
 
   it('verifies an email code as type email and requires a real session', async () => {
@@ -89,8 +89,8 @@ describe('Supabase email/password', () => {
   });
 
   it('sends password recovery to a same-origin callback marked for recovery', async () => {
-    await requestPasswordReset('  person@example.test ', '/lab/project-one');
-    expect(sdk.resetPasswordForEmail).toHaveBeenCalledWith('person@example.test', { redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authAction=recovery` });
+    await requestPasswordReset('  person@example.test ', '/workspace/project-one');
+    expect(sdk.resetPasswordForEmail).toHaveBeenCalledWith('person@example.test', { redirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one&authAction=recovery` });
   });
 
   it('updates the recovered user password and rejects anonymous sessions', async () => {
@@ -114,19 +114,19 @@ describe('Supabase Google OAuth', () => {
     expect(authCallbackUrl('https://evil.test')).toBe(`${window.location.origin}/login`);
     expect(authCallbackUrl('//evil.test/lab')).toBe(`${window.location.origin}/login`);
     expect(authCallbackUrl('\\evil.test')).toBe(`${window.location.origin}/login`);
-    expect(authCallbackUrl('/lab/project-one', 'flow12345')).toBe(`${window.location.origin}/login?returnTo=%2Flab%2Fproject-one&authPopup=flow12345`);
+    expect(authCallbackUrl('/workspace/project-one', 'flow12345')).toBe(`${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one&authPopup=flow12345`);
   });
 
   it('requests a Google OAuth URL without letting the SDK redirect before popup setup', async () => {
     const failure = Object.assign(new Error('disabled'), { code: 'provider_disabled' });
     sdk.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: failure });
-    await expect(redirectToGoogle('/lab/project-one')).rejects.toBe(failure);
-    expect(sdk.signInWithOAuth).toHaveBeenCalledWith({ provider: 'google', options: { redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`, skipBrowserRedirect: true } });
+    await expect(redirectToGoogle('/workspace/project-one')).rejects.toBe(failure);
+    expect(sdk.signInWithOAuth).toHaveBeenCalledWith({ provider: 'google', options: { redirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one`, skipBrowserRedirect: true } });
   });
 
   it('waits for a same-origin popup message and checks the flow ID', async () => {
     const popup = { location: { href: 'about:blank' }, closed: false, close: vi.fn() } as unknown as Window;
-    const operation = signInWithGoogle('/lab/project-one', popup);
+    const operation = signInWithGoogle('/workspace/project-one', popup);
     await vi.waitFor(() => expect(popup.location.href).toContain('https://project.supabase.co/auth/v1/authorize'));
     const redirect = new URL(sdk.signInWithOAuth.mock.calls[0][0].options.redirectTo);
     const flow = redirect.searchParams.get('authPopup');
@@ -150,11 +150,11 @@ describe('Supabase GitHub OAuth', () => {
   it('requests a GitHub OAuth URL with identity-only scopes and a safe callback', async () => {
     const failure = Object.assign(new Error('disabled'), { code: 'provider_disabled' });
     sdk.signInWithOAuth.mockResolvedValue({ data: { url: null }, error: failure });
-    await expect(redirectToGitHub('/lab/project-one')).rejects.toBe(failure);
+    await expect(redirectToGitHub('/workspace/project-one')).rejects.toBe(failure);
     expect(sdk.signInWithOAuth).toHaveBeenCalledWith({
       provider: 'github',
       options: {
-        redirectTo: `${window.location.origin}/login?returnTo=%2Flab%2Fproject-one`,
+        redirectTo: `${window.location.origin}/login?returnTo=%2Fworkspace%2Fproject-one`,
         skipBrowserRedirect: true,
         scopes: 'read:user user:email',
       },
@@ -164,7 +164,7 @@ describe('Supabase GitHub OAuth', () => {
   it('waits for a same-origin GitHub popup message and checks the flow ID', async () => {
     sdk.signInWithOAuth.mockResolvedValue({ data: { url: 'https://project.supabase.co/auth/v1/authorize?provider=github' }, error: null });
     const popup = { location: { href: 'about:blank' }, closed: false, close: vi.fn() } as unknown as Window;
-    const operation = signInWithGitHub('/lab/project-one', popup);
+    const operation = signInWithGitHub('/workspace/project-one', popup);
     await vi.waitFor(() => expect(popup.location.href).toContain('https://project.supabase.co/auth/v1/authorize'));
     const redirect = new URL(sdk.signInWithOAuth.mock.calls[0][0].options.redirectTo);
     const flow = redirect.searchParams.get('authPopup');
@@ -188,14 +188,14 @@ describe('Supabase GitHub OAuth', () => {
 
 describe('Supabase callback completion', () => {
   it('exchanges a PKCE code once and removes it from the address', async () => {
-    window.history.replaceState({}, '', '/login?code=pkce-one&returnTo=%2Flab%2Fproject-one');
+    window.history.replaceState({}, '', '/login?code=pkce-one&returnTo=%2Fworkspace%2Fproject-one');
     expect(hasAuthCallback()).toBe(true);
     const first = completeAuthRedirect();
     const second = completeAuthRedirect();
     expect(first).toBe(second);
     await expect(first).resolves.toEqual(user);
     expect(sdk.exchangeCodeForSession).toHaveBeenCalledWith('pkce-one');
-    expect(window.location.search).toBe('?returnTo=%2Flab%2Fproject-one');
+    expect(window.location.search).toBe('?returnTo=%2Fworkspace%2Fproject-one');
   });
 
   it('supports direct email verification tokens and strips them from the address', async () => {
@@ -206,10 +206,10 @@ describe('Supabase callback completion', () => {
   });
 
   it('verifies a magic-link token_hash as type email and strips it from the address', async () => {
-    window.history.replaceState({}, '', '/login?token_hash=magic-one&type=email&returnTo=%2Flab%2Fproject-one');
+    window.history.replaceState({}, '', '/login?token_hash=magic-one&type=email&returnTo=%2Fworkspace%2Fproject-one');
     await expect(completeAuthRedirect()).resolves.toEqual(user);
     expect(sdk.verifyOtp).toHaveBeenCalledWith({ token_hash: 'magic-one', type: 'email' });
-    expect(window.location.search).toBe('?returnTo=%2Flab%2Fproject-one');
+    expect(window.location.search).toBe('?returnTo=%2Fworkspace%2Fproject-one');
     expect(window.location.href).not.toContain('magic-one');
   });
 

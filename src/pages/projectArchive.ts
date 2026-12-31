@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type UnzipFileInfo } from 'fflate';
-import type { LabFramework, LabProject } from './labTypes';
-import type { LabFiles } from './labTemplates';
+import type { ProjectFramework, WorkspaceProject } from './workspaceTypes';
+import type { ProjectFiles } from './workspaceTemplates';
 import { validateProjectFiles } from '../lib/projectFileValidation';
 
 const MAX_ARCHIVE_BYTES = 1_000_000;
@@ -19,7 +19,7 @@ const IMAGE_TYPES: Record<string, { mime: string; signature: (bytes: Uint8Array)
 const RESERVED_MANIFEST = 'catalystlab.json';
 
 export interface ArchiveEntryMetadata { name: string; size: number; originalSize: number; attrs: number }
-export interface ImportedProjectArchive { name: string; framework: LabFramework; files: LabFiles }
+export interface ImportedProjectArchive { name: string; framework: ProjectFramework; files: ProjectFiles }
 
 function extensionOf(path: string): string {
   const base = path.split('/').at(-1) ?? '';
@@ -122,7 +122,7 @@ function ensureSafeSvg(contents: string): void {
   }
 }
 
-export async function exportProjectArchive(project: LabProject): Promise<Blob> {
+export async function exportProjectArchive(project: WorkspaceProject): Promise<Blob> {
   if (project.framework !== 'react-vite' || !validateProjectFiles(project.files)) throw new Error('Only valid React + Vite projects can be exported.');
   const entries: Record<string, Uint8Array> = {};
   entries[RESERVED_MANIFEST] = strToU8(JSON.stringify({ name: project.name, framework: project.framework, version: 1 }));
@@ -158,8 +158,8 @@ export async function importProjectArchive(file: File): Promise<ImportedProjectA
   } });
   validateArchiveEntries(metadata);
   let name = file.name.replace(/\.zip$/i, '').slice(0, 80) || 'Imported project';
-  let framework: LabFramework = 'react-vite';
-  const files: LabFiles = {};
+  let framework: ProjectFramework = 'react-vite';
+  const files: ProjectFiles = {};
   for (const [archivePath, data] of Object.entries(unpacked)) {
     const path = normalizeArchivePath(archivePath);
     if (path === RESERVED_MANIFEST) {

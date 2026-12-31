@@ -1,8 +1,8 @@
 import { GoTrueClient, type User } from '@supabase/auth-js';
 import { supabaseBrowserConfig } from './supabaseConfig';
-import { labDestination, type OAuthProvider } from '../pages/labNavigation';
+import { workspaceDestination, type OAuthProvider } from '../pages/workspaceNavigation';
 
-export type { OAuthProvider } from '../pages/labNavigation';
+export type { OAuthProvider } from '../pages/workspaceNavigation';
 
 export type SupabaseUser = User;
 export type EmailSignUpResult = 'signed-in' | 'confirmation-required';
@@ -35,8 +35,8 @@ function errorCode(error: unknown): string {
 /** The application owns its callback route; never use an arbitrary redirect supplied by a caller. */
 export function authCallbackUrl(destination: unknown = '/workspace', popupFlow?: string): string {
   const url = new URL('/login', window.location.origin);
-  const target = labDestination(destination);
-  if (target !== '/workspace' && target !== '/lab') url.searchParams.set('returnTo', target);
+  const target = workspaceDestination(destination);
+  if (target !== '/workspace') url.searchParams.set('returnTo', target);
   if (popupFlow) url.searchParams.set('authPopup', popupFlow);
   return url.toString();
 }
@@ -172,7 +172,7 @@ export async function resendSignupConfirmation(email: string, destination: unkno
  * on both sign-in and sign-up, so a first verified code creates the account (and
  * confirms the email) exactly like the password sign-up flow's confirmation link.
  * The redirect is the existing /login callback on this app's own origin with the
- * destination sanitized by labDestination — never a caller-supplied URL.
+ * destination sanitized by workspaceDestination — never a caller-supplied URL.
  */
 export async function sendEmailOtp(email: string, destination: unknown = '/workspace'): Promise<void> {
   const { error } = await requireClient().signInWithOtp({

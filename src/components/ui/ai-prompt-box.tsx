@@ -18,7 +18,7 @@ import { ArrowUp, BrainCog, FileText, FolderCode, Globe, Mic, Paperclip, Square,
  * this recreation keeps the same API and behaviour (mode toggles with
  * message prefixes, image/file attachments with previews, voice recorder,
  * autosizing textarea) on plain CSS transitions + lucide icons, and fixes
- * Styles live with the other Lab surfaces in src/pages/lab.css (the
+ * Styles live with the other Lab surfaces in src/pages/workspace.css (the
  * prerender graph cannot import .css files). Improvements over
  * the original's rough edges: scoped paste handling (not document-global),
  * multiple accepted files, real microphone recording when the browser

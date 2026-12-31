@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from '../core/requestGuards';
-import { getDb as labGetDb } from '../db';
+import { getDb as workspaceGetDb } from '../db';
 import { logger } from '../core/logger';
 import { checkManifest } from '../../src/agents/checkManifest';
 import { parseManifest, type AgentManifest, type AgentNode } from '../../src/agents/manifest';
@@ -197,9 +197,9 @@ function parseBodyManifest(res: Response, input: unknown): AgentManifest | null 
 
 export function createAgentRouter(dependencies: AgentRouterDependencies = {}): Router {
   const router = Router();
-  const database = dependencies.getDb ?? ((): AgentDb => labGetDb() as unknown as AgentDb);
+  const database = dependencies.getDb ?? ((): AgentDb => workspaceGetDb() as unknown as AgentDb);
   const resolveUser: ResolveUser = dependencies.resolveUser
-    ?? ((req: Request, res: Response) => requireVerifiedOwner(req, res, labGetDb));
+    ?? ((req: Request, res: Response) => requireVerifiedOwner(req, res, workspaceGetDb));
   const isEnabled = dependencies.enabled ?? (() => process.env.AGENT_STUDIO_ENABLED === '1');
   const runtimeFor = (db: AgentDb): RuntimeDeps => ({
     db,

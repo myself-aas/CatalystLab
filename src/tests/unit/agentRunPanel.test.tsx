@@ -7,7 +7,7 @@ import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentDetail } from '../../agents/apiTypes';
 import type { AgentManifest } from '../../agents/manifest';
 import type { RunDetail } from '../../agents/apiTypes';
-import { LabApiError, labFetcher, labMutation } from '../../pages/labApi';
+import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
 import { StudioPage } from '../../pages/studio/StudioPage';
 import { toWorkflowGraph } from '../../pages/studio/GraphView';
 
@@ -19,13 +19,13 @@ const authState = vi.hoisted(() => ({
 vi.mock('../../pages/useSupabaseUser', () => ({
   useSupabaseUser: () => ({ user: authState.user, ready: authState.ready }),
 }));
-vi.mock('../../pages/labApi', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../pages/labApi')>();
-  return { ...actual, labFetcher: vi.fn(), labMutation: vi.fn() };
+vi.mock('../../pages/workspaceApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/workspaceApi')>();
+  return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 
-const fetcher = vi.mocked(labFetcher);
-const mutation = vi.mocked(labMutation);
+const fetcher = vi.mocked(workspaceFetcher);
+const mutation = vi.mocked(workspaceMutation);
 
 type RunEvent = RunDetail['events'][number];
 
@@ -136,18 +136,18 @@ function installServer(manifest: AgentManifest, runs: RunDetail[]) {
     if (detailMatch) {
       server.detailGetCount += 1;
       const run = server.runs.get(detailMatch[1]);
-      if (!run) throw new LabApiError('Run not found.', 404);
+      if (!run) throw new WorkspaceApiError('Run not found.', 404);
       return { ok: true, run: structuredClone(run) };
     }
-    throw new LabApiError('Unexpected GET in test.', 404);
-  }) as typeof labFetcher);
+    throw new WorkspaceApiError('Unexpected GET in test.', 404);
+  }) as typeof workspaceFetcher);
 
   mutation.mockImplementation((async (url: string, method: string, body?: unknown) => {
     if (method === 'PUT' && url === '/api/agents/agent-1') {
       const payload = body as { manifest: AgentManifest; revision: number };
       server.ops.push('PUT');
-      if (server.failPuts) throw new LabApiError('Save failed in test.', 500);
-      if (payload.revision !== server.detail.revision) throw new LabApiError('This agent was changed elsewhere.', 409);
+      if (server.failPuts) throw new WorkspaceApiError('Save failed in test.', 500);
+      if (payload.revision !== server.detail.revision) throw new WorkspaceApiError('This agent was changed elsewhere.', 409);
       server.detail = { ...server.detail, manifest: structuredClone(payload.manifest), revision: payload.revision + 1 };
       return { ok: true, agent: server.detail };
     }
@@ -178,8 +178,8 @@ function installServer(manifest: AgentManifest, runs: RunDetail[]) {
       server.runs.set(run.id, cancelled);
       return { ok: true, run: structuredClone(cancelled) };
     }
-    throw new LabApiError('Unexpected mutation in test.', 404);
-  }) as typeof labMutation);
+    throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+  }) as typeof workspaceMutation);
 }
 
 function renderEditor() {

@@ -15,7 +15,7 @@ describe('raw color ratchet', () => {
       --app-foreground: rgb(1 2 3);
       --chart-accent: hsl(20 40% 50%);
       --landing-ink: ${hex('20231f')};
-      --lab-muted: ${hex('9aa4bd')};
+      --workspace-muted: ${hex('9aa4bd')};
       --capability-accent: red;
       --chatcn-bg: oklch(1 0 0);
       --md-sys-color-primary: ${hex('abc')};
@@ -50,10 +50,10 @@ describe('raw color ratchet', () => {
 
   it('exempts email and generated starter source but not authored UI CSS', () => {
     expect(isExempt('src/lib/emailService.ts')).toBe(true);
-    expect(isExempt('/home/user/CatalystLab/src/pages/labStarterTemplates.ts')).toBe(true);
-    expect(isExempt('src\\pages\\labStarterTemplates.ts')).toBe(true);
+    expect(isExempt('/home/user/CatalystLab/src/pages/workspaceStarterTemplates.ts')).toBe(true);
+    expect(isExempt('src\\pages\\workspaceStarterTemplates.ts')).toBe(true);
     expect(isExempt('src/types/example.d.ts')).toBe(true);
-    expect(isExempt('src/pages/lab.css')).toBe(false);
+    expect(isExempt('src/pages/workspace.css')).toBe(false);
     expect(isExempt('apps/cloudflare-ai-chat/src/styles.css')).toBe(false);
   });
 });

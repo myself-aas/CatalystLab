@@ -1,4 +1,4 @@
-.lab-mobile-menu-toggle {
+.workspace-mobile-menu-toggle {
   display: none;
   flex: 0 0 auto;
   align-items: center;
@@ -14,27 +14,27 @@
   -webkit-tap-highlight-color: transparent;
   transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
 }
-.lab-mobile-menu-toggle:hover, .lab-mobile-menu-toggle[aria-expanded="true"] { border-color: var(--color-line-strong); background: var(--color-paper-deep); }
-.lab-mobile-menu-toggle:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 3px; }
-.lab-mobile-menu-icon { position: relative; display: block; width: 1.25rem; height: 1.25rem; }
-.lab-mobile-menu-icon i { position: absolute; top: 50%; left: 0; width: 1.25rem; height: 2px; border-radius: 2px; background: currentColor; transform: translateY(-50%); transition: transform 240ms cubic-bezier(.22,.68,0,1.15), opacity 140ms ease; }
-.lab-mobile-menu-icon i:first-child { transform: translateY(calc(-50% - 6px)); }
-.lab-mobile-menu-icon i:last-child { transform: translateY(calc(-50% + 6px)); }
-.lab-mobile-menu-toggle[aria-expanded="true"] .lab-mobile-menu-icon i:first-child { transform: translateY(-50%) rotate(45deg); }
-.lab-mobile-menu-toggle[aria-expanded="true"] .lab-mobile-menu-icon i:nth-child(2) { opacity: 0; transform: translateY(-50%) scaleX(.35); }
-.lab-mobile-menu-toggle[aria-expanded="true"] .lab-mobile-menu-icon i:last-child { transform: translateY(-50%) rotate(-45deg); }
+.workspace-mobile-menu-toggle:hover, .workspace-mobile-menu-toggle[aria-expanded="true"] { border-color: var(--color-line-strong); background: var(--color-paper-deep); }
+.workspace-mobile-menu-toggle:focus-visible { outline: 2px solid var(--color-signal); outline-offset: 3px; }
+.workspace-mobile-menu-icon { position: relative; display: block; width: 1.25rem; height: 1.25rem; }
+.workspace-mobile-menu-icon i { position: absolute; top: 50%; left: 0; width: 1.25rem; height: 2px; border-radius: 2px; background: currentColor; transform: translateY(-50%); transition: transform 240ms cubic-bezier(.22,.68,0,1.15), opacity 140ms ease; }
+.workspace-mobile-menu-icon i:first-child { transform: translateY(calc(-50% - 6px)); }
+.workspace-mobile-menu-icon i:last-child { transform: translateY(calc(-50% + 6px)); }
+.workspace-mobile-menu-toggle[aria-expanded="true"] .workspace-mobile-menu-icon i:first-child { transform: translateY(-50%) rotate(45deg); }
+.workspace-mobile-menu-toggle[aria-expanded="true"] .workspace-mobile-menu-icon i:nth-child(2) { opacity: 0; transform: translateY(-50%) scaleX(.35); }
+.workspace-mobile-menu-toggle[aria-expanded="true"] .workspace-mobile-menu-icon i:last-child { transform: translateY(-50%) rotate(-45deg); }
 
 @media (max-width: 900px) {
-  .lab-mobile-menu-toggle { display: inline-flex; }
-  .lab-landing .lab-landing-header, header.lab-legal-header { position: sticky; flex-wrap: nowrap; gap: 0.625rem; min-height: 4.5rem; padding: 0 1rem; }
-  .lab-landing-header .lab-brand, .lab-legal-header .lab-brand { margin: 0; min-width: 0; }
-  .lab-landing-header .lab-brand > span:last-child, .lab-legal-header .lab-brand > span:last-child { min-width: 0; overflow: hidden; }
-  .lab-landing-header .lab-brand small, .lab-legal-header .lab-brand small { overflow: hidden; text-overflow: ellipsis; }
-  .lab-landing-header .lab-auth-header-actions, .lab-legal-header .lab-legal-back { margin-left: auto; }
-  .lab-legal-header .lab-legal-back { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: nowrap; }
-  .lab-landing-header .lab-auth-header-actions { gap: 0; }
-  .lab-landing-header .lab-mobile-menu-toggle, .lab-legal-header .lab-mobile-menu-toggle { order: 3; }
-  .lab-landing-header .lab-landing-nav, .lab-legal-header .lab-public-nav {
+  .workspace-mobile-menu-toggle { display: inline-flex; }
+  .workspace-landing .workspace-landing-header, header.workspace-legal-header { position: sticky; flex-wrap: nowrap; gap: 0.625rem; min-height: 4.5rem; padding: 0 1rem; }
+  .workspace-landing-header .workspace-brand, .workspace-legal-header .workspace-brand { margin: 0; min-width: 0; }
+  .workspace-landing-header .workspace-brand > span:last-child, .workspace-legal-header .workspace-brand > span:last-child { min-width: 0; overflow: hidden; }
+  .workspace-landing-header .workspace-brand small, .workspace-legal-header .workspace-brand small { overflow: hidden; text-overflow: ellipsis; }
+  .workspace-landing-header .workspace-auth-header-actions, .workspace-legal-header .workspace-legal-back { margin-left: auto; }
+  .workspace-legal-header .workspace-legal-back { display: inline-flex; align-items: center; min-height: 2.75rem; white-space: nowrap; }
+  .workspace-landing-header .workspace-auth-header-actions { gap: 0; }
+  .workspace-landing-header .workspace-mobile-menu-toggle, .workspace-legal-header .workspace-mobile-menu-toggle { order: 3; }
+  .workspace-landing-header .workspace-landing-nav, .workspace-legal-header .workspace-public-nav {
     position: absolute;
     top: calc(100% - 1px);
     right: 0;
@@ -56,20 +56,20 @@
     pointer-events: none;
     transition: opacity 180ms ease, transform 240ms cubic-bezier(.22,.68,0,1), visibility 0s linear 240ms;
   }
-  .lab-landing-header .lab-landing-nav[data-open="true"], .lab-legal-header .lab-public-nav[data-open="true"] { visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto; transition-delay: 0s; }
-  .lab-landing-nav a, .lab-public-nav a { display: flex; align-items: center; width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.45rem; font-size: 0.875rem; }
-  .lab-landing-nav a:hover, .lab-public-nav a:hover { color: var(--color-ink); background: var(--color-paper-deep); text-decoration: none; }
-  .lab-public-nav a[aria-current="page"] { color: var(--color-ink); background: var(--color-paper-deep); text-decoration: none; }
-  .lab-landing-nav a:focus-visible, .lab-public-nav a:focus-visible { outline: 2px solid var(--color-signal); outline-offset: -2px; }
+  .workspace-landing-header .workspace-landing-nav[data-open="true"], .workspace-legal-header .workspace-public-nav[data-open="true"] { visibility: visible; opacity: 1; transform: translateY(0); pointer-events: auto; transition-delay: 0s; }
+  .workspace-landing-nav a, .workspace-public-nav a { display: flex; align-items: center; width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border-radius: 0.45rem; font-size: 0.875rem; }
+  .workspace-landing-nav a:hover, .workspace-public-nav a:hover { color: var(--color-ink); background: var(--color-paper-deep); text-decoration: none; }
+  .workspace-public-nav a[aria-current="page"] { color: var(--color-ink); background: var(--color-paper-deep); text-decoration: none; }
+  .workspace-landing-nav a:focus-visible, .workspace-public-nav a:focus-visible { outline: 2px solid var(--color-signal); outline-offset: -2px; }
 }
 
 @media (max-width: 360px) {
-  .lab-landing .lab-landing-header, header.lab-legal-header { padding-right: 0.75rem; padding-left: 0.75rem; }
-  header.lab-legal-header { gap: 0.375rem; padding-right: 0.5rem; padding-left: 0.5rem; }
-  .lab-landing-header .lab-auth-header-actions .lab-landing-signin { padding-right: 0.75rem; padding-left: 0.75rem; }
-  .lab-landing-header .lab-landing-nav, .lab-legal-header .lab-public-nav { padding-right: 0.75rem; padding-left: 0.75rem; }
+  .workspace-landing .workspace-landing-header, header.workspace-legal-header { padding-right: 0.75rem; padding-left: 0.75rem; }
+  header.workspace-legal-header { gap: 0.375rem; padding-right: 0.5rem; padding-left: 0.5rem; }
+  .workspace-landing-header .workspace-auth-header-actions .workspace-landing-signin { padding-right: 0.75rem; padding-left: 0.75rem; }
+  .workspace-landing-header .workspace-landing-nav, .workspace-legal-header .workspace-public-nav { padding-right: 0.75rem; padding-left: 0.75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lab-mobile-menu-toggle, .lab-mobile-menu-icon i, .lab-landing-header .lab-landing-nav, .lab-legal-header .lab-public-nav { transition: none; }
+  .workspace-mobile-menu-toggle, .workspace-mobile-menu-icon i, .workspace-landing-header .workspace-landing-nav, .workspace-legal-header .workspace-public-nav { transition: none; }
 }

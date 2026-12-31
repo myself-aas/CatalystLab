@@ -6,7 +6,7 @@ const manifest: ViteManifest = {
   'index.html': { file: 'assets/index.js', imports: ['src/main.ts'] },
   'src/main.ts': { file: 'assets/main.js', imports: ['src/shared.ts'] },
   'src/shared.ts': { file: 'assets/shared.js', imports: ['src/main.ts'] },
-  'src/pages/LabWorkspace.tsx': {
+  'src/pages/ProjectWorkspace.tsx': {
     file: 'assets/workspace.js',
     imports: ['src/shared.ts'],
     dynamicImports: ['src/lazy.ts'],
@@ -17,17 +17,17 @@ const manifest: ViteManifest = {
 // Shared chunk imports itself through main.ts again (a cycle via index.html's graph).
 const cyclic: ViteManifest = {
   ...manifest,
-  'src/shared.ts': { file: 'assets/shared.js', imports: ['src/pages/LabWorkspace.tsx', 'src/main.ts'] },
+  'src/shared.ts': { file: 'assets/shared.js', imports: ['src/pages/ProjectWorkspace.tsx', 'src/main.ts'] },
 };
 
 describe('routeChunks', () => {
   it('follows nested static imports only, ignores dynamicImports, and survives a cycle', () => {
-    expect([...routeChunks(cyclic, 'src/pages/LabWorkspace.tsx')].sort()).toEqual([
+    expect([...routeChunks(cyclic, 'src/pages/ProjectWorkspace.tsx')].sort()).toEqual([
       'assets/main.js',
       'assets/shared.js',
       'assets/workspace.js',
     ]);
-    expect(routeChunks(cyclic, 'src/pages/LabWorkspace.tsx').has('assets/lazy.js')).toBe(false);
+    expect(routeChunks(cyclic, 'src/pages/ProjectWorkspace.tsx').has('assets/lazy.js')).toBe(false);
   });
 
   it('returns an empty set for a missing entry (studio before it exists)', () => {

@@ -1,0 +1,73 @@
+.workspace-prompt-composer {
+  width: min(100% - 2rem, 72rem);
+  margin: 0.8rem auto;
+  padding: 1rem;
+  border: 1px solid var(--color-bench-line);
+  border-radius: 0.85rem;
+  background: var(--color-bench);
+  color: var(--color-mist);
+}
+.workspace-prompt-composer-heading,
+.workspace-prompt-composer-heading > div,
+.workspace-build-mode-control,
+.workspace-build-mode-switch {
+  display: flex;
+  align-items: center;
+}
+.workspace-prompt-composer-heading { justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
+.workspace-prompt-composer-heading > div { gap: 0.65rem; }
+.workspace-prompt-composer-mark { color: var(--color-amber); font-size: 1.2rem; }
+.workspace-prompt-composer-heading strong { display: block; font-size: 0.875rem; }
+.workspace-prompt-composer-heading small { display: block; margin-top: 0.18rem; color: var(--color-mist-dim); font-size: 0.75rem; }
+.workspace-build-mode-control { gap: 0.65rem; }
+.workspace-build-mode-switch { gap: 0.2rem; padding: 0.2rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); background: var(--color-bench-deep); }
+.workspace-build-mode-switch button {
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: var(--radius-chip);
+  color: var(--color-mist-dim);
+  background: transparent;
+  cursor: pointer;
+  font: 650 0.875rem var(--font-sans);
+}
+.workspace-build-mode-switch button[aria-pressed="true"] { color: var(--color-on-amber); background: var(--color-amber); }
+.workspace-build-mode-description { max-width: 18rem; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.4; }
+.workspace-prompt-label { display: block; margin-bottom: 0.5rem; color: var(--color-mist-dim); font-size: 0.875rem; }
+.workspace-prompt-context-toggle { display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 0.65rem; min-height: 2.75rem; padding: 0.3rem 0.6rem; border: 1px solid var(--color-bench-line); border-radius: 0.55rem; color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; text-align: left; font: 650 0.875rem var(--font-sans); }
+.workspace-prompt-context-toggle::before { content: '›'; color: var(--color-amber); font-size: 1.15rem; line-height: 1; }
+.workspace-prompt-context-toggle[aria-expanded="true"]::before { content: '⌄'; }
+.workspace-prompt-context-toggle small { color: var(--color-mist-dim); font-size: 0.75rem; font-weight: 400; }
+.workspace-prompt-context-toggle:focus-visible { outline: 2px solid var(--color-amber); outline-offset: 2px; }
+.workspace-prompt-context { display: grid; gap: 0.5rem; margin-top: 0.65rem; }
+.workspace-prompt-context[hidden] { display: none; }
+.workspace-prompt-files { min-width: 0; margin: 0; padding: 0; border: 0; }
+.workspace-prompt-files legend { margin-bottom: 0.4rem; color: var(--color-mist-dim); font-size: 0.75rem; }
+.workspace-prompt-files > div { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.workspace-prompt-files label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.75rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--color-bench-line);
+  border-radius: 0.45rem;
+  color: var(--color-mist-dim);
+  font: 0.75rem var(--font-mono);
+  cursor: pointer;
+}
+.workspace-prompt-files label:has(input:checked) { color: var(--color-mist); border-color: var(--color-amber-deep); background: color-mix(in srgb, var(--color-amber) 8%, transparent); }
+.workspace-prompt-files input { accent-color: var(--color-amber); }
+.workspace-prompt-attachment-count { margin: 0; color: var(--color-mist-dim); font-size: 0.75rem; line-height: 1.5; }
+.workspace-prompt-note, .workspace-prompt-error { margin: 0.65rem 0 0; font-size: 0.75rem; line-height: 1.5; }
+.workspace-prompt-note { color: var(--color-mist-dim); }
+.workspace-prompt-error { color: var(--color-fail-bench); }
+@media (max-width: 700px) {
+  .workspace-prompt-composer { width: calc(100% - 1rem); margin: 0.55rem auto; padding: 0.625rem; }
+  .workspace-prompt-composer-heading { align-items: flex-start; flex-direction: column; margin-bottom: 0.5rem; }
+  .workspace-prompt-label { margin-bottom: 0.35rem; }
+  .workspace-prompt-context-toggle { margin-top: 0.5rem; }
+  .workspace-build-mode-control { align-items: center; flex-direction: row; }
+  .workspace-prompt-context-toggle { flex-wrap: wrap; gap: 0 0.4rem; max-width: 100%; }
+  .workspace-prompt-context-toggle small { flex-basis: 100%; padding-left: 1.1rem; }
+}

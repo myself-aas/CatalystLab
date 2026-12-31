@@ -87,16 +87,13 @@ describe('GET /api/health', () => {
 describe('workspace authorization', () => {
   it('fails closed when workspace storage is not configured', async () => {
     await withoutStorageConfiguration(async () => {
-      const [retiredAuth, projects, legacyProjects] = await Promise.all([
+      const [retiredAuth, projects] = await Promise.all([
         fetch(`${baseUrl}/api/auth/get-session`),
         fetch(`${baseUrl}/api/workspace/projects`),
-        fetch(`${baseUrl}/api/lab/projects`),
       ]);
       // The retired session endpoints answer 404; Supabase is client-managed.
       expect(retiredAuth.status).toBe(404);
       expect(projects.status).toBe(503);
-      // Stage-1 legacy alias: /api/lab serves the same router.
-      expect(legacyProjects.status).toBe(503);
     });
   });
 

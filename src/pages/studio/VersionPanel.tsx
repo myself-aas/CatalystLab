@@ -2,7 +2,7 @@ import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type { AgentVersionSummary } from '../../agents/apiTypes';
 import { diffManifests } from '../../agents/diff';
-import { labFetcher, labMutation } from '../labApi';
+import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import type { AgentDraft } from './useAgentDraft';
 
 interface VersionsResponse { ok: boolean; versions: AgentVersionSummary[] }
@@ -19,7 +19,7 @@ const CHANGE_VERBS: Record<string, string> = { added: 'added', removed: 'removed
 export function VersionPanel({ draft, agentId, owner }: { draft: AgentDraft; agentId: string; owner: string }) {
   const { mutate } = useSWRConfig();
   const versionsKey = [`/api/agents/${encodeURIComponent(agentId)}/versions`, owner] as const;
-  const { data } = useSWR<VersionsResponse>(versionsKey, ([url]) => labFetcher<VersionsResponse>(url));
+  const { data } = useSWR<VersionsResponse>(versionsKey, ([url]) => workspaceFetcher<VersionsResponse>(url));
   const versions = data?.versions ?? [];
   const latest = versions.reduce<AgentVersionSummary | null>(
     (best, entry) => (!best || entry.version > best.version ? entry : best),
@@ -46,7 +46,7 @@ export function VersionPanel({ draft, agentId, owner }: { draft: AgentDraft; age
     setError('');
     try {
       if (!(await flushOrReport())) return;
-      const response = await labMutation<PublishResponse>(
+      const response = await workspaceMutation<PublishResponse>(
         `/api/agents/${encodeURIComponent(agentId)}/publish`,
         'POST',
         { revision: draft.save.getRevision() },
@@ -67,7 +67,7 @@ export function VersionPanel({ draft, agentId, owner }: { draft: AgentDraft; age
     setError('');
     try {
       if (!(await flushOrReport())) return;
-      await labMutation(
+      await workspaceMutation(
         `/api/agents/${encodeURIComponent(agentId)}/versions/${version}/restore`,
         'POST',
         { expectedRevision: draft.save.getRevision() },

@@ -15,9 +15,9 @@ CatalystLab is an AI agent builder and live deployment platform — with a priva
 
 - `src/pages/LabPage.tsx` — auth gate, project list/create/open flow
 - `src/pages/LabWorkspace.tsx` — code editor, preview, visual inspector and save status
-- `src/pages/labFrameworks.ts` — adapter registry and support status
+- `src/pages/workspaceFrameworks.ts` — adapter registry and support status
 - `src/lib/supabase.ts` — browser email/password and Google OAuth flows
-- `server/core/labRoutes.ts` — validated, owner-scoped project API
+- `server/core/workspaceRoutes.ts` — validated, owner-scoped project API
 - `src/lib/serverAuth.ts` — Supabase access-token verification (fail-closed)
 - `server/db/` — Neon pool, Drizzle project model and SQL schema
 - `src/agents/` — browser-safe agent manifest contract, tool catalog, operations and templates shared by client and server

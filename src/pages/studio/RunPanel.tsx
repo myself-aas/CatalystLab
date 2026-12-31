@@ -6,7 +6,7 @@ import { Trace, TraceStep, type TraceStatus } from '../../components/ui/chatcn/t
 import type { RunDetail, RunErrorCode, RunStatus as AgentRunStatus, RunSummary } from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
-import { labFetcher, labMutation } from '../labApi';
+import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import { KIND_LABELS } from './OutlineEditor';
 import type { AgentDraft } from './useAgentDraft';
 
@@ -108,7 +108,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const { data: runsData } = useSWR<RunsResponse>(runsKey, ([url]) => labFetcher<RunsResponse>(url));
+  const { data: runsData } = useSWR<RunsResponse>(runsKey, ([url]) => workspaceFetcher<RunsResponse>(url));
   const runs = runsData?.runs ?? [];
 
   // Land on the most recent run once the list loads.
@@ -129,7 +129,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
       }
       const input: Record<string, string> = {};
       for (const key of inputKeys) input[key] = values[key] ?? '';
-      const response = await labMutation<RunResponse>(`/api/agents/${encodeURIComponent(agentId)}/runs`, 'POST', { input });
+      const response = await workspaceMutation<RunResponse>(`/api/agents/${encodeURIComponent(agentId)}/runs`, 'POST', { input });
       onRunIdChange(response.run.id);
       await mutate(runKey(response.run.id), { ok: true, run: response.run }, { revalidate: false });
       void mutate(runsKey);
@@ -142,7 +142,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
 
   async function postDecision(decision: 'approved' | 'rejected') {
     if (!run?.approval) return;
-    const response = await labMutation<RunResponse>(
+    const response = await workspaceMutation<RunResponse>(
       `/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(run.id)}/approvals/${encodeURIComponent(run.approval.id)}`,
       'POST',
       { decision },
@@ -155,7 +155,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
     if (!run) return;
     setError('');
     try {
-      const response = await labMutation<RunResponse>(
+      const response = await workspaceMutation<RunResponse>(
         `/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(run.id)}/cancel`,
         'POST',
         {},

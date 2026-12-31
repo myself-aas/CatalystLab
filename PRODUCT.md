@@ -12,7 +12,7 @@
 
 **Acceptance criteria:**
 
-- `/` and `/workspace` open the workspace (legacy `/lab` URLs permanently redirect there); unknown routes show a platform 404.
+- `/` and `/workspace` open the workspace; unknown routes show a platform 404.
 - Guests can sign in or create an account but cannot access projects before authentication.
 - Users can create, list, open, update and delete their own projects only.
 - React source edits and supported inspector controls update the project source and preview.

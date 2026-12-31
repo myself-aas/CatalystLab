@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { LabFiles } from './labTemplates';
+import type { ProjectFiles } from './workspaceTemplates';
 
 export type PreviewViewport = 'phone' | 'tablet' | 'desktop';
 export const PREVIEW_VIEWPORTS: Record<PreviewViewport, { label: string; width: number; height: number }> = {
@@ -21,7 +21,7 @@ interface PreviewToolbarProps {
   selectedNode: string | null;
   onComment: (comment: { nodeId: string; text: string }) => void;
   annotations: PreviewAnnotation[];
-  editDraft?: { files: LabFiles; property: string; value: string } | null;
+  editDraft?: { files: ProjectFiles; property: string; value: string } | null;
   onApplyEdit?: () => void;
   onDiscardEdit?: () => void;
 }
@@ -38,23 +38,23 @@ export function PreviewToolbar({ viewport, onViewportChange, availableWidth, sel
     setComment('');
   }
   return (
-    <section className="lab-preview-toolbar" aria-label="Preview controls">
-      <div className="lab-preview-presets" role="group" aria-label="Preview viewport">
+    <section className="workspace-preview-toolbar" aria-label="Preview controls">
+      <div className="workspace-preview-presets" role="group" aria-label="Preview viewport">
         {(Object.keys(PREVIEW_VIEWPORTS) as PreviewViewport[]).map((key) => {
           const preset = PREVIEW_VIEWPORTS[key];
           return <button key={key} type="button" aria-pressed={viewport === key} onClick={() => onViewportChange(key)}>{preset.label}{' '}<span>{preset.width}×{preset.height}</span></button>;
         })}
       </div>
-      <form className="lab-preview-comment-form" onSubmit={submitComment}>
-        <label htmlFor="lab-preview-comment">Comment on selected element</label>
-        <input id="lab-preview-comment" value={comment} maxLength={500} onChange={(event) => setComment(event.target.value)} placeholder={selectedNode ? `Comment on ${selectedNode}…` : 'Select an element first'} />
+      <form className="workspace-preview-comment-form" onSubmit={submitComment}>
+        <label htmlFor="workspace-preview-comment">Comment on selected element</label>
+        <input id="workspace-preview-comment" value={comment} maxLength={500} onChange={(event) => setComment(event.target.value)} placeholder={selectedNode ? `Comment on ${selectedNode}…` : 'Select an element first'} />
         <button type="submit" disabled={!selectedNode || !comment.trim()}>Add comment</button>
       </form>
-      <p className="lab-preview-fit" role="status" aria-live="polite" data-mode={fit?.mode} data-rendered-width={fit?.width}>
+      <p className="workspace-preview-fit" role="status" aria-live="polite" data-mode={fit?.mode} data-rendered-width={fit?.width}>
         {fit ? fit.mode === 'actual' ? `Actual size · ${preset.width}×${preset.height}` : `Fitted to panel · ${fit.width} px wide (preset ${preset.width}×${preset.height})` : 'Checking preview fit…'}
       </p>
-      {editDraft && <div className="lab-preview-edit-review" role="group" aria-label="Review visual edit"><p>Unapplied {editDraft.property} edit. Review the change, then approve or discard.</p><button type="button" onClick={onDiscardEdit}>Discard edit</button><button type="button" onClick={onApplyEdit}>Apply edit</button></div>}
-      {annotations.length > 0 && <ul className="lab-preview-annotations" aria-label="Preview comments">{annotations.map((item) => <li key={item.id}><strong>{item.nodeId}</strong><span>{item.text}</span></li>)}</ul>}
+      {editDraft && <div className="workspace-preview-edit-review" role="group" aria-label="Review visual edit"><p>Unapplied {editDraft.property} edit. Review the change, then approve or discard.</p><button type="button" onClick={onDiscardEdit}>Discard edit</button><button type="button" onClick={onApplyEdit}>Apply edit</button></div>}
+      {annotations.length > 0 && <ul className="workspace-preview-annotations" aria-label="Preview comments">{annotations.map((item) => <li key={item.id}><strong>{item.nodeId}</strong><span>{item.text}</span></li>)}</ul>}
     </section>
   );
 }

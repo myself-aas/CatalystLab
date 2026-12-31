@@ -6,7 +6,7 @@ import { PUBLIC_ARTICLES } from '../../content/publicArticles';
 import { BlogArticlePage, BlogPage, AboutPage, ContactPage } from '../../pages/PublicPages';
 import { PrivacyPage } from '../../pages/PrivacyPage';
 import { TermsPage } from '../../pages/TermsPage';
-import { LabAuthPanel } from '../../pages/LabAuthPanel';
+import { WorkspaceAuthPanel } from '../../pages/WorkspaceAuthPanel';
 import { PublicFooter, PublicHeader } from '../../components/PublicChrome';
 
 function page(content: ReactNode, path = '/') {
@@ -78,7 +78,7 @@ describe('public product guides and trust pages', () => {
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.catalystlab.tech/terms');
     unmount();
-    page(<LabAuthPanel />);
+    page(<WorkspaceAuthPanel />);
     expect(screen.getByRole('heading', { name: /learn the workbench/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /browse all guides/i })).toHaveAttribute('href', '/blog');
   });
