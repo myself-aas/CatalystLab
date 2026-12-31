@@ -529,7 +529,7 @@ export function generateReferenceUi(scenario: GenUiReferenceScenario): GenUiDocu
         id: 'reference-github-review',
         title: 'Pull request review',
         components: [
-          { type: 'heading', key: 'h-title', props: { text: 'Pull request #128 review summary', level: 2 } },
+          { type: 'heading', key: 'h-title', props: { text: 'Pull request 128 review summary', level: 2 } },
           {
             type: 'card', key: 'card-stats', props: { title: 'Change size', layout: 'grid' },
             children: [
