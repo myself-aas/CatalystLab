@@ -86,15 +86,18 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   `hotel.book` row) and the flag rollback rehearsal over a persistent PGlite
   data directory (3011 ms; agent unchanged across off/on). See
   `coverage/studio-browser/report.json`.
-- Not yet executed: the browser journeys (pointer, keyboard-only,
-  forced-colors) and the `studio-list`/`studio-editor` states in
-  `scripts/frontend-browser-audit.mjs`. Chromium was unavailable in the local
-  sandbox (no browser download path; system libraries missing), so these run
-  in the CI `frontend-browser` job, which now executes `npm run audit:studio`
-  after `audit:frontend:ci` and uploads `coverage/studio-browser/`
-  screenshots and the JSON report. First CI execution is the pending proof.
+- Browser evidence executed in CI (PR #115, `frontend-browser` job):
+  `audit:frontend:ci` with the `studio-list`/`studio-editor` states, then
+  `npm run audit:studio` (pointer, keyboard-only, and forced-colors journeys
+  under reduced motion; screenshots + report uploaded as the
+  `frontend-browser-audit` artifact). The first runs surfaced and fixed real
+  defects: nested duplicate `<main>` landmarks in StudioPage, warn-chip
+  contrast (`--color-amber-deep` darkened to 5.43:1), outline-row
+  label/visible-text mismatches, and chatcn `Workflow` inline styles blocked
+  by production CSP (fixed with `style-src-attr 'unsafe-inline'`; scripts and
+  style elements stay strict).
 - Registers: FA-03 is `Pass` on the rehearsal + verify:deploy evidence;
-  FA-04/FA-21/FA-22 are `Blocked` pending browser/AT execution; the WCAG
+  FA-04/FA-21/FA-22 remain `Blocked` for later-plan scope, screen-reader testing, and zoom testing respectively, with the executed browser evidence recorded; the WCAG
   matrix stays `Not run` until axe/AT evidence exists. Simulated evidence is
   never recorded as live, staging, or assistive-technology proof.
 - Known limitations carried from earlier tasks: sample-input prefill matches
