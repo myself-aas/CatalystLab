@@ -169,6 +169,20 @@ export const approvals = pgTable(
 
 export type ProfilePinPurpose = 'development' | 'release' | 'rollback' | 'recovery';
 
+export interface ProfileGrantSnapshot {
+  toolId: string;
+  scopes: string[];
+}
+
+export interface ProfileConfigSnapshot {
+  workerType: string;
+  model: { provider: string; modelId: string };
+  agentVersion: number;
+  grants: ProfileGrantSnapshot[];
+  mcpPins: string[];
+  skillPins: string[];
+}
+
 export const agentProfiles = pgTable(
   'agent_profiles',
   {
@@ -202,8 +216,8 @@ export const agentProfileVersions = pgTable(
     agentVersion: integer('agent_version').notNull(),
     manifest: jsonb('manifest').$type<AgentManifest>().notNull(),
     manifestDigest: text('manifest_digest').notNull(),
-    grants: jsonb('grants').$type<string[]>().notNull().default([]),
-    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    grants: jsonb('grants').$type<ProfileGrantSnapshot[]>().notNull().default([]),
+    config: jsonb('config').$type<ProfileConfigSnapshot>().notNull(),
     configSha256: text('config_sha256').notNull(),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
