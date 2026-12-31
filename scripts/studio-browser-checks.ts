@@ -926,6 +926,17 @@ async function browserJourney(
   await deployPanel.getByText('Active', { exact: true }).waitFor({ timeout: 15000 });
   steps.push('deploy-active');
 
+  // Plan 09: observability leg — the panel renders ledger-derived
+  // metrics and alert evaluation runs without error.
+  const observabilityPanel = page.getByRole('region', { name: 'Observability' });
+  await observabilityPanel.getByText('Runs sampled').waitFor({ timeout: 15000 });
+  steps.push('observability-metrics-visible');
+  const evaluateAlertsButton = observabilityPanel.getByRole('button', { name: 'Evaluate alerts' });
+  await evaluateAlertsButton.waitFor({ timeout: 15000 });
+  await act(evaluateAlertsButton, 'observability-evaluate-alerts');
+  await observabilityPanel.getByText(/Alert evaluation/).waitFor({ timeout: 15000 });
+  steps.push('observability-alerts-evaluated');
+
   // Plan 06: arm the tail expectation before starting the run so the
   // events/stream request is caught whenever the active-run effect fires.
   const tailRequest = page.waitForRequest(

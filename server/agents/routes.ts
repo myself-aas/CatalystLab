@@ -21,6 +21,9 @@ import type {
   DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
   DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
   DeploymentTargetKind,
+  AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
+  ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
+  TraceResponse,
 } from '../../src/agents/apiTypes';
 import {
   archiveAgent, createAgent, getAgent, listAgents, listVersions, publishAgent,
@@ -79,6 +82,11 @@ import {
   type DeploymentStepRow, type DeploymentListItem as DeploymentListRow,
 } from './deployments';
 import type { DeploymentAdapter, WebhookProbe } from './deploymentAdapters';
+import {
+  acknowledgeAlert, eraseAgent, evaluateAlerts, exportAgent, getAgentMetrics,
+  getRunTrace, listAgentAudit, listAlerts, purgeRetention,
+  type ObservabilityDeps, type ObservabilityOutcome,
+} from './observability';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -104,6 +112,8 @@ export interface AgentRouterDependencies {
   deploymentProbe?: WebhookProbe;
   /** Clock for deployment approval expiry (default: runtime now, else system time). */
   deploymentNow?: () => Date;
+  /** Clock for observability windows/cutoffs (Plan 09; default system time). */
+  observabilityNow?: () => Date;
 }
 
 const createBodySchema = z.strictObject({
@@ -138,6 +148,14 @@ const createDeploymentBodySchema = z.strictObject({
 
 const deploymentDecisionBodySchema = z.strictObject({
   decision: z.enum(['approved', 'rejected']),
+});
+
+const retentionBodySchema = z.strictObject({
+  retentionDays: z.number().int().min(1).max(3650).optional(),
+});
+
+const eraseBodySchema = z.strictObject({
+  confirm: z.string(),
 });
 
 const MAX_ACTIVE_RUNS_PER_WORKSPACE = 10;
@@ -621,6 +639,36 @@ function sendDeploymentOutcome<T>(
   }
 }
 
+/**
+ * Observability-endpoint outcomes (Plan 09): 404 missing (never reveals
+ * cross-tenant existence), 403 role refusals, 409 state conflicts with
+ * the service reason, 422 invalid requests with issues.
+ */
+function sendObservabilityOutcome<T>(
+  res: Response,
+  outcome: ObservabilityOutcome<T>,
+  ok: (value: T) => void,
+): void {
+  if (outcome.kind === 'ok') {
+    ok(outcome.value);
+    return;
+  }
+  switch (outcome.kind) {
+    case 'missing':
+      res.status(404).json({ ok: false, error: 'Not found.' });
+      return;
+    case 'forbidden':
+      res.status(403).json({ ok: false, error: 'Your role cannot perform this observability action.' });
+      return;
+    case 'conflict':
+      res.status(409).json({ ok: false, error: outcome.reason });
+      return;
+    case 'invalid':
+      res.status(422).json({ ok: false, error: 'Observability request is invalid.', issues: outcome.issues });
+      return;
+  }
+}
+
 function badBody(res: Response, error: string): void {
   // Deliberately no validation-issue echo: schema issues name the client's own
   // rejected keys (e.g. a stray `workspaceId`), which must never surface.
@@ -754,6 +802,9 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     adapters: dependencies.deploymentAdapters,
     probe: dependencies.deploymentProbe,
     now: dependencies.deploymentNow ?? dependencies.runtime?.now,
+  });
+  const observabilityDeps = (): ObservabilityDeps => ({
+    now: dependencies.observabilityNow ?? dependencies.runtime?.now,
   });
 
   // The kill switch comes before authentication and body handling: with the
@@ -1918,6 +1969,172 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'deployment reconcile');
+    }
+  });
+
+  // Observability & governance (Plan 09, WS-10 mock core): derived
+  // traces, ledger-computed metrics, threshold alerts, audit view,
+  // retention purge, export bundle, owner-only erasure. Literal
+  // 'observability' segment under /:id; mutations are POSTs with
+  // strict bodies.
+  router.get('/:id/observability/metrics', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const rawWindow = Number.parseInt(String(req.query['windowHours'] ?? ''), 10);
+      const outcome = await getAgentMetrics(database(), userId, pathParam(req, 'id'), {
+        ...observabilityDeps(),
+        windowHours: Number.isFinite(rawWindow) ? rawWindow : undefined,
+      });
+      sendObservabilityOutcome(res, outcome, (metrics) => {
+        const payload: MetricsResponse = { ok: true, metrics };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability metrics');
+    }
+  });
+
+  router.get('/:id/observability/traces/:runId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendObservabilityOutcome(res, await getRunTrace(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'runId'),
+      ), (trace) => {
+        const payload: TraceResponse = { ok: true, trace };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability trace');
+    }
+  });
+
+  router.get('/:id/observability/audit', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const rawLimit = Number.parseInt(String(req.query['limit'] ?? ''), 10);
+      sendObservabilityOutcome(res, await listAgentAudit(
+        database(), userId, pathParam(req, 'id'),
+        { limit: Number.isFinite(rawLimit) ? rawLimit : undefined },
+      ), (audit) => {
+        const payload: AuditResponse = { ok: true, audit };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability audit');
+    }
+  });
+
+  router.get('/:id/observability/alerts', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendObservabilityOutcome(res, await listAlerts(database(), userId, pathParam(req, 'id')), (alerts) => {
+        const payload: AlertsResponse = { ok: true, alerts };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability alerts');
+    }
+  });
+
+  router.post('/:id/observability/alerts/evaluate', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Alert evaluation details are invalid.');
+      return;
+    }
+    try {
+      const rawWindow = Number.parseInt(String(req.query['windowHours'] ?? ''), 10);
+      sendObservabilityOutcome(res, await evaluateAlerts(database(), userId, pathParam(req, 'id'), {
+        ...observabilityDeps(),
+        windowHours: Number.isFinite(rawWindow) ? rawWindow : undefined,
+      }), (evaluation) => {
+        const payload: AlertEvaluationResponse = { ok: true, evaluation };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability alert evaluation');
+    }
+  });
+
+  router.post('/:id/observability/alerts/:alertId/ack', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Alert acknowledgement details are invalid.');
+      return;
+    }
+    try {
+      sendObservabilityOutcome(res, await acknowledgeAlert(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'alertId'), observabilityDeps(),
+      ), (alert) => {
+        const payload: AlertResponse = { ok: true, alert };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability alert acknowledgement');
+    }
+  });
+
+  router.post('/:id/observability/retention/purge', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = retentionBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Retention details are invalid.');
+      return;
+    }
+    try {
+      sendObservabilityOutcome(res, await purgeRetention(
+        database(), userId, pathParam(req, 'id'),
+        { ...observabilityDeps(), retentionDays: body.data.retentionDays },
+      ), (retention) => {
+        const payload: RetentionResponse = { ok: true, retention };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability retention purge');
+    }
+  });
+
+  router.get('/:id/observability/export', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendObservabilityOutcome(res, await exportAgent(
+        database(), userId, pathParam(req, 'id'), observabilityDeps(),
+      ), (bundle) => {
+        const payload: ExportResponse = { ok: true, bundle };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability export');
+    }
+  });
+
+  router.post('/:id/observability/erase', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = eraseBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Erasure confirmation is invalid.');
+      return;
+    }
+    try {
+      sendObservabilityOutcome(res, await eraseAgent(
+        database(), userId, pathParam(req, 'id'), body.data.confirm, observabilityDeps(),
+      ), (erasure) => {
+        const payload: ErasureResponse = { ok: true, erasure };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'observability erasure');
     }
   });
 

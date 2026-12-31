@@ -218,8 +218,20 @@ replacement is recorded here rather than silently applied:
 - [!] Live-model evaluation, embeddings/vector retrieval, PDF/DOCX
   ingestion, literal 1 GB ingestion load test — blocked on provider
   credentials and host/storage (deferred list in the Plan 05 ADR).
-- [ ] OpenTelemetry traces/metrics, dashboards, alert routing (Plan 09);
-  old-spec §13 SLO matrix retained in Appendix 9 as the starting proposal.
+- [x] OpenTelemetry traces/metrics, dashboards, alert routing (Plan 09) —
+  mock core: traces derived from the run ledger (OTLP/JSON shape,
+  redacted by default), RED/USE metrics computed on read (no fabricated
+  numbers), six threshold alerts with persisted occurrences proven by
+  synthetic incidents, audit view, retention purge, agent export,
+  owner-only erasure; `docs/operations/observability.md` + eight
+  runbooks (`observability*` suites, browser leg in CI). Deferred:
+  real OTLP collector delivery, notification routing, workspace-wide
+  aggregation and organization-admin UI. Appendix 9 SLO gates retained
+  as proposed/unmeasured.
+- [!] Supabase-branch staging leg for migrations 001–013 — attempted
+  2026-12-31, denied: "Branching is supported only on the Pro plan or
+  above" (`entitlement_required`). Migrations verified via the PGlite
+  harness (double-application) only; default branch untouched.
 
 ## WS-11 Security and privacy
 
@@ -300,7 +312,7 @@ replacement is recorded here rather than silently applied:
 | MOBILE | done | 320px audits in CI browser gates |
 | MOTION | done | Reduced-motion + forced-colors variants in CI |
 | BROWSER | partial | Chromium done; Firefox/WebKit todo |
-| PRIVACY | partial | Redaction/no-secret logging tests shipped; analytics minimization with WS-10 |
+| PRIVACY | done (mock core) | Redaction/no-secret logging tests shipped; WS-10 analytics minimization shipped (Plan 09): allowlist trace attributes, deep detail redaction, export never queries connections/secrets (`observabilityTraces` redaction corpus) |
 | CI | done | Lint/type/unit/E2E/security gates fail build (`npm run ci`) |
 | PERF | partial | Budgets enforced; reference-laptop fps [!] |
 | PROFILE | done | PROFILE-01…04 in `agentProfiles`/`agentProfileRoutes` suites; profile lifecycle + pinned-run browser leg (`scripts/studio-browser-checks.ts`, CI frontend-browser) |
