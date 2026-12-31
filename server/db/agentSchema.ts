@@ -109,6 +109,8 @@ export const executionRuns = pgTable(
     output: text('output'),
     leaseToken: text('lease_token'),
     leaseUntil: timestamp('lease_until', { withTimezone: true }),
+    profileVersionId: text('profile_version_id').references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    manifestDigest: text('manifest_digest'),
     startedBy: text('started_by').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -163,4 +165,67 @@ export const approvals = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [uniqueIndex('approvals_run_node_unique').on(table.runId, table.nodeId)],
+);
+
+export type ProfilePinPurpose = 'development' | 'release' | 'rollback' | 'recovery';
+
+export const agentProfiles = pgTable(
+  'agent_profiles',
+  {
+    id: text('id').primaryKey(),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    description: text('description').notNull().default(''),
+    latestVersionId: text('latest_version_id'),
+    createdBy: text('created_by').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('agent_profiles_agent_created_at_idx').on(table.agentId, table.createdAt),
+    uniqueIndex('agent_profiles_active_name_unique').on(table.agentId, table.name),
+  ],
+);
+
+export const agentProfileVersions = pgTable(
+  'agent_profile_versions',
+  {
+    id: text('id').primaryKey(),
+    profileId: text('profile_id').notNull().references(() => agentProfiles.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    version: integer('version').notNull(),
+    workerType: text('worker_type').notNull(),
+    modelProvider: text('model_provider').notNull(),
+    modelId: text('model_id').notNull(),
+    agentVersion: integer('agent_version').notNull(),
+    manifest: jsonb('manifest').$type<AgentManifest>().notNull(),
+    manifestDigest: text('manifest_digest').notNull(),
+    grants: jsonb('grants').$type<string[]>().notNull().default([]),
+    config: jsonb('config').$type<Record<string, unknown>>().notNull().default({}),
+    configSha256: text('config_sha256').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('agent_profile_versions_profile_version_unique').on(table.profileId, table.version),
+    index('agent_profile_versions_profile_created_at_idx').on(table.profileId, table.createdAt),
+  ],
+);
+
+export const profilePins = pgTable(
+  'profile_pins',
+  {
+    id: text('id').primaryKey(),
+    profileId: text('profile_id').notNull().references(() => agentProfiles.id, { onDelete: 'restrict' }),
+    versionId: text('version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    purpose: text('purpose').$type<ProfilePinPurpose>().notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('profile_pins_profile_purpose_version_unique').on(table.profileId, table.purpose, table.versionId),
+    index('profile_pins_profile_purpose_idx').on(table.profileId, table.purpose),
+  ],
 );
