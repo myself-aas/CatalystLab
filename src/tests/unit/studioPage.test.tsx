@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import useSWR from 'swr';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceApiError, workspaceMutation } from '../../pages/workspaceApi';
 import { workspaceCloseDestination, workspaceDestination } from '../../pages/workspaceNavigation';
 import { WorkspacePage } from '../../pages/WorkspacePage';
@@ -211,5 +211,82 @@ describe('lab header agents link', () => {
     render(<MemoryRouter initialEntries={['/workspace']}><WorkspacePage /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'Your projects' });
     expect(screen.queryByRole('link', { name: 'Agents' })).not.toBeInTheDocument();
+  });
+});
+
+describe('template marketplace search and filters (WS-04)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const createButtons = () => screen.queryAllByRole('button', { name: /Create agent from template/ });
+
+  it('TMP-01: typing filters only after the 300ms debounce and keeps focus and query', () => {
+    renderStudio();
+    const input = screen.getByLabelText('Search templates');
+    input.focus();
+    fireEvent.change(input, { target: { value: 'ho' } });
+    fireEvent.change(input, { target: { value: 'hotel' } });
+    // Inside the debounce window the grid is unchanged and the input intact.
+    expect(createButtons()).toHaveLength(20);
+    expect(document.activeElement).toBe(input);
+
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(screen.getByRole('button', { name: 'Create agent from template Hotel booking' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create agent from template Stay shortlist' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create agent from template Support triage' })).not.toBeInTheDocument();
+    expect(input).toHaveValue('hotel');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByText(/2 templates/)).toBeInTheDocument();
+  });
+
+  it('category chips filter immediately and expose pressed state', () => {
+    renderStudio();
+    expect(createButtons()).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'All templates' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Travel' }));
+    expect(createButtons()).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Travel' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'All templates' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText(/3 templates/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All templates' }));
+    expect(createButtons()).toHaveLength(20);
+  });
+
+  it('TMP-02: no matches shows the empty state; clear and suggested categories recover', () => {
+    renderStudio();
+    const input = screen.getByLabelText('Search templates');
+    fireEvent.change(input, { target: { value: 'zzzqqq' } });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+
+    expect(createButtons()).toHaveLength(0);
+    expect(screen.getByText(/No templates match/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+
+    // Suggested category jumps straight to that category with the query cleared.
+    fireEvent.click(screen.getByRole('button', { name: 'Scheduling templates' }));
+    expect(input).toHaveValue('');
+    expect(createButtons()).toHaveLength(3);
+
+    // Re-enter the empty state, then Clear filters restores everything.
+    fireEvent.change(input, { target: { value: 'zzzqqq' } });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(createButtons()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(input).toHaveValue('');
+    expect(createButtons()).toHaveLength(20);
   });
 });

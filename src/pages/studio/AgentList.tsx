@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import useSWR from 'swr';
 import type { User } from '@supabase/auth-js';
@@ -20,6 +20,28 @@ function templateNeedsApproval(template: AgentTemplate): boolean {
   return template.manifest.tools.some((tool) => toolMeta(tool.toolId)?.consequential);
 }
 
+const TEMPLATE_CATEGORIES = [...new Set(AGENT_TEMPLATES.map((template) => template.category))];
+const SUGGESTED_CATEGORIES = TEMPLATE_CATEGORIES.slice(0, 4);
+const SEARCH_DEBOUNCE_MS = 300;
+
+function templateMatches(template: AgentTemplate, needle: string): boolean {
+  if (!needle) return true;
+  const haystack = [
+    template.title,
+    template.category,
+    template.summary,
+    template.manifest.description,
+    template.manifest.instructions,
+    ...template.manifest.tools.flatMap((tool) => {
+      const meta = toolMeta(tool.toolId);
+      return meta ? [meta.title, meta.description] : [];
+    }),
+  ]
+    .join(' ')
+    .toLowerCase();
+  return haystack.includes(needle);
+}
+
 /** The studio home: agents you've created plus template cards that start new ones. */
 export function AgentList({ user, compilerEnabled = false }: { user: User; compilerEnabled?: boolean }) {
   const navigate = useNavigate();
@@ -31,8 +53,38 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [archivingId, setArchivingId] = useState<string | null>(null);
+  const [templateQuery, setTemplateQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [templateCategory, setTemplateCategory] = useState<string | null>(null);
+
+  // Debounce the search query (300ms, spec range 250–350ms) so typing never
+  // remounts the input or steals focus while filtering (TMP-01).
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(templateQuery), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [templateQuery]);
 
   const agents = data?.agents ?? [];
+
+  const needle = debouncedQuery.trim().toLowerCase();
+  const visibleTemplates = AGENT_TEMPLATES.filter(
+    (template) =>
+      (templateCategory === null || template.category === templateCategory) &&
+      templateMatches(template, needle),
+  );
+  const filtersActive = templateCategory !== null || needle !== '';
+
+  function clearTemplateFilters() {
+    setTemplateQuery('');
+    setDebouncedQuery('');
+    setTemplateCategory(null);
+  }
+
+  function showCategory(category: string) {
+    setTemplateCategory(category);
+    setTemplateQuery('');
+    setDebouncedQuery('');
+  }
 
   async function createFromTemplate(template: AgentTemplate) {
     setCreatingId(template.id);
@@ -79,8 +131,67 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
           <h2 className="type-heading-2">Start from a template</h2>
           <p>Each choice creates a private draft you can edit and run.</p>
         </div>
+        <div className="studio-template-controls">
+          <div className="studio-template-search">
+            <label htmlFor="studio-template-search">Search templates</label>
+            <input
+              id="studio-template-search"
+              type="search"
+              value={templateQuery}
+              placeholder="Search by name, category or keyword"
+              onChange={(event) => setTemplateQuery(event.target.value)}
+            />
+          </div>
+          <div className="studio-category-chips" role="group" aria-label="Filter by category">
+            <button
+              type="button"
+              className="studio-chip studio-chip-button"
+              aria-pressed={templateCategory === null}
+              onClick={() => setTemplateCategory(null)}
+            >
+              All templates
+            </button>
+            {TEMPLATE_CATEGORIES.map((category) => (
+              <button
+                key={category}
+                type="button"
+                className="studio-chip studio-chip-button"
+                aria-pressed={templateCategory === category}
+                onClick={() => setTemplateCategory(category)}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+          <p className="studio-template-count" role="status" aria-live="polite">
+            {visibleTemplates.length} {visibleTemplates.length === 1 ? 'template' : 'templates'}
+            {filtersActive ? ' found' : ''}
+          </p>
+        </div>
+        {visibleTemplates.length === 0 ? (
+          <div className="workspace-empty-state studio-template-empty">
+            <h3>No templates match your search</h3>
+            <p>Try a different keyword, or browse one of these categories instead.</p>
+            <div className="studio-chip-row">
+              {SUGGESTED_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className="studio-chip studio-chip-button"
+                  aria-label={`${category} templates`}
+                  onClick={() => showCategory(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="studio-clear-filters" onClick={clearTemplateFilters}>
+              Clear filters
+            </button>
+          </div>
+        ) : (
         <div className="studio-template-grid">
-          {AGENT_TEMPLATES.map((template) => (
+          {visibleTemplates.map((template) => (
             <article key={template.id} className="workspace-template-card studio-template-card">
               <span className="workspace-template-card-kicker">{template.category.toUpperCase()}</span>
               <h3>{template.title}</h3>
@@ -101,6 +212,7 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
             </article>
           ))}
         </div>
+        )}
       </section>
 
       <div className="studio-section-heading studio-agents-heading">

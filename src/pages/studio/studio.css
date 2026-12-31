@@ -72,6 +72,98 @@
   color: var(--color-amber-deep);
 }
 
+/* WS-04 template marketplace controls: search, category chips, count, empty state. */
+.studio-template-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  margin-bottom: 1.1rem;
+}
+
+.studio-template-search {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 28rem;
+}
+
+.studio-template-search label {
+  color: var(--color-ink-soft);
+  font: 700 0.68rem var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.studio-template-search input {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  font: 400 0.85rem var(--font-sans);
+}
+
+.studio-template-search input:focus {
+  border-color: var(--color-signal);
+  outline: 2px solid var(--color-signal);
+  outline-offset: 1px;
+}
+
+.studio-category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.studio-chip-button {
+  min-height: 2.75rem;
+  padding-inline: 0.8rem;
+  cursor: pointer;
+}
+
+.studio-chip-button[aria-pressed='true'] {
+  border-color: var(--color-signal);
+  color: var(--color-ink);
+  outline: 1px solid var(--color-signal);
+}
+
+.studio-chip-button:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.studio-template-count {
+  margin: 0;
+  color: var(--color-ink-soft);
+  font: 700 0.72rem var(--font-mono);
+  letter-spacing: 0.04em;
+}
+
+.studio-template-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  text-align: center;
+}
+
+.studio-clear-filters {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-card);
+  font: 700 0.8rem var(--font-sans);
+  cursor: pointer;
+}
+
+.studio-clear-filters:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
 .studio-agents-heading {
   display: flex;
   align-items: baseline;
