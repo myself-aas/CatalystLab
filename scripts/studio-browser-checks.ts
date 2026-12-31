@@ -454,6 +454,19 @@ async function browserJourney(
     }
   };
 
+  // Buttons stay disabled while their mutation is in flight. A pointer
+  // click auto-waits for actionability, but keyboard focus+Enter on a
+  // disabled button silently no-ops, so legs acting on async buttons
+  // must wait for the enabled state before `act`.
+  const waitEnabled = async (locator: ReturnType<Page['getByRole']>, name: string) => {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (await locator.isEnabled().catch(() => false)) return;
+      await page.waitForTimeout(100);
+    }
+    throw new Error(`${name} never became enabled`);
+  };
+
   const fillText = async (
     locator: ReturnType<Page['getByLabel']>,
     text: string,
@@ -897,13 +910,19 @@ async function browserJourney(
   // apply it, and assert the release becomes Active (VERIFY gate: never
   // Active without its own verification step succeeding).
   const deployPanel = page.getByRole('region', { name: 'Deployments' });
-  await deployPanel.getByRole('button', { name: 'Create deployment plan' }).waitFor({ timeout: 15000 });
-  await act(deployPanel.getByRole('button', { name: 'Create deployment plan' }), 'deploy-create-plan');
-  await deployPanel.getByRole('button', { name: 'Approve plan' }).waitFor({ timeout: 15000 });
+  const createPlanButton = deployPanel.getByRole('button', { name: 'Create deployment plan' });
+  await createPlanButton.waitFor({ timeout: 15000 });
+  await waitEnabled(createPlanButton, 'Create deployment plan');
+  await act(createPlanButton, 'deploy-create-plan');
+  const approvePlanButton = deployPanel.getByRole('button', { name: 'Approve plan' });
+  await approvePlanButton.waitFor({ timeout: 15000 });
+  await waitEnabled(approvePlanButton, 'Approve plan');
   steps.push('deploy-plan-created');
-  await act(deployPanel.getByRole('button', { name: 'Approve plan' }), 'deploy-approve');
-  await deployPanel.getByRole('button', { name: 'Apply deployment' }).waitFor({ timeout: 15000 });
-  await act(deployPanel.getByRole('button', { name: 'Apply deployment' }), 'deploy-apply');
+  await act(approvePlanButton, 'deploy-approve');
+  const applyDeploymentButton = deployPanel.getByRole('button', { name: 'Apply deployment' });
+  await applyDeploymentButton.waitFor({ timeout: 15000 });
+  await waitEnabled(applyDeploymentButton, 'Apply deployment');
+  await act(applyDeploymentButton, 'deploy-apply');
   await deployPanel.getByText('Active', { exact: true }).waitFor({ timeout: 15000 });
   steps.push('deploy-active');
 
