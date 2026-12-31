@@ -64,10 +64,14 @@ replacement is recorded here rather than silently applied:
 - [x] Baseline audits, compatibility record, ADRs, data authority and
   rollback posture — `docs/architecture/current-state.md`, roadmap D1–D7
   conflicts, `BUDGET.md` ceiling table, `docs/architecture/studio-theme-decision.md`.
-- [ ] A2 formal inventory artifact (`inventory.json`): commit SHA, package
+- [x] A2 formal inventory artifact (`inventory.json`): commit SHA, package
   manager, build/test scripts, Cloudflare routes/bindings, Supabase
   tables/RLS/storage, D1 migrations, CI permissions, OAuth callback domains
-  (names only, never secret values).
+  (names only, never secret values) — `docs/architecture/inventory.json`
+  (2026-12-31; live probes via Supabase connector: public schema empty,
+  app migrations 001–015 not applied, storage RLS on, one public `assets`
+  bucket; auth-config probe exposed provider secrets in plaintext —
+  recorded by name only, rotation recommended).
 - [ ] A2 RLS two-tenant + unauthenticated probe recorded as a test
   (tenant 404 discipline is shipped for agents API; formalize for all tables).
 - [ ] Separate local/dev/staging/prod environment definitions with seed data;
@@ -241,10 +245,15 @@ replacement is recorded here rather than silently applied:
   real OTLP collector delivery, notification routing, workspace-wide
   aggregation and organization-admin UI. Appendix 9 SLO gates retained
   as proposed/unmeasured.
-- [!] Supabase-branch staging leg for migrations 001–013 — attempted
+- [!] Supabase-branch staging leg for migrations 001–015 — attempted
   2026-12-31, denied: "Branching is supported only on the Pro plan or
-  above" (`entitlement_required`). Migrations verified via the PGlite
-  harness (double-application) only; default branch untouched.
+  above" (`entitlement_required`); re-attempted the same day via the
+  Supabase connector after branching appeared enabled for listing —
+  creation denied identically (402). Unblocks only on an org plan
+  upgrade to Pro+; no bypass (no replacement project) attempted.
+  Migrations verified via the PGlite harness (double-application) only;
+  default branch untouched (live probe: only `0001 keepalive` applied,
+  public schema empty — see `inventory.json`).
 
 ## WS-11 Security and privacy
 
