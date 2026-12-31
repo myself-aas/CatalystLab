@@ -4,7 +4,8 @@ import type { User } from '@supabase/auth-js';
 import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
-import type { AgentDetail } from '../../agents/apiTypes';
+import { deterministicCompiler } from '../../agents/compiler';
+import type { AgentDetail, AgentSummary, CompileRequest } from '../../agents/apiTypes';
 import type { AgentManifest } from '../../agents/manifest';
 import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
 import { StudioPage } from '../../pages/studio/StudioPage';
@@ -32,6 +33,12 @@ interface FakeServer {
   putCalls: PutCall[];
   publishCalls: { revision: number }[];
   failNextPutWithConflict: boolean;
+  compilerEnabled: boolean;
+  compileCalls: CompileRequest[];
+  createdManifests: AgentManifest[];
+  createdDetail: AgentDetail | null;
+  failNextCompile: boolean;
+  agents: AgentSummary[];
 }
 
 function supportManifest(): AgentManifest {
@@ -57,13 +64,40 @@ function conflictError(): WorkspaceApiError {
   return new WorkspaceApiError('This agent was changed elsewhere.', 409);
 }
 
-function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']) {
-  server = { detail, versions, putCalls: [], publishCalls: [], failNextPutWithConflict: false };
+function installFakeServer(
+  detail: AgentDetail,
+  versions: FakeServer['versions'],
+  options: { compiler?: boolean } = {},
+) {
+  server = {
+    detail,
+    versions,
+    putCalls: [],
+    publishCalls: [],
+    failNextPutWithConflict: false,
+    compilerEnabled: options.compiler ?? false,
+    compileCalls: [],
+    createdManifests: [],
+    createdDetail: null,
+    failNextCompile: false,
+    agents: [],
+  };
 
   fetcher.mockImplementation((async (url: string) => {
-    if (url === '/api/agents/capabilities') return { ok: true, mode: 'simulation' };
+    if (url === '/api/agents/capabilities') {
+      return server.compilerEnabled
+        ? { ok: true, mode: 'simulation', compiler: 'deterministic' }
+        : { ok: true, mode: 'simulation' };
+    }
+    if (url === '/api/agents') return { ok: true, agents: server.agents };
     if (url === '/api/agents/agent-1') return { ok: true, agent: server.detail };
     if (url === '/api/agents/agent-1/versions') return { ok: true, versions: server.versions };
+    if (server.createdDetail && url === `/api/agents/${server.createdDetail.id}`) {
+      return { ok: true, agent: server.createdDetail };
+    }
+    if (server.createdDetail && url === `/api/agents/${server.createdDetail.id}/versions`) {
+      return { ok: true, versions: [] };
+    }
     throw new WorkspaceApiError('Unexpected GET in test.', 404);
   }) as typeof workspaceFetcher);
 
@@ -96,6 +130,26 @@ function installFakeServer(detail: AgentDetail, versions: FakeServer['versions']
       if (!found) throw new WorkspaceApiError('Version not found.', 404);
       server.detail = { ...server.detail, manifest: structuredClone(found.manifest), revision: payload.expectedRevision + 1 };
       return { ok: true, agent: server.detail };
+    }
+    if (method === 'POST' && url === '/api/agents/compile') {
+      const payload = body as CompileRequest;
+      server.compileCalls.push(payload);
+      if (server.failNextCompile) {
+        server.failNextCompile = false;
+        throw new WorkspaceApiError('Compile request details are invalid.', 400);
+      }
+      return { ok: true, result: deterministicCompiler.compile(payload) };
+    }
+    if (method === 'POST' && url === '/api/agents') {
+      const payload = body as { manifest: AgentManifest };
+      server.createdManifests.push(structuredClone(payload.manifest));
+      server.createdDetail = {
+        ...makeDetail(payload.manifest),
+        id: 'agent-created',
+        revision: 1,
+        latestVersion: null,
+      };
+      return { ok: true, agent: { id: 'agent-created' } };
     }
     throw new WorkspaceApiError('Unexpected mutation in test.', 404);
   }) as typeof workspaceMutation);
@@ -543,5 +597,102 @@ describe('studio themes', () => {
     } finally {
       window.matchMedia = original;
     }
+  });
+});
+
+function compilerServer() {
+  const manifest = supportManifest();
+  installFakeServer(makeDetail(manifest), [
+    { version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' },
+  ], { compiler: true });
+}
+
+function renderStudioHome() {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MemoryRouter initialEntries={['/studio']}>
+        <Routes>
+          <Route path="/studio" element={<StudioPage />} />
+          <Route path="/studio/:agentId" element={<StudioPage />} />
+        </Routes>
+      </MemoryRouter>
+    </SWRConfig>,
+  );
+}
+
+describe('prompt creation panel', () => {
+  it('is absent when capabilities do not advertise the compiler', async () => {
+    renderStudioHome();
+    await screen.findByRole('button', { name: 'Create agent from template Hotel booking' });
+    expect(screen.queryByLabelText('Describe the agent you want')).not.toBeInTheDocument();
+  });
+
+  it('previews a compiled draft, labelled deterministic, with steps and scopes', async () => {
+    compilerServer();
+    renderStudioHome();
+    const prompt = await screen.findByLabelText('Describe the agent you want');
+    fireEvent.change(prompt, {
+      target: { value: 'Create an agent that searches hotels for a city and books one for a guest, called Kyoto concierge' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+
+    const preview = await screen.findByRole('region', { name: 'Compiled draft preview' });
+    expect(within(preview).getByText(/deterministic compiler/i)).toBeInTheDocument();
+    expect(within(preview).getByText('Hotel booking')).toBeInTheDocument();
+    expect(within(preview).getByRole('heading', { name: 'Kyoto concierge' })).toBeInTheDocument();
+    expect(within(preview).getByText('Book hotel')).toBeInTheDocument();
+    expect(within(preview).getByText(/hotel:book/)).toBeInTheDocument();
+    expect(server.compileCalls).toHaveLength(1);
+    expect(server.compileCalls[0].base).toBeUndefined();
+  });
+
+  it('round-trips a clarification question before previewing', async () => {
+    compilerServer();
+    renderStudioHome();
+    const prompt = await screen.findByLabelText('Describe the agent you want');
+    fireEvent.change(prompt, { target: { value: 'make an agent please' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+
+    const choose = await screen.findByLabelText('Which kind of agent should I create?');
+    fireEvent.change(choose, { target: { value: 'device-telemetry' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    const preview = await screen.findByRole('region', { name: 'Compiled draft preview' });
+    expect(within(preview).getByRole('heading', { name: 'Device telemetry' })).toBeInTheDocument();
+    expect(server.compileCalls).toHaveLength(2);
+    expect(server.compileCalls[1].answers).toEqual({ template: 'device-telemetry' });
+  });
+
+  it('creates the agent from the compiled manifest and opens the editor', async () => {
+    compilerServer();
+    renderStudioHome();
+    const prompt = await screen.findByLabelText('Describe the agent you want');
+    fireEvent.change(prompt, {
+      target: { value: 'Create an agent that searches hotels for a city and books one for a guest, called Kyoto concierge' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+    await screen.findByRole('region', { name: 'Compiled draft preview' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create agent from this description' }));
+
+    await screen.findByRole('button', { name: 'Book hotel Tool step' });
+    expect(server.createdManifests).toHaveLength(1);
+    expect(server.createdManifests[0].name).toBe('Kyoto concierge');
+    expect(server.createdManifests[0].workflow.nodes.map((node) => node.id)).toEqual(
+      expect.arrayContaining(['start', 'search', 'book', 'done']),
+    );
+  });
+
+  it('surfaces a compile failure without previewing or navigating', async () => {
+    compilerServer();
+    server.failNextCompile = true;
+    renderStudioHome();
+    const prompt = await screen.findByLabelText('Describe the agent you want');
+    fireEvent.change(prompt, { target: { value: 'searches hotels and books a hotel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Build draft from description' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Compile request details are invalid.');
+    expect(screen.queryByRole('region', { name: 'Compiled draft preview' })).not.toBeInTheDocument();
+    expect(server.createdManifests).toHaveLength(0);
   });
 });

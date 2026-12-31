@@ -1342,3 +1342,116 @@
   --color-shadow-ink-13: rgb(0 0 0 / 0.4);
   --color-shadow-ink-24: rgb(0 0 0 / 0.5);
 }
+
+/* Plan 03: prompt-to-agent creation + conversational editing panels. */
+.studio-prompt-panel {
+  margin-bottom: 1.5rem;
+}
+
+.studio-prompt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.studio-prompt-form .studio-field {
+  align-self: stretch;
+}
+
+.studio-prompt-form textarea {
+  width: 100%;
+}
+
+.studio-prompt-result {
+  margin-top: 1rem;
+}
+
+.studio-prompt-result:focus {
+  outline: none;
+}
+
+.studio-prompt-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.studio-prompt-questions .studio-field {
+  align-self: stretch;
+  max-width: 26rem;
+}
+
+.studio-prompt-preview {
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  padding: 1rem;
+  background: var(--color-paper);
+}
+
+.studio-prompt-steps {
+  margin: 0.75rem 0;
+  padding-left: 1.4rem;
+  color: var(--color-ink);
+  font: 400 0.9rem var(--font-sans);
+}
+
+.studio-prompt-steps li {
+  margin: 0.2rem 0;
+}
+
+.studio-prompt-tools {
+  margin: 0 0 0.9rem;
+  padding-left: 1.4rem;
+  color: var(--color-ink-soft);
+  font: 400 0.82rem var(--font-sans);
+}
+
+.studio-prompt-issues {
+  margin-bottom: 0.9rem;
+  color: var(--color-signal-deep);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.studio-conversation {
+  margin-bottom: 1rem;
+}
+
+.studio-conversation-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+
+.studio-conversation-form .studio-field {
+  align-self: stretch;
+}
+
+.studio-conversation-form textarea {
+  width: 100%;
+}
+
+.studio-conversation-proposal {
+  margin-top: 0.9rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.9rem;
+  padding: 1rem;
+  background: var(--color-paper);
+}
+
+.studio-conversation-changes {
+  margin: 0.75rem 0;
+  padding-left: 1.4rem;
+  color: var(--color-ink);
+  font: 400 0.85rem var(--font-sans);
+}
+
+.studio-conversation-issues {
+  margin-bottom: 0.9rem;
+  color: var(--color-signal-deep);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
