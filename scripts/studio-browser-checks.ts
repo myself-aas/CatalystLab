@@ -1221,20 +1221,19 @@ async function runBrowserVariant(
         page.evaluate(() => {
           const heads = [...document.querySelectorAll('style')].slice(0, 5)
             .map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
+          // Depth-1 only (Material hosts live in the document tree): a
+          // recursive shadow walk busy-looped this page on WebKit and
+          // hung context.close() — the race above cannot cancel page JS.
           let shadowStyles = 0;
           const shadowHeads: string[] = [];
-          const walk = (root: Document | ShadowRoot): void => {
-            root.querySelectorAll('*').forEach((el) => {
-              const sr = (el as Element).shadowRoot;
-              if (!sr) return;
-              sr.querySelectorAll('style').forEach((s) => {
-                shadowStyles += 1;
-                if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
-              });
-              walk(sr);
+          document.querySelectorAll('*').forEach((el) => {
+            const sr = (el as Element).shadowRoot;
+            if (!sr) return;
+            sr.querySelectorAll('style').forEach((s) => {
+              shadowStyles += 1;
+              if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
             });
-          };
-          walk(document);
+          });
           return { heads, shadowStyles, shadowHeads };
         }),
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('style-probe-timeout-10s')), 10_000)),
