@@ -21,6 +21,15 @@ import {
   getVersionManifest, insertRunAudit, listRunEvents, listRunsForAgent,
   type ApprovalRecord, type RunEvent, type RunRecord,
 } from './runRepository';
+import {
+  createPin, createProfile, deletePin, listPins, listProfiles, listProfileVersions,
+  renameProfile, snapshotProfileVersion, softDeleteProfile,
+  type ProfilePinRow, type ProfileRow, type ProfileVersionRow,
+} from './profiles';
+import type {
+  AgentProfileSummary, PinResponse, PinsResponse, ProfileListResponse, ProfilePinSummary,
+  ProfileResponse, ProfileVersionResponse, ProfileVersionsResponse, ProfileVersionSummary,
+} from '../../src/agents/apiTypes';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -72,6 +81,16 @@ const compileBodySchema = z.strictObject({
   selectionNodeId: z.string().min(1).max(80).optional(),
 });
 
+const profileBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500),
+});
+
+const pinBodySchema = z.strictObject({
+  versionId: z.string().min(1).max(64),
+  purpose: z.enum(['development', 'release', 'rollback', 'recovery']),
+});
+
 function pathParam(req: Request, name: string): string {
   const value = req.params[name];
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
@@ -93,6 +112,42 @@ function detail(row: AgentRow): AgentDetail {
     manifest: row.manifest,
     role: row.role,
     issues: checkManifest(row.manifest),
+  };
+}
+
+function profileSummary(row: ProfileRow): AgentProfileSummary {
+  return {
+    id: row.id,
+    agentId: row.agentId,
+    name: row.name,
+    description: row.description,
+    latestVersionId: row.latestVersionId,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function profileVersionSummary(row: ProfileVersionRow): ProfileVersionSummary {
+  return {
+    id: row.id,
+    profileId: row.profileId,
+    version: row.version,
+    workerType: row.workerType,
+    modelProvider: row.modelProvider,
+    modelId: row.modelId,
+    agentVersion: row.agentVersion,
+    manifestDigest: row.manifestDigest,
+    configSha256: row.configSha256,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function pinSummary(row: ProfilePinRow): ProfilePinSummary {
+  return {
+    id: row.id,
+    profileId: row.profileId,
+    versionId: row.versionId,
+    purpose: row.purpose,
+    createdAt: row.createdAt.toISOString(),
   };
 }
 
@@ -408,6 +463,157 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'agent archive');
+    }
+  });
+
+  router.post('/:id/profiles', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = profileBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Profile details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await createProfile(database(), userId, pathParam(req, 'id'), body.data);
+      sendOutcome(res, outcome, (row) => {
+        const payload: ProfileResponse = { ok: true, profile: profileSummary(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile create');
+    }
+  });
+
+  router.get('/:id/profiles', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendOutcome(res, await listProfiles(database(), userId, pathParam(req, 'id')), (rows) => {
+        const payload: ProfileListResponse = { ok: true, profiles: rows.map(profileSummary) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile list');
+    }
+  });
+
+  router.put('/:id/profiles/:profileId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = profileBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Profile details are invalid.');
+      return;
+    }
+    try {
+      sendOutcome(res, await renameProfile(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data), (row) => {
+        const payload: ProfileResponse = { ok: true, profile: profileSummary(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile rename');
+    }
+  });
+
+  router.delete('/:id/profiles/:profileId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Profile details are invalid.');
+      return;
+    }
+    try {
+      sendOutcome(res, await softDeleteProfile(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId')), () => {
+        res.status(204).end();
+      });
+    } catch (error) {
+      serverError(res, error, 'profile delete');
+    }
+  });
+
+  router.post('/:id/profiles/:profileId/versions', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Profile snapshot details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await snapshotProfileVersion(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'));
+      if (outcome.kind === 'invalid') {
+        res.status(422).json({ ok: false, error: 'Publish the agent before snapshotting a profile.' });
+        return;
+      }
+      sendOutcome(res, outcome, (row) => {
+        const payload: ProfileVersionResponse = { ok: true, profileVersion: profileVersionSummary(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile snapshot');
+    }
+  });
+
+  router.get('/:id/profiles/:profileId/versions', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendOutcome(res, await listProfileVersions(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId')), (rows) => {
+        const payload: ProfileVersionsResponse = { ok: true, versions: rows.map(profileVersionSummary) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile versions');
+    }
+  });
+
+  router.post('/:id/profiles/:profileId/pins', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = pinBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Pin details are invalid.');
+      return;
+    }
+    try {
+      sendOutcome(res, await createPin(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data.versionId, body.data.purpose), (row) => {
+        const payload: PinResponse = { ok: true, pin: pinSummary(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile pin create');
+    }
+  });
+
+  router.get('/:id/profiles/:profileId/pins', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendOutcome(res, await listPins(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId')), (rows) => {
+        const payload: PinsResponse = { ok: true, pins: rows.map(pinSummary) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'profile pin list');
+    }
+  });
+
+  router.delete('/:id/profiles/:profileId/pins/:pinId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Pin details are invalid.');
+      return;
+    }
+    try {
+      sendOutcome(res, await deletePin(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), pathParam(req, 'pinId')), () => {
+        res.status(204).end();
+      });
+    } catch (error) {
+      serverError(res, error, 'profile pin delete');
     }
   });
 

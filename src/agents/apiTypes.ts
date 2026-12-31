@@ -25,6 +25,82 @@ export interface AgentVersionSummary {
   publishedAt: string;
 }
 
+export type ProfilePinPurpose = 'development' | 'release' | 'rollback' | 'recovery';
+
+/** Mutable profile identity (master annex A3); versions are immutable. */
+export interface AgentProfileSummary {
+  id: string;
+  agentId: string;
+  name: string;
+  description: string;
+  latestVersionId: string | null;
+  createdAt: string;
+}
+
+/** Immutable profile snapshot: published agent version + digests. */
+export interface ProfileVersionSummary {
+  id: string;
+  profileId: string;
+  version: number;
+  workerType: string;
+  modelProvider: string;
+  modelId: string;
+  agentVersion: number;
+  manifestDigest: string;
+  configSha256: string;
+  createdAt: string;
+}
+
+export interface ProfilePinSummary {
+  id: string;
+  profileId: string;
+  versionId: string;
+  purpose: ProfilePinPurpose;
+  createdAt: string;
+}
+
+export interface CreateProfileRequest {
+  name: string;
+  description: string;
+}
+
+export type RenameProfileRequest = CreateProfileRequest;
+
+export interface CreatePinRequest {
+  versionId: string;
+  purpose: ProfilePinPurpose;
+}
+
+export interface ProfileResponse {
+  ok: boolean;
+  profile: AgentProfileSummary;
+}
+
+export interface ProfileListResponse {
+  ok: boolean;
+  profiles: AgentProfileSummary[];
+}
+
+export interface ProfileVersionResponse {
+  ok: boolean;
+  profileVersion: ProfileVersionSummary;
+}
+
+export interface ProfileVersionsResponse {
+  ok: boolean;
+  versions: ProfileVersionSummary[];
+}
+
+export interface PinResponse {
+  ok: boolean;
+  pin: ProfilePinSummary;
+}
+
+export interface PinsResponse {
+  ok: boolean;
+  pins: ProfilePinSummary[];
+}
+
 export type RunStatus = 'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
 
 export type RunErrorCode =
