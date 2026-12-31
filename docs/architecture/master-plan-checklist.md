@@ -100,8 +100,9 @@ replacement is recorded here rather than silently applied:
   restore/replace UI (ledgered rulings in the WS-03 SDD ledger).
 - [x] CMP-01…10 executed (`composerDraft` + `promptCreateComposer` suites;
   browser leg in `studio-browser-checks.ts` via CI). Server idempotency
-  keys remain deferred — client single-flight + double-submit test in
-  this slice.
+  keys shipped for run creation in follow-on Slice B (keyed start replays
+  the original run server-side); client single-flight + double-submit
+  test in WS-03.
 
 ## WS-04 Template marketplace
 
@@ -223,9 +224,13 @@ replacement is recorded here rather than silently applied:
   refusal — Plan 05 mock core over the simulation runtime (no LLM judge,
   no live embeddings) (`agentEvaluations`/`agentKnowledge*` suites;
   browser legs in `scripts/studio-browser-checks.ts`).
-- [!] Live-model evaluation, embeddings/vector retrieval, PDF/DOCX
-  ingestion, literal 1 GB ingestion load test — blocked on provider
-  credentials and host/storage (deferred list in the Plan 05 ADR).
+- [x] PDF/DOCX ingestion (follow-on Slice A) — base64 payloads extracted
+  server-side (`pdfjs-dist` legacy build, `mammoth`), quotas measured on
+  decoded bytes, failures a fixed 422 (`agentKnowledge` binary suites,
+  panel file flow); scanned PDFs honestly extract to zero chunks.
+- [!] Live-model evaluation, embeddings/vector retrieval, literal 1 GB
+  ingestion load test — blocked on provider credentials and host/storage
+  (deferred list in the Plan 05 ADR).
 - [x] OpenTelemetry traces/metrics, dashboards, alert routing (Plan 09) —
   mock core: traces derived from the run ledger (OTLP/JSON shape,
   redacted by default), RED/USE metrics computed on read (no fabricated
@@ -256,7 +261,9 @@ replacement is recorded here rather than silently applied:
   target-size enforced in CI).
 - [!] Manual assistive-technology sessions (NVDA/VoiceOver/TalkBack) —
   FA-21/FA-22 Blocked; cannot be satisfied by automation alone.
-- [ ] Firefox + WebKit Playwright suites (§9 BROWSER) — CI is Chromium-only today.
+- [x] Firefox + WebKit Playwright suites (§9 BROWSER) — studio audit runs
+  under `STUDIO_BROWSER` in the `studio-browser-engines` CI job (follow-on
+  Slice D); forced-colors variant skipped on WebKit (emulation unsupported).
 - [ ] 200% zoom / RTL explicit passes named in WS-12 gate.
 
 ## WS-13 Performance
@@ -306,8 +313,8 @@ replacement is recorded here rather than silently applied:
 | ID | Status | Evidence pointer |
 | --- | --- | --- |
 | AUTH | done | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); AUTH-01…04 negative matrix shipped for connections API (Plan 04); A4 JWT hardening shipped (Plan 10: local JWKS verification, pinned issuer/audience/algorithms, fail-closed — `supabaseServerAuth`/`supabaseJwksContract` suites) |
-| IDEMP | partial | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); server idempotency keys deferred |
-| OFFLINE | partial | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey todo |
+| IDEMP | done | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); generic server idempotency keys shipped for run creation (follow-on Slice B: replay 200 / cross-agent 409 / concurrent exactly-one, `agentRunRoutes` + panel suites) |
+| OFFLINE | done | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey shipped as a browser leg (follow-on Slice C: API-unreachable edit → draft retention across reload → online 409 collision → conflict-ui overwrite, verified against server state) |
 | CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
 | SCHEMA | done (mock core) | Plan 07: strict v1 validator, 200-mutation seeded fuzz + unsafe corpus (genui.test), renderer/fallback/focus tests (genuiRenderer.test), panel + browser legs; live model generation blocked [!] |
 | PERM | done | Rejected approval causes no side effect (journey + runtime suites) |
@@ -319,7 +326,7 @@ replacement is recorded here rather than silently applied:
 | ACCESS | partial | Keyboard journeys done; manual AT blocked [!] |
 | MOBILE | done | 320px audits in CI browser gates |
 | MOTION | done | Reduced-motion + forced-colors variants in CI |
-| BROWSER | partial | Chromium done; Firefox/WebKit todo |
+| BROWSER | done | Chromium + Firefox + WebKit studio-audit matrices shipped (follow-on Slice D: `STUDIO_BROWSER` engine selection, `studio-browser-engines` CI job; forced-colors variant Chromium/Firefox only) |
 | PRIVACY | done (mock core) | Redaction/no-secret logging tests shipped; WS-10 analytics minimization shipped (Plan 09): allowlist trace attributes, deep detail redaction, export never queries connections/secrets (`observabilityTraces` redaction corpus) |
 | CI | done | Lint/type/unit/E2E/security gates fail build (`npm run ci`) |
 | PERF | partial | Budgets enforced; reference-laptop fps [!] |

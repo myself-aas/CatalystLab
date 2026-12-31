@@ -235,7 +235,7 @@ export interface KnowledgeSourceSummary {
   id: string;
   workspaceId: string;
   name: string;
-  kind: 'text' | 'markdown' | 'html';
+  kind: 'text' | 'markdown' | 'html' | 'pdf' | 'docx';
   status: 'pending' | 'ready' | 'failed';
   byteSize: number;
   chunkCount: number;

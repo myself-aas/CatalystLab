@@ -60,6 +60,7 @@ export async function startRun(
     input: Record<string, string>;
     profileVersionId?: string | null;
     manifestDigest?: string | null;
+    idempotencyKey?: string | null;
   },
 ): Promise<string> {
   const trigger = input.manifest.workflow.nodes.find((node) => node.kind === 'trigger');
@@ -93,6 +94,7 @@ export async function startRun(
     startedAt: (deps.now ?? defaultNow)(),
     profileVersionId: input.profileVersionId ?? null,
     manifestDigest: input.manifestDigest ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
   });
   return runId;
 }

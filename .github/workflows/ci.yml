@@ -160,3 +160,51 @@ jobs:
             coverage/studio-browser/
           if-no-files-found: warn
           retention-days: 7
+
+  # Slice D (BROWSER gate): the studio browser audit also runs under
+  # Firefox and WebKit via STUDIO_BROWSER. The Chromium matrix stays in
+  # frontend-browser above; fail-fast is off so one engine's failure does
+  # not hide the other's result.
+  studio-browser-engines:
+    name: Studio browser ${{ matrix.browser }} (Node 24)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    env:
+      APP_ORIGIN: https://www.catalystlab.tech
+      VITE_APP_ORIGIN: https://www.catalystlab.tech
+      STUDIO_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: Build client
+        run: npm run build
+
+      - name: Studio browser evidence (${{ matrix.browser }})
+        run: npm run audit:studio
+
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: studio-browser-${{ matrix.browser }}
+          path: coverage/studio-browser/
+          if-no-files-found: warn
+          retention-days: 7

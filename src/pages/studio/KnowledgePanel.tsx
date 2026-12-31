@@ -15,7 +15,25 @@ const KIND_LABELS: Record<KnowledgeSourceSummary['kind'], string> = {
   text: 'Text',
   markdown: 'Markdown',
   html: 'HTML',
+  pdf: 'PDF',
+  docx: 'DOCX',
 };
+
+const BINARY_KINDS: ReadonlySet<KnowledgeSourceSummary['kind']> = new Set(['pdf', 'docx']);
+/** Decoded-size ceiling mirrored from the server's per-source quota. */
+const MAX_BINARY_BYTES = 1_000_000;
+
+function fileToBase64(file: File): Promise<string> {
+  return file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let index = 0; index < bytes.length; index += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + CHUNK));
+    }
+    return btoa(binary);
+  });
+}
 
 const STATUS_LABELS: Record<KnowledgeSourceSummary['status'], string> = {
   pending: 'Pending',
@@ -46,6 +64,8 @@ export function KnowledgePanel() {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<KnowledgeSourceSummary['kind']>('markdown');
   const [documentText, setDocumentText] = useState('');
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const binaryKind = BINARY_KINDS.has(kind);
   const [selectedAgentId, setSelectedAgentId] = useState('');
   const agentId = selectedAgentId || agents[0]?.id || '';
   const memoriesKey = agentId ? `${AGENTS_KEY}/${encodeURIComponent(agentId)}/memories` : null;
@@ -66,18 +86,36 @@ export function KnowledgePanel() {
     setBusyId('add-source');
     setError('');
     try {
+      if (binaryKind) {
+        if (!documentFile) {
+          setError('Choose a PDF or DOCX file to ingest.');
+          return;
+        }
+        if (documentFile.size > MAX_BINARY_BYTES) {
+          setError('That file is larger than the 1 MB limit.');
+          return;
+        }
+      }
       const created = await workspaceMutation<KnowledgeSourceResponse>(SOURCES_KEY, 'POST', {
         name: trimmedName,
         kind,
       });
-      const text = documentText.trim();
-      if (text) {
+      if (binaryKind && documentFile) {
+        const contentBase64 = await fileToBase64(documentFile);
         await workspaceMutation<KnowledgeSourceResponse>(
-          `${SOURCES_KEY}/${encodeURIComponent(created.source.id)}/ingest`, 'POST', { kind, text },
+          `${SOURCES_KEY}/${encodeURIComponent(created.source.id)}/ingest`, 'POST', { kind, contentBase64 },
         );
+        setDocumentFile(null);
+      } else {
+        const text = documentText.trim();
+        if (text) {
+          await workspaceMutation<KnowledgeSourceResponse>(
+            `${SOURCES_KEY}/${encodeURIComponent(created.source.id)}/ingest`, 'POST', { kind, text },
+          );
+        }
+        setDocumentText('');
       }
       setName('');
-      setDocumentText('');
       await mutate(SOURCES_KEY);
     } catch (caught) {
       setError(errorMessage(caught));
@@ -172,18 +210,32 @@ export function KnowledgePanel() {
             <option value="text">Text</option>
             <option value="markdown">Markdown</option>
             <option value="html">HTML</option>
+            <option value="pdf">PDF</option>
+            <option value="docx">DOCX</option>
           </select>
         </div>
-        <div className="studio-field">
-          <label htmlFor="studio-knowledge-text">Document text</label>
-          <textarea
-            id="studio-knowledge-text"
-            value={documentText}
-            onChange={(event) => setDocumentText(event.target.value)}
-            placeholder="Paste document text to ingest (optional)"
-            rows={4}
-          />
-        </div>
+        {binaryKind ? (
+          <div className="studio-field">
+            <label htmlFor="studio-knowledge-file">Document file</label>
+            <input
+              id="studio-knowledge-file"
+              type="file"
+              accept=".pdf,.docx"
+              onChange={(event) => setDocumentFile(event.target.files?.[0] ?? null)}
+            />
+          </div>
+        ) : (
+          <div className="studio-field">
+            <label htmlFor="studio-knowledge-text">Document text</label>
+            <textarea
+              id="studio-knowledge-text"
+              value={documentText}
+              onChange={(event) => setDocumentText(event.target.value)}
+              placeholder="Paste document text to ingest (optional)"
+              rows={4}
+            />
+          </div>
+        )}
         <button type="submit" disabled={busyId === 'add-source' || !name.trim()}>
           Add knowledge source
         </button>

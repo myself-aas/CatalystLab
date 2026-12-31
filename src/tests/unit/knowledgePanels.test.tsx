@@ -113,8 +113,11 @@ function fakeMutate(url: string, method: string, body?: unknown): unknown {
   const ingestMatch = /^\/api\/agents\/knowledge-sources\/([^/]+)\/ingest$/.exec(url);
   if (ingestMatch && method === 'POST') {
     const text = String(payload.text ?? '');
+    const contentBase64 = typeof payload.contentBase64 === 'string' ? payload.contentBase64 : '';
+    const byteSize = contentBase64 ? Math.floor((contentBase64.length * 3) / 4) : text.length;
+    const chunkCount = contentBase64 ? 1 : Math.max(1, Math.ceil(text.length / 400));
     state.sources = state.sources.map((s) => (s.id === ingestMatch[1]
-      ? { ...s, status: 'ready', kind: String(payload.kind), byteSize: text.length, chunkCount: Math.max(1, Math.ceil(text.length / 400)) }
+      ? { ...s, status: 'ready', kind: String(payload.kind), byteSize, chunkCount }
       : s));
     return { ok: true, source: state.sources.find((s) => s.id === ingestMatch[1]) };
   }
@@ -221,6 +224,41 @@ describe('KnowledgePanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Handbook' }));
     await waitFor(() => expect(screen.queryByText('Handbook')).toBeNull());
+  });
+
+  it('binary kinds swap the textarea for a file input and ingest base64 (Slice A)', async () => {
+    renderWithSwr(<KnowledgePanel />);
+    await screen.findByText('Help docs');
+
+    fireEvent.change(screen.getByLabelText('Knowledge kind'), { target: { value: 'pdf' } });
+    expect(screen.getByLabelText('Document file')).toBeTruthy();
+    expect(screen.queryByLabelText('Document text')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Knowledge source name'), { target: { value: 'Quarterly report' } });
+    const file = new File(['%PDF-1.4 fake bytes'], 'report.pdf', { type: 'application/pdf' });
+    fireEvent.change(screen.getByLabelText('Document file'), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add knowledge source' }));
+
+    const row = (await screen.findByText('Quarterly report')).closest('li');
+    await waitFor(() => expect(row?.textContent).toContain('Ready'));
+    expect(row?.textContent).toContain('PDF');
+    const ingestCall = mutation.mock.calls.find(([url]) => String(url).includes('/ingest'));
+    expect(ingestCall?.[2]).toMatchObject({ kind: 'pdf' });
+    const body = ingestCall?.[2] as { contentBase64?: unknown };
+    expect(typeof body?.contentBase64).toBe('string');
+    expect(Buffer.from(String(body.contentBase64), 'base64').toString('utf8')).toBe('%PDF-1.4 fake bytes');
+  });
+
+  it('binary kind without a file is refused before creating a source', async () => {
+    renderWithSwr(<KnowledgePanel />);
+    await screen.findByText('Help docs');
+
+    fireEvent.change(screen.getByLabelText('Knowledge kind'), { target: { value: 'docx' } });
+    fireEvent.change(screen.getByLabelText('Knowledge source name'), { target: { value: 'No file' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add knowledge source' }));
+
+    expect(await screen.findByText('Choose a PDF or DOCX file to ingest.')).toBeTruthy();
+    expect(mutation.mock.calls.some(([url]) => String(url) === '/api/agents/knowledge-sources')).toBe(false);
   });
 
   it('scoped memories: lists, saves, and deletes entries for the selected agent', async () => {

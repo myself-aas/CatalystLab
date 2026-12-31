@@ -16,14 +16,14 @@
  * Exit 1 when any check fails or a phase is blocked (no Chromium / no build).
  */
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, firefox, webkit, type Browser, type Page } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/pglite';
 import express from 'express';
 import helmet from 'helmet';
@@ -51,11 +51,15 @@ interface JourneyReport {
   consoleErrors: string[];
   cspViolations: string[];
   pageErrors: string[];
+  agentsApiWriteFailures?: number;
   error?: string;
 }
 
 const failures: string[] = [];
 const blocked: string[] = [];
+/** Designed engine skips (e.g. forced-colors on WebKit): visible in
+ * the report, but not environment blockages — they never fail the job. */
+const notes: string[] = [];
 
 function fail(message: string) {
   failures.push(message);
@@ -108,6 +112,8 @@ async function hotelBookRows(client: PGlite, runId: string): Promise<number> {
 interface Harness {
   baseUrl: string;
   close(): Promise<void>;
+  /** Slice C offline leg: fail agent PUTs with 503 while enabled. */
+  setAgentPutFailures(enabled: boolean): void;
 }
 
 async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
@@ -129,7 +135,11 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
         'frame-src': ["'self'", 'https://sandpack.codesandbox.io'],
-        'upgrade-insecure-requests': [],
+        // No upgrade-insecure-requests here (production keeps it): this
+        // harness is plain HTTP on loopback, and WebKit honors UIR there
+        // by upgrading subresources to HTTPS against the HTTP server —
+        // the entry module never loads and React never mounts (probe-
+        // verified). Chromium/Firefox exempt loopback; WebKit does not.
       },
     },
     crossOriginEmbedderPolicy: false,
@@ -150,6 +160,19 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     await keyringFromEntries({ 1: Buffer.from(new Uint8Array(32).fill(7)).toString('base64') }, 1),
   );
   const auditAdapter = createMockProviderAdapter();
+  // Slice C offline-leg failure injection, server-side (same lesson as
+  // the Supabase stub below): fulfilling PUTs through page.route made
+  // WebKit disturb asset loads across the leg's page.reload — the
+  // fire-and-forget MaterialWebLoader import rejected with "Importing
+  // a module script failed" while every step passed. The harness fails
+  // the writes itself; no interception anywhere in the audit.
+  let failAgentPuts = false;
+  app.use((req, res, next) => {
+    if (failAgentPuts && req.method === 'PUT' && req.path.startsWith('/api/agents/')) {
+      return res.status(503).json({ ok: false, error: 'Service unavailable.' });
+    }
+    return next();
+  });
   app.use('/api/agents', createAgentRouter({
     resolveUser: async () => AUDIT_USER_ID,
     getDb: () => db,
@@ -157,6 +180,25 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     secrets: async () => auditSecrets,
     providerAdapter: () => auditAdapter,
   }));
+  // The Supabase chunk is replaced with the audit stub at serve time,
+  // identified by content. Route interception proved engine-fragile:
+  // WebKit HTTPS-upgrades route.fetch() re-requests (EPROTO against this
+  // plain-HTTP server), never resolves dynamically-imported chunks
+  // fulfilled through interception, and never executes continued module
+  // scripts — server-side replacement has none of those failure modes.
+  app.use('/assets', async (req, res, next) => {
+    if (req.method !== 'GET' || !req.path.endsWith('.js')) return next();
+    const filePath = path.join(clientRoot, 'assets', req.path);
+    if (!filePath.startsWith(clientRoot + path.sep)) return next();
+    let body: string;
+    try {
+      body = await readFile(filePath, 'utf8');
+    } catch {
+      return next();
+    }
+    if (!body.includes('onAuthStateChange')) return next();
+    res.type('application/javascript').send(SUPABASE_STUB);
+  });
   app.use(express.static(clientRoot, { index: false }));
   app.use((req, res, next) => {
     if (req.method !== 'GET') return next();
@@ -165,12 +207,17 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     return res.sendFile(path.join(clientRoot, 'index.html'));
   });
 
-  const server: Server = app.listen(0, '127.0.0.1');
+  const server: Server = app.listen(0);
   await new Promise<void>((resolve) => { server.once('listening', resolve); });
   const { port } = server.address() as AddressInfo;
+  // `localhost`, not 127.0.0.1: WebKit applies the harness CSP's
+  // upgrade-insecure-requests to numeric loopback (mutating navigations
+  // and subresources toward HTTPS against this plain-HTTP server), while
+  // the named loopback host is treated as potentially trustworthy.
   return {
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl: `http://localhost:${port}`,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
+    setAgentPutFailures: (enabled: boolean) => { failAgentPuts = enabled; },
   };
 }
 
@@ -402,39 +449,63 @@ interface Recorder {
   consoleErrors: string[];
   cspViolations: string[];
   pageErrors: string[];
+  /** Designed 503/409 resource failures from the Slice C offline leg. */
+  agentsApiWriteFailures: string[];
+  /** Failed/HTTP-error asset loads (diagnostic: names the chunk behind a
+   * WebKit "Importing a module script failed" that carries no URL). */
+  failedAssets: string[];
+  /** Stacks of `<style>` element creations (init-script patched), used to
+   * identify the injector behind a WebKit-only CSP stylesheet refusal. */
+  styleCreations: string[];
 }
 
 function attachRecorder(page: Page): Recorder {
-  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [] };
+  const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [], styleCreations: [] };
   page.on('console', (message) => {
+    const text = message.text();
+    if (text.startsWith('__STYLE_') || text.startsWith('__PATCHED__') || text.startsWith('__PATCH_FAIL__')) {
+      recorder.styleCreations.push(text);
+      return;
+    }
     if (message.type() !== 'error') return;
-    recorder.consoleErrors.push(message.text());
-    if (/content security policy/i.test(message.text())) recorder.cspViolations.push(message.text());
+    // The Slice C offline leg deliberately makes agent writes fail
+    // (503 while unreachable, 409 on the revision collision); browsers
+    // log those as resource console errors. They are bucketed by URL +
+    // status so the zero-console-errors gate remains exact for
+    // everything else, and the journey asserts the bucket is populated
+    // exactly when the leg ran (no vacuous pass, no silent masking).
+    const url = message.location().url ?? '';
+    const isAgentsWriteFailure =
+      (url.includes('/api/agents/') && /(503|409|Failed to load resource)/.test(text))
+      || /Failed to load resource: .*status of (503|409) \(/.test(text);
+    if (isAgentsWriteFailure) {
+      recorder.agentsApiWriteFailures.push(text);
+      return;
+    }
+    recorder.consoleErrors.push(text);
+    if (/content security policy/i.test(text)) recorder.cspViolations.push(text);
   });
   page.on('pageerror', (error) => { recorder.pageErrors.push(String(error)); });
+  page.on('requestfailed', (request) => {
+    if (request.url().includes('/assets/')) {
+      recorder.failedAssets.push(`requestfailed ${request.url().split('/').pop()} :: ${request.failure()?.errorText ?? 'unknown'}`);
+    }
+  });
+  page.on('response', (response) => {
+    const url = response.url();
+    if (!url.includes('/assets/')) return;
+    const type = response.headers()['content-type'] ?? '';
+    if (response.status() >= 400) {
+      recorder.failedAssets.push(`http-${response.status()} ${url.split('/').pop()}`);
+    } else if (url.split('?')[0].endsWith('.js') && !/javascript|ecmascript/.test(type)) {
+      recorder.failedAssets.push(`bad-mime ${url.split('/').pop()} :: ${type}`);
+    }
+  });
   return recorder;
 }
 
-async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
-  await context.route('**/*.js', async (route) => {
-    const url = route.request().url();
-    if (!url.includes('/assets/')) {
-      await route.continue();
-      return;
-    }
-    const response = await route.fetch();
-    const body = await response.text();
-    if (body.includes('onAuthStateChange')) {
-      await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
-      return;
-    }
-    await route.fulfill({
-      status: response.status(),
-      contentType: response.headers()['content-type'] ?? 'application/javascript',
-      body,
-    });
-  });
-}
+// The Supabase-chunk stub is served by the harness itself (see
+// startHarness) — route interception is not used anywhere in this audit.
 
 type Variant = 'pointer' | 'keyboard';
 
@@ -442,6 +513,10 @@ async function browserJourney(
   page: Page,
   baseUrl: string,
   variant: Variant,
+  client: PGlite,
+  includeOffline: boolean,
+  recorder: Recorder,
+  setAgentPutFailures: (enabled: boolean) => void,
 ): Promise<{ steps: string[]; agentId: string }> {
   const steps: string[] = [];
   const act = async (locator: ReturnType<Page['getByRole']>, name: string) => {
@@ -497,6 +572,49 @@ async function browserJourney(
   // needs inline confirmation before it reaches the action log, and the
   // malformed-schema simulation degrades to the accessible fallback.
   const genuiPanel = page.getByRole('region', { name: 'Generated interface preview', exact: true });
+  // ENGINE DIAGNOSTIC (temporary): a timed JS probe before the first
+  // fragile wait, emitted as an annotation line. Discriminates
+  // "app never mounted" from "mounted but panel absent/hidden" from
+  // "renderer hung" (probe timeout) on engines where logs are unreachable.
+  try {
+    const probe = await Promise.race([
+      page.evaluate(() => {
+        const region = document.querySelector('[aria-label="Generated interface preview"]');
+        const rect = region?.getBoundingClientRect();
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+        const root = document.getElementById('root');
+        return {
+          ready: document.readyState,
+          ua: navigator.userAgent,
+          adoptSupport: {
+            doc: 'adoptedStyleSheets' in Document.prototype,
+            replace: 'replace' in CSSStyleSheet.prototype,
+            shadowRootCtor: !!window.ShadowRoot,
+            shady: typeof (window as unknown as { ShadyCSS?: unknown }).ShadyCSS,
+          },
+          url: location.href,
+          navName: nav?.name ?? null,
+          navRedirects: nav?.redirectCount ?? null,
+          rootChildren: root?.childElementCount ?? -1,
+          reactKeys: root ? Object.getOwnPropertyNames(root).filter((k) => k.includes('react')) : [],
+          entryResources: (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+            .filter((r) => r.name.includes('/assets/'))
+            .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
+          headStyles: [...document.querySelectorAll('style')].slice(0, 5).map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80)),
+          regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
+          rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
+          bodyTextStart: (document.body?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 200),
+        };
+      }),
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('probe-timeout-10s')), 10_000)),
+    ]);
+    const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
+    const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
+    const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
+    console.log(`::warning::probe-before-genui ${JSON.stringify(probe)} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}]`);
+  } catch (probeError) {
+    console.log(`::warning::probe-before-genui FAILED ${probeError instanceof Error ? probeError.message : String(probeError)}`);
+  }
   await genuiPanel.scrollIntoViewIfNeeded();
   await genuiPanel.waitFor({ timeout: 20000 });
   await genuiPanel.getByRole('heading', { name: 'Available hotels in Kyoto', exact: true })
@@ -852,6 +970,63 @@ async function browserJourney(
   await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
+  // Slice C (OFFLINE gate): full offline reconciliation journey. The API is
+  // made unreachable for writes (the harness fails PUTs with 503 — a
+  // socket-level offline context would also block the document reload this
+  // leg needs, and exercises no additional client logic beyond this).
+  // Edit → autosave fails with a Retry affordance → full page reload → the
+  // local draft is reapplied and the failure re-surfaces → connectivity
+  // returns but the server revision moved meanwhile → Retry collides (409)
+  // → the conflict UI resolves onto the server with the offline edit intact.
+  if (includeOffline) {
+    setAgentPutFailures(true);
+    steps.push('offline-engaged');
+
+    await fillText(label, 'Book Kyoto hotel (offline edit)', 'offline-edit');
+    await page.getByRole('button', { name: 'Retry save', exact: true }).waitFor({ timeout: 20000 });
+    steps.push('offline-save-failed');
+
+    const draftRetained = await page.evaluate(() => {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const key = localStorage.key(index);
+        if (key?.includes('agentDraft') && (localStorage.getItem(key) ?? '').includes('offline edit')) {
+          return true;
+        }
+      }
+      return false;
+    });
+    assert.ok(draftRetained, 'offline draft persisted in localStorage');
+    steps.push('offline-draft-stored');
+
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    // The remounted editor reapplies the stored draft (visible in the
+    // outline) and its save re-fails against the still-unreachable API.
+    await page.getByRole('button', { name: /offline edit\) Tool step/ }).waitFor({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Retry save', exact: true }).waitFor({ timeout: 20000 });
+    steps.push('offline-reload-retained');
+
+    setAgentPutFailures(false);
+    await client.query('UPDATE agents SET revision = revision + 1 WHERE id = $1', [agentId]);
+    steps.push('online-server-revision-bumped');
+
+    await act(page.getByRole('button', { name: 'Retry save', exact: true }), 'offline-retry');
+    const saveMine = page.getByRole('button', { name: 'Save my version', exact: true });
+    await saveMine.waitFor({ timeout: 20000 });
+    steps.push('offline-conflict-surfaced');
+
+    await act(saveMine, 'offline-overwrite');
+    await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 20000 });
+    steps.push('offline-overwritten-saved');
+
+    const serverAgent = await (await fetch(`${baseUrl}/api/agents/${agentId}`)).json() as {
+      agent?: { manifest?: { workflow?: { nodes?: Array<{ label?: string }> } } };
+    };
+    const bookNode = serverAgent.agent?.manifest?.workflow?.nodes
+      ?.find((node) => node.label?.startsWith('Book Kyoto hotel'));
+    assert.equal(bookNode?.label, 'Book Kyoto hotel (offline edit)', 'server carries the offline edit after reconciliation');
+    steps.push('offline-server-verified');
+  }
+
   // Plan 02: direct canvas editing. Drag the renamed step on the canvas,
   // connect Search -> Book by port (already connected in the template, so
   // publish stays valid), switch views, and drive the palette by keyboard.
@@ -882,6 +1057,13 @@ async function browserJourney(
     await act(canvasBook, 'connect-search-to-book-by-keyboard');
   }
 
+  // Assert the drags' autosave now, while its 700 ms debounce is still
+  // open. After the palette detour below, the save may already have
+  // completed and 'Saving' would be unobservable — WebKit lost that
+  // race twice (15 s timeouts with the journey otherwise healthy).
+  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
+  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
+
   await act(page.getByRole('button', { name: 'Mind map', exact: true }), 'show-mind-map');
   await page.getByRole('region', { name: 'Mind map', exact: true }).waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+k');
@@ -892,9 +1074,6 @@ async function browserJourney(
   await page.getByRole('region', { name: 'Workflow tree', exact: true }).waitFor({ timeout: 15000 });
   steps.push('palette-switch-to-tree');
   await act(page.getByRole('button', { name: 'Canvas', exact: true }), 'show-canvas');
-
-  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
-  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
   const runRegion = page.getByRole('region', { name: 'Run', exact: true });
   assert.equal(await runRegion.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
@@ -984,6 +1163,7 @@ async function runBrowserVariant(
   name: string,
   variant: Variant,
   forcedColors: boolean,
+  setAgentPutFailures: (enabled: boolean) => void,
 ): Promise<JourneyReport> {
   const report: JourneyReport = {
     name, ok: false, steps: [], consoleErrors: [], cspViolations: [], pageErrors: [],
@@ -994,14 +1174,67 @@ async function runBrowserVariant(
     reducedMotion: 'reduce',
     ...(forcedColors ? { forcedColors: 'active' as const } : {}),
   });
+  // Hoisted so the failure diagnostic in catch can snapshot state; the
+  // previous try-scoped declarations made every catch-time recorder
+  // access a ReferenceError, silently swallowed by the inner catch.
+  let page: Page | undefined;
+  let recorder: Recorder | undefined;
   try {
-    await stubSupabaseChunk(context);
-    const page = await context.newPage();
-    const recorder = attachRecorder(page);
+    page = await context.newPage();
+    // Diagnostic: track inserted <style> elements (WebKit CSP refusal
+    // carries no source; the only inserter is Playwright's own
+    // screenshot preparation, from its utility realm, transiently).
+    // Runs before page scripts on every navigation, including the
+    // offline leg's reload. The asserts below explain at most one CSP
+    // refusal per observed transient style — persistent insertions
+    // (e.g. a future app regression) still fail the gate.
+    // String payload, not a function: esbuild keepNames wraps named
+    // function expressions in a __name helper that does not exist in
+    // the page realm (ReferenceError: Can't find variable: __name).
+    await page.addInitScript(`
+      (() => {
+        // Playwright's screenshot preparation inserts a transient
+        // <style>body {}</style> into <head> (animation-sync reflow
+        // trick) from its utility realm and removes it immediately;
+        // WebKit logs a CSP refusal for it, Chromium/Firefox do not.
+        // Track inserted style elements so the recorder can explain
+        // at most one refusal per transient (inserted-and-removed)
+        // style. Persistent insertions never count as explained.
+        const liveStyles = new Set();
+        const describe = (style) => {
+          const text = (style.textContent || '').replace(/\s+/g, ' ').slice(0, 120);
+          console.log('__STYLE_ADDED__ ' + style.tagName + ' :: ' + text);
+        };
+        const noteAdded = (node) => {
+          if (node.nodeType !== 1) return;
+          if (node.tagName.toLowerCase() === 'style') { liveStyles.add(node); describe(node); }
+          if (node.querySelectorAll) node.querySelectorAll('style').forEach((s) => { liveStyles.add(s); describe(s); });
+        };
+        const observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const node of mutation.addedNodes) noteAdded(node);
+            for (const node of mutation.removedNodes) {
+              if (liveStyles.has(node)) {
+                liveStyles.delete(node);
+                console.log('__STYLE_TRANSIENT__');
+              }
+            }
+          }
+        });
+        observer.observe(document, { childList: true, subtree: true });
+        const originalAttach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (options) {
+          const root = originalAttach.call(this, options);
+          observer.observe(root, { childList: true, subtree: true });
+          return root;
+        };
+      })();
+    `);
+    recorder = attachRecorder(page);
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
     report.pageErrors = recorder.pageErrors;
-    const { steps, agentId } = await browserJourney(page, baseUrl, variant);
+    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors, recorder, setAgentPutFailures);
     report.steps = steps;
 
     const runsResponse = await fetch(`${baseUrl}/api/agents/${agentId}/runs`);
@@ -1015,14 +1248,89 @@ async function runBrowserVariant(
     await page.screenshot({ path: path.join(output, shotName), fullPage: true, animations: 'disabled', timeout: 20000 });
     report.screenshot = shotName;
 
+    report.agentsApiWriteFailures = recorder.agentsApiWriteFailures.length;
+    if (steps.includes('offline-engaged')) {
+      // Chromium logs the designed 503/503/409 resource failures (bucketed
+      // above); Firefox/WebKit do not surface fulfilled HTTP errors as
+      // console messages, so there the leg's own UI steps (Retry banner,
+      // draft retention, conflict surface — all asserted in-leg) are the
+      // proof and the zero-console-errors assert below stays exact.
+      if (browser.browserType().name() === 'chromium') {
+        assert.ok(
+          recorder.agentsApiWriteFailures.length >= 3,
+          `offline leg should visibly fail its writes (503/503/409), saw ${recorder.agentsApiWriteFailures.length}`,
+        );
+      }
+    } else {
+      assert.deepEqual(
+        recorder.agentsApiWriteFailures, [],
+        'unexpected agents API write failures logged to console',
+      );
+    }
     assert.deepEqual(recorder.pageErrors, [], `page errors: ${recorder.pageErrors.join(' | ')}`);
-    assert.deepEqual(recorder.cspViolations, [], `CSP violations: ${recorder.cspViolations.join(' | ')}`);
-    assert.deepEqual(recorder.consoleErrors, [], `console errors: ${recorder.consoleErrors.join(' | ')}`);
+    // Playwright's screenshot prep inserts transient <style> elements
+    // (utility realm; WebKit logs a CSP refusal, Chromium/Firefox do
+    // not). Each observed transient explains at most one refusal;
+    // anything beyond that is a real violation and still fails.
+    const transientStyles = recorder.styleCreations.filter((entry) => entry.startsWith('__STYLE_TRANSIENT__')).length;
+    const unexplainedViolations = recorder.cspViolations.slice(transientStyles);
+    assert.deepEqual(
+      unexplainedViolations, [],
+      `CSP violations: ${unexplainedViolations.join(' | ')} (${transientStyles} transient screenshot styles explained)`,
+    );
+    let explainedLeft = transientStyles;
+    const unexplainedConsole = recorder.consoleErrors.filter((entry) => {
+      if (explainedLeft > 0 && /content security policy/i.test(entry)) {
+        explainedLeft -= 1;
+        return false;
+      }
+      return true;
+    });
+    assert.deepEqual(unexplainedConsole, [], `console errors: ${unexplainedConsole.join(' | ')}`);
     report.ok = true;
     pass(`${name} journey (${steps.join(' → ')})`);
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error);
-    fail(`${name} journey: ${report.error}`);
+    // Browser-specific divergences (e.g. WebKit) are diagnosable only from
+    // CI annotations in this environment, so snapshot the page state and
+    // the recorder into the failure message itself.
+    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 14).join(' ; ').slice(0, 2400);
+    let diagnostic = ` | url=${page?.url() ?? 'no-page'} styleCreations=[${styleCreationsHead}]`;
+    try {
+      if (!page || !recorder) throw new Error('no page/recorder to snapshot');
+      const html = await Promise.race([
+        page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
+        new Promise((_resolve, reject) => setTimeout(() => reject(new Error('content-probe-timeout-10s')), 10_000)),
+      ]) as string;
+      const styleInfo = await Promise.race([
+        page.evaluate(() => {
+          const heads = [...document.querySelectorAll('style')].slice(0, 5)
+            .map((s) => (s.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 80));
+          // Depth-1 only (Material hosts live in the document tree): a
+          // recursive shadow walk busy-looped this page on WebKit and
+          // hung context.close() — the race above cannot cancel page JS.
+          let shadowStyles = 0;
+          const shadowHeads: string[] = [];
+          document.querySelectorAll('*').forEach((el) => {
+            const sr = (el as Element).shadowRoot;
+            if (!sr) return;
+            sr.querySelectorAll('style').forEach((s) => {
+              shadowStyles += 1;
+              if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 80));
+            });
+          });
+          return { heads, shadowStyles, shadowHeads };
+        }),
+        new Promise((_resolve, reject) => setTimeout(() => reject(new Error('style-probe-timeout-10s')), 10_000)),
+      ]) as { heads: string[]; shadowStyles: number; shadowHeads: string[] };
+      const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
+      const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
+      const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styleCreations=[${styleCreationsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\\s+/g, ' ')}`;
+    } catch {
+      // Page availability is best-effort in a failure already being reported.
+    }
+    fail(`${name} journey: ${report.error}${diagnostic}`);
   } finally {
     await context.close();
   }
@@ -1078,27 +1386,43 @@ async function main() {
   if (!builtClient) {
     blocked.push('Browser journeys skipped: built client missing.');
   } else {
+    // Slice D (BROWSER gate): STUDIO_BROWSER picks the engine; unset keeps
+    // the historical Chromium behavior of the existing CI job. Unknown
+    // values fall back to Chromium with a visible blocked note.
+    const launchers = { chromium, firefox, webkit };
+    const requestedEngine = process.env.STUDIO_BROWSER ?? '';
+    const engine = (requestedEngine in launchers ? requestedEngine : 'chromium') as keyof typeof launchers;
+    if (requestedEngine && requestedEngine !== engine) {
+      blocked.push(`Unknown STUDIO_BROWSER "${requestedEngine}"; falling back to chromium.`);
+    }
     let browser: Browser | null = null;
     try {
       const executablePath = process.env.BROWSER_AUDIT_EXECUTABLE || process.env.STUDIO_AUDIT_EXECUTABLE;
-      browser = await chromium.launch({
+      browser = await launchers[engine].launch({
         ...(executablePath ? { executablePath } : {}),
         headless: true,
         args: executablePath ? ['--no-sandbox', '--disable-dev-shm-usage'] : [],
       });
     } catch (error) {
-      blocked.push(`Chromium unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      blocked.push(`${engine} unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (browser) {
       try {
-        console.log(`Studio browser audit Chromium: ${browser.version()}`);
+        console.log(`Studio browser audit ${engine}: ${browser.version()}`);
         const browserDb = await createTestDb();
         const harness = await startHarness(browserDb.db, true);
         const journeys: JourneyReport[] = [];
         try {
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false));
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false));
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false, harness.setAgentPutFailures));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false, harness.setAgentPutFailures));
+          // Forced-colors emulation is unsupported in WebKit — skip that one
+          // variant there, visibly (a note, not a blockage: the engine
+          // cannot emulate it, so the leg is complete without it).
+          if (engine === 'webkit') {
+            notes.push('Forced-colors variant skipped on WebKit (emulation unsupported).');
+          } else {
+            journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true, harness.setAgentPutFailures));
+          }
         } finally {
           await harness.close();
           await browserDb.close();
@@ -1109,6 +1433,13 @@ async function main() {
             fail(`${journey.name} journey did not complete.`);
           }
         }
+      } catch (error) {
+        // An unexpected throw here (harness/DB/browser infra) must surface
+        // as evidence — a blocked note plus a failure — not as a silent
+        // process death that skips the report write entirely.
+        const message = error instanceof Error ? error.message : String(error);
+        blocked.push(`${engine} journeys crashed before completing: ${message}`);
+        fail(`${engine} journeys crashed: ${message}`);
       } finally {
         await browser.close();
       }
@@ -1118,6 +1449,7 @@ async function main() {
   report.generatedAt = new Date().toISOString();
   report.failures = failures;
   report.blocked = blocked;
+  report.notes = notes;
   report.ok = failures.length === 0 && blocked.length === 0;
   await writeFile(path.join(output, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(`\nStudio browser audit: ${failures.length} failure(s), ${blocked.length} blocked phase(s). Report: ${path.relative(root, path.join(output, 'report.json'))}`);
@@ -1125,7 +1457,55 @@ async function main() {
     console.log(`  [BLOCKED] ${entry}`);
     console.log(`::error::Blocked: ${entry.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
   }
+  for (const entry of notes) {
+    console.log(`  [NOTE] ${entry}`);
+    console.log(`::warning::Note: ${entry.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')}`);
+  }
   if (failures.length || blocked.length) process.exitCode = 1;
 }
 
-await main();
+// Async escapes (unhandled EventEmitter 'error', floating rejections)
+// bypass every try/catch in main() and kill the process with neither a
+// report nor an annotation — the observed WebKit CI death. Convert them
+// to the same crash evidence synchronously before exiting.
+function crashEvidence(kind: string, error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  const stack = error instanceof Error && error.stack ? error.stack.split('\\n').slice(0, 6).join('\n') : message;
+  console.error(`[audit ${kind}]`, error);
+  try {
+    mkdirSync(output, { recursive: true });
+    writeFileSync(
+      path.join(output, 'report.json'),
+      `${JSON.stringify({ crashed: true, kind, error: message, stack, generatedAt: new Date().toISOString() }, null, 2)}\n`,
+    );
+  } catch {
+    // Best-effort evidence write; the failure annotation below still lands.
+  }
+  fail(`audit crashed (${kind}): ${message}`);
+  process.exit(1);
+}
+process.on('uncaughtException', (error) => crashEvidence('uncaughtException', error));
+process.on('unhandledRejection', (reason) => crashEvidence('unhandledRejection', reason));
+
+try {
+  await main();
+} catch (error) {
+  // Last-resort evidence: an unexpected throw outside the guarded sections
+  // (harness/DB setup) must still leave a report artifact and a failure
+  // annotation — never a silent death with neither (observed on the
+  // WebKit CI job: exit 1, no annotations, no artifact).
+  const message = error instanceof Error ? error.message : String(error);
+  const stack = error instanceof Error && error.stack ? error.stack.split('\\n').slice(0, 6).join('\n') : message;
+  try {
+    await mkdir(output, { recursive: true });
+    await writeFile(
+      path.join(output, 'report.json'),
+      `${JSON.stringify({ crashed: true, error: message, stack, generatedAt: new Date().toISOString() }, null, 2)}\n`,
+    );
+  } catch {
+    // Best-effort evidence write; the failure annotation below still lands.
+  }
+  fail(`audit crashed before completing: ${message}`);
+  console.error(error);
+  process.exitCode = 1;
+}

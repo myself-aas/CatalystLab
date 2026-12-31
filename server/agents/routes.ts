@@ -1,4 +1,4 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from '../core/requestGuards';
@@ -33,7 +33,7 @@ import { stubModel } from './models';
 import { mockTools } from './tools';
 import { advanceRun, cancelRun, decideApproval, startRun, type RuntimeDeps } from './runtime';
 import {
-  countActiveRuns, findPendingApprovalForRun, getApprovalById, getRunRecord,
+  countActiveRuns, findPendingApprovalForRun, findRunByIdempotencyKey, getApprovalById, getRunRecord,
   getVersionManifest, insertRunAudit, listRunEvents, listRunsForAgent,
   type ApprovalRecord, type RunEvent, type RunRecord,
 } from './runRepository';
@@ -57,7 +57,7 @@ import {
 } from './connections';
 import {
   createDbMemoryLoader, createKnowledgeSource, createLexicalRetriever, deleteKnowledgeSource,
-  deleteMemory, getKnowledgeSource, ingestSource, listKnowledgeSources,
+  deleteMemory, getKnowledgeSource, ingestSource, KnowledgeExtractionError, listKnowledgeSources,
   listMemories, putMemory, UnsupportedKnowledgeKindError,
 } from './knowledge';
 import {
@@ -164,6 +164,9 @@ const createRunBodySchema = z.strictObject({
   input: z.record(z.string(), z.string().max(2000)),
   version: z.number().int().positive().optional(),
   profileVersionId: z.string().min(1).max(64).optional(),
+  // Slice B: optional client idempotency key — a retry with the same key
+  // replays the original run instead of starting a second one.
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 const decisionBodySchema = z.strictObject({
@@ -228,17 +231,26 @@ const createGrantBodySchema = z.strictObject({
 // Plan 05 knowledge/memory/evaluation bodies. Strict objects throughout:
 // unknown keys (tenant overrides, kind smuggling) are rejected with 400;
 // per-source byte quotas are then enforced again server-side (429).
-const knowledgeKindSchema = z.enum(['text', 'markdown', 'html']);
+const knowledgeKindSchema = z.enum(['text', 'markdown', 'html', 'pdf', 'docx']);
 
 const createKnowledgeSourceBodySchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   kind: knowledgeKindSchema,
 });
 
-const ingestKnowledgeBodySchema = z.strictObject({
-  kind: knowledgeKindSchema,
-  text: z.string().min(1).max(4_000_000),
-});
+// Discriminated on kind: text kinds carry `text`; pdf/docx carry base64
+// (decoded size is quota-checked service-side; the 1.5M-char cap here keeps
+// the JSON envelope inside the route's 2mb parser limit).
+const ingestKnowledgeBodySchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.enum(['text', 'markdown', 'html']),
+    text: z.string().min(1).max(4_000_000),
+  }),
+  z.strictObject({
+    kind: z.enum(['pdf', 'docx']),
+    contentBase64: z.string().min(1).max(1_500_000),
+  }),
+]);
 
 const putMemoryBodySchema = z.strictObject({
   key: z.string().regex(/^[A-Za-z0-9_.-]{1,120}$/),
@@ -1423,7 +1435,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
   });
 
-  router.post('/knowledge-sources/:sourceId/ingest', async (req: Request, res: Response) => {
+  // Binary payloads exceed the guards' 256kb JSON cap, so this route mounts
+  // its own 2mb parser (the guards skip this path — see requestGuards).
+  // Auth still runs first inside the handler before any body is trusted.
+  router.post('/knowledge-sources/:sourceId/ingest', express.json({ limit: '2mb' }), async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
     const body = ingestKnowledgeBodySchema.safeParse(req.body);
@@ -1443,6 +1458,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     } catch (error) {
       if (error instanceof UnsupportedKnowledgeKindError) {
         badBody(res, 'That document format is not supported.');
+        return;
+      }
+      if (error instanceof KnowledgeExtractionError) {
+        res.status(422).json({ ok: false, error: 'That document could not be read.' });
         return;
       }
       serverError(res, error, 'knowledge ingest');
@@ -2308,6 +2327,23 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         res.status(403).json({ ok: false, error: 'Your role cannot run this agent.' });
         return;
       }
+      // Slice B idempotency fast path: a keyed retry replays the original
+      // run (200) without re-validating the manifest or starting a second
+      // run. The authoritative check repeats inside the advisory-locked
+      // transaction below, so concurrent retries still create exactly one.
+      const idempotencyKey = body.data.idempotencyKey ?? null;
+      if (idempotencyKey) {
+        const existing = await findRunByIdempotencyKey(dbh, agent.workspaceId, idempotencyKey);
+        if (existing && existing.agentId !== agentId) {
+          res.status(409).json({ ok: false, error: 'That idempotency key was already used for a different request.' });
+          return;
+        }
+        if (existing) {
+          const run = await loadRunDetail(dbh, existing.id);
+          res.status(200).json({ ok: true, run });
+          return;
+        }
+      }
       let manifest = agent.manifest;
       let version: number | null = null;
       if (body.data.version !== undefined) {
@@ -2349,6 +2385,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       // transaction, so parallel starts cannot overshoot the limit.
       const started = await dbh.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${agent.workspaceId}))`);
+        if (idempotencyKey) {
+          const existing = await findRunByIdempotencyKey(tx, agent.workspaceId, idempotencyKey);
+          if (existing?.agentId === agentId) return { kind: 'replay' as const, runId: existing.id };
+          if (existing) return { kind: 'conflict' as const };
+        }
         const active = await countActiveRuns(tx, agent.workspaceId);
         if (active >= MAX_ACTIVE_RUNS_PER_WORKSPACE) return { kind: 'limit' as const };
         const runId = await startRun(runtimeFor(tx), {
@@ -2360,6 +2401,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
           input: body.data.input,
           profileVersionId: profilePin?.id ?? null,
           manifestDigest: profilePin?.manifestDigest ?? null,
+          idempotencyKey,
         });
         await insertRunAudit(tx, {
           workspaceId: agent.workspaceId,
@@ -2374,10 +2416,14 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         res.status(429).json({ ok: false, error: 'This workspace has reached its active run limit.' });
         return;
       }
+      if (started.kind === 'conflict') {
+        res.status(409).json({ ok: false, error: 'That idempotency key was already used for a different request.' });
+        return;
+      }
       // The stub finishes in milliseconds, so the run advances inside the request.
       await advanceRun(runtimeFor(dbh), started.runId);
       const run = await loadRunDetail(dbh, started.runId);
-      res.status(201).json({ ok: true, run });
+      res.status(started.kind === 'replay' ? 200 : 201).json({ ok: true, run });
     } catch (error) {
       serverError(res, error, 'run start');
     }

@@ -256,6 +256,80 @@ describe('runs lifecycle', () => {
   });
 });
 
+describe('run idempotency keys (Slice B)', () => {
+  it('same key + same payload replays the original run (200, no duplicate audit or row)', async () => {
+    const user = 'idem-owner';
+    const agent = await createAgentHttp(user, 'hotel-booking');
+    const body = { input: sampleInput('hotel-booking'), idempotencyKey: 'start-1' };
+
+    const first = await startRunHttp(user, agent.id, body);
+    expect(first.status).toBe(201);
+    const firstRun = await runJson(first);
+
+    const replay = await startRunHttp(user, agent.id, body);
+    expect(replay.status).toBe(200);
+    const replayRun = await runJson(replay);
+    expect(replayRun.id).toBe(firstRun.id);
+
+    expect(await auditActions(firstRun.id)).toEqual(['run.started']);
+    const listed = await (await call(`/api/agents/${agent.id}/runs`, {}, user)).json() as { runs: RunBody[] };
+    expect(listed.runs).toHaveLength(1);
+  });
+
+  it('concurrent same-key starts create exactly one run (201 + 200 replay)', async () => {
+    const user = 'idem-owner-race';
+    const agent = await createAgentHttp(user, 'hotel-booking');
+    const body = { input: sampleInput('hotel-booking'), idempotencyKey: 'race-key' };
+
+    const [r1, r2] = await Promise.all([
+      startRunHttp(user, agent.id, body),
+      startRunHttp(user, agent.id, body),
+    ]);
+    expect([r1.status, r2.status].sort()).toEqual([200, 201]);
+    expect((await runJson(r1)).id).toBe((await runJson(r2)).id);
+    const listed = await (await call(`/api/agents/${agent.id}/runs`, {}, user)).json() as { runs: RunBody[] };
+    expect(listed.runs).toHaveLength(1);
+  });
+
+  it('same key for a different agent in the workspace is a 409 conflict', async () => {
+    const user = 'idem-owner-2';
+    const first = await createAgentHttp(user, 'hotel-booking');
+    const second = await createAgentHttp(user, 'hotel-booking');
+    const body = { input: sampleInput('hotel-booking'), idempotencyKey: 'shared-key' };
+    expect((await startRunHttp(user, first.id, body)).status).toBe(201);
+
+    const conflict = await startRunHttp(user, second.id, body);
+    expect(conflict.status).toBe(409);
+    await expect(conflict.json()).resolves.toMatchObject({ ok: false });
+  });
+
+  it('different keys (or no key) start distinct runs', async () => {
+    const user = 'idem-owner-3';
+    const agent = await createAgentHttp(user, 'hotel-booking');
+    const a = await runJson(await startRunHttp(user, agent.id, { input: sampleInput('hotel-booking'), idempotencyKey: 'k-a' }));
+    const b = await runJson(await startRunHttp(user, agent.id, { input: sampleInput('hotel-booking'), idempotencyKey: 'k-b' }));
+    const c = await runJson(await startRunHttp(user, agent.id, { input: sampleInput('hotel-booking') }));
+    expect(new Set([a.id, b.id, c.id]).size).toBe(3);
+  });
+
+  it('keys are scoped per workspace: another owner may reuse the same key value', async () => {
+    const one = await createAgentHttp('idem-owner-4', 'hotel-booking');
+    const two = await createAgentHttp('idem-owner-5', 'hotel-booking');
+    const body = { input: sampleInput('hotel-booking'), idempotencyKey: 'same-value' };
+    expect((await startRunHttp('idem-owner-4', one.id, body)).status).toBe(201);
+    expect((await startRunHttp('idem-owner-5', two.id, body)).status).toBe(201);
+  });
+
+  it('empty or oversized keys are 400', async () => {
+    const user = 'idem-owner-6';
+    const agent = await createAgentHttp(user, 'hotel-booking');
+    const empty = await startRunHttp(user, agent.id, { input: sampleInput('hotel-booking'), idempotencyKey: '' });
+    expect(empty.status).toBe(400);
+    const huge = await startRunHttp(user, agent.id, { input: sampleInput('hotel-booking'), idempotencyKey: 'k'.repeat(129) });
+    expect(huge.status).toBe(400);
+  });
+});
+
 describe('approvals over HTTP', () => {
   it('two parallel approvals give one 200, one 409 and exactly one booking', async () => {
     const user = 'parallel-owner';

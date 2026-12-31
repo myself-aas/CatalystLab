@@ -94,7 +94,7 @@ interface Server {
   runs: Map<string, RunDetail>;
   runOrder: string[];
   ops: string[];
-  startCalls: { input: Record<string, string>; profileVersionId?: string }[];
+  startCalls: { input: Record<string, string>; profileVersionId?: string; idempotencyKey?: string }[];
   profiles: AgentProfileSummary[];
   profileVersions: ProfileVersionSummary[];
   decisionCalls: { approvalId: string; decision: string }[];
@@ -394,7 +394,11 @@ describe('run panel', () => {
     expect((question as HTMLInputElement).value).toBe('How do I reset my password?');
 
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
-    await waitFor(() => expect(server.startCalls).toEqual([{ input: { question: 'How do I reset my password?' } }]));
+    await waitFor(() => expect(server.startCalls).toHaveLength(1));
+    expect(server.startCalls[0]).toMatchObject({ input: { question: 'How do I reset my password?' } });
+    // Slice B: every Start click carries a fresh idempotency key.
+    expect(typeof server.startCalls[0].idempotencyKey).toBe('string');
+    expect(server.startCalls[0]?.idempotencyKey?.length).toBeGreaterThan(0);
     expect(await screen.findByText('Ticket created: T-1')).toBeInTheDocument();
   });
 
@@ -549,7 +553,9 @@ describe('run panel profile pinning', () => {
     await screen.findByLabelText('Profile version');
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
-    expect(server.startCalls[0]).toEqual({ input: { question: 'How do I reset my password?' } });
+    const { idempotencyKey, ...rest } = server.startCalls[0];
+    expect(rest).toEqual({ input: { question: 'How do I reset my password?' } });
+    expect(typeof idempotencyKey).toBe('string');
   });
 });
 

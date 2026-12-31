@@ -64,7 +64,7 @@ describe('Plan 05 knowledge/evaluation schema (011)', () => {
   it('knowledge source kind/status checks reject unknown values', async () => {
     await expect(exec(
       `INSERT INTO knowledge_sources (id, workspace_id, name, kind, created_by)
-       VALUES ('ks-bad-kind', 'ws-1', 'Bad', 'pdf', 'user-1')`,
+       VALUES ('ks-bad-kind', 'ws-1', 'Bad', 'epub', 'user-1')`,
     )).rejects.toThrow();
     await expect(exec(
       `INSERT INTO knowledge_sources (id, workspace_id, name, kind, status, created_by)
@@ -145,7 +145,7 @@ describe('Plan 05 knowledge/evaluation schema (011)', () => {
 
 import {
   chunkText, createKnowledgeSource, deleteKnowledgeSource, getKnowledgeSource, ingestSource,
-  listKnowledgeSources, UnsupportedKnowledgeKindError, type KnowledgeQuotas,
+  KnowledgeExtractionError, listKnowledgeSources, UnsupportedKnowledgeKindError, type KnowledgeQuotas,
 } from '../../../server/agents/knowledge';
 import type { Outcome } from '../../../server/agents/repository';
 
@@ -212,10 +212,10 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
     expect(joined).not.toContain('<p>');
   });
 
-  it('unsupported kinds (pdf/docx) are refused with a typed error', async () => {
+  it('unsupported kinds (epub) are refused with a typed error', async () => {
     const { db } = testDb;
     const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Binary', kind: 'text' }));
-    await expect(ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf' as never, text: 'x' }, SMALL_QUOTAS))
+    await expect(ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'epub' as never, text: 'x' }, SMALL_QUOTAS))
       .rejects.toBeInstanceOf(UnsupportedKnowledgeKindError);
   });
 
@@ -526,5 +526,66 @@ describe('scoped agent memory (Plan 05 Task 4)', () => {
     const earlyDeps: RuntimeDeps = runtimeDeps({ now: at(10), memoryLoader: createDbMemoryLoader(db) });
     const notPreloaded = await runRetrieval(noneMode, {}, earlyDeps);
     expect(notPreloaded.status).toBe('failed');
+  });
+});
+
+// Minimal hand-built fixtures (Slice A): a one-page PDF and a two-paragraph
+// DOCX, built once and pinned as base64 so the tests stay self-contained.
+const PDF_B64 = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA2NiA+PgpzdHJlYW0KQlQgL0YxIDI0IFRmIDcyIDczMCBUZCAoUXVhcnRlcmx5IHN1cHBvcnQgc3VtbWFyeSBmcm9tIFBERi4pIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzU3IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDI3CiUlRU9GCg==';
+const DOCX_B64 = 'UEsDBBQAAAAIAGmCn115bjPX6AAAAK0BAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH1QyU7DMBD9FWuuKHHggBCK0wPLETiUDxjZk8SqN3nc0v49Tlt6QIXjzFv1+tXeO7GjzDYGBbdtB4KCjsaGScHn+rV5AMEFg0EXAyk4EMNq6NeHRCyqNrCCuZT0KCXrmTxyGxOFiowxeyz1zJNMqDc4kbzrunupYygUSlMWDxj6Zxpx64p42df3qUcmxyCeTsQlSwGm5KzGUnG5C+ZXSnNOaKvyyOHZJr6pBJBXExbk74Cz7r0Ok60h8YG5vKGvLPkVs5Em6q2vyvZ/mys94zhaTRf94pZy1MRcF/euvSAebfjpL49zD99QSwMEFAAAAAgAaYKfXZv9N+qtAAAAKQEAAAsAAABfcmVscy8ucmVsc43POw7CMAwG4KtE3mlaBoRQ0y4IqSsqB7ASN61oHkrCo7cnAwNFDIy2f3+W6/ZpZnanECdnBVRFCYysdGqyWsClP232wGJCq3B2lgQsFKFt6jPNmPJKHCcfWTZsFDCm5A+cRzmSwVg4TzZPBhcMplwGzT3KK2ri27Lc8fBpwNpknRIQOlUB6xdP/9huGCZJRydvhmz6ceIrkWUMmpKAhwuKq3e7yCzwpuarF5sXUEsDBBQAAAAIAGmCn112bQ/80AAAADQBAAARAAAAd29yZC9kb2N1bWVudC54bWxtj8FKxEAMhl8lzN1O9SBS2u5B8SqigtfsTHZb7EyGTLq1b++MIIJ4+X5Cwkf+/vAZFriQ5JnjYK6b1gBFx36O58G8vT5e3RnIitHjwpEGs1M2h7HfOs9uDRQViiDmbhvMpJo6a7ObKGBuOFEsuxNLQC2jnO3G4pOwo5yLPyz2pm1vbcA5mqo8st9rpgqp0PF5RVGSZYe8psSiJUNA2eEkHODh6f696W29rJRvpr+SF3IcPSQUPAumCfDIq4LO7oMULryUJvk/jf15yv4WHr8AUEsBAhQDFAAAAAgAaYKfXXluM9foAAAArQEAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACABpgp9dm/036q0AAAApAQAACwAAAAAAAAAAAAAAgAEZAQAAX3JlbHMvLnJlbHNQSwECFAMUAAAACABpgp9ddm0P/NAAAAA0AQAAEQAAAAAAAAAAAAAAgAHvAQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAA7gIAAAAA';
+
+describe('binary knowledge ingestion (Slice A: PDF/DOCX)', () => {
+  const binaryQuotas: KnowledgeQuotas = {
+    maxSourceBytes: 100_000, maxChunksPerSource: 50, maxSourcesPerWorkspace: 1000, maxWorkspaceBytes: 10_000_000,
+  };
+
+  it('PDF: extracts text into chunks; byteSize is the decoded length', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Report PDF', kind: 'pdf' }, binaryQuotas));
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: PDF_B64 }, binaryQuotas));
+    expect(ingested.status).toBe('ready');
+    expect(ingested.kind).toBe('pdf');
+    expect(ingested.byteSize).toBe(Buffer.from(PDF_B64, 'base64').length);
+    expect(ingested.chunkCount).toBeGreaterThanOrEqual(1);
+    const chunks = await rows(db, sql`SELECT text FROM knowledge_chunks WHERE source_id = ${source.id}`);
+    expect(chunks.map((c) => String(c.text)).join('\n')).toContain('Quarterly support summary from PDF');
+  });
+
+  it('DOCX: extracts both paragraphs', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Report DOCX', kind: 'docx' }, binaryQuotas));
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'docx', contentBase64: DOCX_B64 }, binaryQuotas));
+    expect(ingested.status).toBe('ready');
+    expect(ingested.byteSize).toBe(Buffer.from(DOCX_B64, 'base64').length);
+    const chunks = await rows(db, sql`SELECT text FROM knowledge_chunks WHERE source_id = ${source.id}`);
+    const joined = chunks.map((c) => String(c.text)).join('\n');
+    expect(joined).toContain('Quarterly support summary from DOCX');
+    expect(joined).toContain('Second paragraph about ticket volumes');
+  });
+
+  it('invalid base64 is refused with a typed error and stores nothing', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Bad b64', kind: 'pdf' }, binaryQuotas));
+    await expect(ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: '!!!not-base64!!!' }, binaryQuotas))
+      .rejects.toBeInstanceOf(KnowledgeExtractionError);
+    const after = await rows(db, sql`SELECT status, chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
+    expect(after[0]).toMatchObject({ status: 'pending', chunk_count: 0 });
+  });
+
+  it('corrupt PDF bytes are refused; source stays pending with no chunks', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Corrupt', kind: 'pdf' }, binaryQuotas));
+    const garbage = Buffer.from('this is not a pdf document', 'utf8').toString('base64');
+    await expect(ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: garbage }, binaryQuotas))
+      .rejects.toBeInstanceOf(KnowledgeExtractionError);
+    const after = await rows(db, sql`SELECT status, chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
+    expect(after[0]).toMatchObject({ status: 'pending', chunk_count: 0 });
+  });
+
+  it('decoded bytes count against the per-source quota', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Quota PDF', kind: 'pdf' }, binaryQuotas));
+    const outcome = await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'pdf', contentBase64: PDF_B64 }, SMALL_QUOTAS);
+    expect(outcome.kind).toBe('limit');
   });
 });
