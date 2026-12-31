@@ -74,15 +74,12 @@ describe('Plan 04 connections schema (010)', () => {
   it('FKs restrict deletes of referenced workspaces, agents and connections', async () => {
     await ensureConnection('conn-seal-ok', 'ws-1');
     await ensureConnection('conn-fk', 'ws-2');
-    await exec(
-      `INSERT INTO connections (id, workspace_id, kind, provider, label, created_by)
-       VALUES ('conn-fk', 'ws-2', 'api_key', 'mock', 'FK target', 'user-1')`,
-    );
     await expect(exec("DELETE FROM workspaces WHERE id = 'ws-2'")).rejects.toThrow();
 
     await exec(
       `INSERT INTO agent_connection_grants (id, agent_id, workspace_id, connection_id, created_by)
-       VALUES ('grant-fk', 'agent-1', 'ws-1', 'conn-seal-ok', 'user-1')`,
+       VALUES ('grant-fk', 'agent-1', 'ws-1', 'conn-seal-ok', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
     );
     await expect(exec("DELETE FROM agents WHERE id = 'agent-1'")).rejects.toThrow();
     await expect(exec("DELETE FROM connections WHERE id = 'conn-seal-ok'")).rejects.toThrow();
@@ -91,14 +88,19 @@ describe('Plan 04 connections schema (010)', () => {
   it('mcp_tools is unique per (server, tool name)', async () => {
     await exec(
       `INSERT INTO mcp_servers (id, workspace_id, name, endpoint, created_by)
-       VALUES ('mcp-1', 'ws-1', 'Mock MCP', 'https://mock.invalid/mcp', 'user-1')`,
+       VALUES ('mcp-1', 'ws-1', 'Mock MCP', 'https://mock.invalid/mcp', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
     );
     const insertTool = (id: string) =>
       exec(
         `INSERT INTO mcp_tools (id, server_id, workspace_id, name, schema, schema_hash)
          VALUES ('${id}', 'mcp-1', 'ws-1', 'search', '{"type":"object"}'::jsonb, 'abc123')`,
       );
-    await insertTool('tool-1');
+    await exec(
+      `INSERT INTO mcp_tools (id, server_id, workspace_id, name, schema, schema_hash)
+       VALUES ('tool-1', 'mcp-1', 'ws-1', 'search', '{"type":"object"}'::jsonb, 'abc123')
+       ON CONFLICT (id) DO NOTHING`,
+    );
     await expect(insertTool('tool-2')).rejects.toThrow();
   });
 
@@ -106,7 +108,8 @@ describe('Plan 04 connections schema (010)', () => {
     await ensureConnection('conn-fk', 'ws-2');
     await exec(
       `INSERT INTO agent_connection_grants (id, agent_id, workspace_id, connection_id, created_by)
-       VALUES ('grant-1', 'agent-1', 'ws-1', 'conn-fk', 'user-1')`,
+       VALUES ('grant-1', 'agent-1', 'ws-1', 'conn-fk', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
     );
     await expect(
       exec(
@@ -123,7 +126,11 @@ describe('Plan 04 connections schema (010)', () => {
         `INSERT INTO oauth_states (id, connection_id, workspace_id, user_id, state_hash, nonce_hash, code_challenge, verifier_hash, redirect_uri, expires_at)
          VALUES ('${id}', 'conn-seal-ok', 'ws-1', 'user-1', 'state-hash-1', 'nonce-hash-1', 'challenge-1', 'verifier-hash-1', 'https://mock.invalid/callback', now() + interval '10 minutes')`,
       );
-    await insertState('state-1');
+    await exec(
+      `INSERT INTO oauth_states (id, connection_id, workspace_id, user_id, state_hash, nonce_hash, code_challenge, verifier_hash, redirect_uri, expires_at)
+       VALUES ('state-1', 'conn-seal-ok', 'ws-1', 'user-1', 'state-hash-1', 'nonce-hash-1', 'challenge-1', 'verifier-hash-1', 'https://mock.invalid/callback', now() + interval '10 minutes')
+       ON CONFLICT (id) DO NOTHING`,
+    );
     await expect(insertState('state-2')).rejects.toThrow();
   });
 });
