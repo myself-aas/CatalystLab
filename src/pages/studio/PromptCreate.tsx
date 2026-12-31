@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import type { CompileResult, CompileResponse } from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
-import { workspaceMutation } from '../workspaceApi';
+import { WorkspaceApiError, workspaceMutation } from '../workspaceApi';
 import { CompilerQuestions } from './CompilerQuestions';
 import {
   CAPABILITY_OPTIONS, COMPOSER_MODELS, MAX_ATTACHMENTS, PROMPT_SUGGESTIONS,
-  clearComposerDraft, saveComposerDraft, validateAttachments, validateComposerPrompt,
-  type ComposerAttachmentMeta,
+  clearComposerDraft, loadComposerDraft, saveComposerDraft, validateAttachments, validateComposerPrompt,
+  type ComposerAttachmentMeta, type ComposerDraft,
 } from './composerDraft';
 
 interface CreatedResponse { ok: boolean; agent: { id: string } }
@@ -39,6 +39,11 @@ export function PromptCreatePanel() {
   const [announcement, setAnnouncement] = useState('');
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [canceled, setCanceled] = useState(false);
+  const [authHandoff, setAuthHandoff] = useState(false);
+  const [storedDraft] = useState<ComposerDraft | null>(() => loadComposerDraft());
+  // 'pending' = a saved draft awaits explicit Restore/Discard (CMP-06);
+  // autosave stays off until the user decides, so nothing is overwritten.
+  const [draftDecision, setDraftDecision] = useState<'pending' | 'resolved'>(storedDraft ? 'pending' : 'resolved');
   const attemptRef = useRef(0);
   const busyRef = useRef(false);
   const creatingRef = useRef(false);
@@ -53,8 +58,10 @@ export function PromptCreatePanel() {
     if (result) resultRef.current?.focus();
   }, [result]);
 
-  // Draft autosave (continuity across navigation/auth; Task 4 adds resume).
+  // Draft autosave (continuity across navigation/auth). Suspended while a
+  // saved draft awaits an explicit Restore/Discard decision.
   useEffect(() => {
+    if (draftDecision === 'pending') return;
     const timer = window.setTimeout(() => {
       if (prompt.trim() === '' && attachments.length === 0 && capabilities.length === 0) {
         clearComposerDraft();
@@ -63,7 +70,21 @@ export function PromptCreatePanel() {
       saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [prompt, modelPreference, capabilities, attachments]);
+  }, [prompt, modelPreference, capabilities, attachments, draftDecision]);
+
+  function restoreStoredDraft() {
+    if (!storedDraft) return;
+    setPrompt(storedDraft.prompt);
+    setModelPreference(storedDraft.modelPreference);
+    setCapabilities(storedDraft.capabilities);
+    setAttachments(storedDraft.attachments);
+    setDraftDecision('resolved');
+  }
+
+  function discardStoredDraft() {
+    clearComposerDraft();
+    setDraftDecision('resolved');
+  }
 
   function attemptSubmit() {
     if (!validation.meaningful) {
@@ -93,6 +114,13 @@ export function PromptCreatePanel() {
       setResult(response.result);
     } catch (caught) {
       if (attemptRef.current !== attempt) return;
+      if (caught instanceof WorkspaceApiError && caught.status === 401) {
+        // CMP-06 auth handoff: persist the draft on this device and send
+        // the user to sign-in. The prompt never enters the URL.
+        saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
+        setAuthHandoff(true);
+        return;
+      }
       setError(caught instanceof Error ? caught.message : 'The description could not be compiled.');
     } finally {
       if (attemptRef.current === attempt) {
@@ -177,6 +205,27 @@ export function PromptCreatePanel() {
         builds a private draft — no live model is involved, and nothing is created until you confirm.
       </p>
 
+      {draftDecision === 'pending' && storedDraft && (
+        <div className="studio-confirm-box" role="group" aria-label="Resume saved description">
+          <p>
+            <strong>Continue creating this agent?</strong>{' '}
+            You left a saved description: “{storedDraft.prompt.slice(0, 120)}{storedDraft.prompt.length > 120 ? '…' : ''}”
+          </p>
+          <div className="studio-confirm-actions">
+            <button type="button" onClick={restoreStoredDraft}>Restore my description</button>
+            <button type="button" onClick={discardStoredDraft}>Discard my description</button>
+          </div>
+        </div>
+      )}
+
+      {authHandoff && (
+        <p className="studio-panel-note" role="status">
+          Your description is saved on this device. Nothing was created yet.{' '}
+          <a href={`/login?returnTo=${encodeURIComponent('/studio')}`}>Sign in to continue</a>{' '}
+          and you will be asked before anything is submitted.
+        </p>
+      )}
+
       <form
         className="studio-prompt-form"
         onSubmit={(event) => {
@@ -194,7 +243,12 @@ export function PromptCreatePanel() {
             placeholder="Describe the AI agent you want to build..."
             aria-describedby={validation.issues.length > 0 && (submitAttempted || prompt !== '') ? 'studio-prompt-issues' : undefined}
             aria-invalid={submitAttempted && !validation.meaningful}
-            onChange={(event) => { setPrompt(event.target.value); setSubmitAttempted(false); setCanceled(false); }}
+            onChange={(event) => {
+              setPrompt(event.target.value);
+              setSubmitAttempted(false);
+              setCanceled(false);
+              if (draftDecision === 'pending') setDraftDecision('resolved');
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();

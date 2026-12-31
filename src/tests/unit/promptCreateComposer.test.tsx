@@ -248,3 +248,109 @@ describe('WS-03 submission lifecycle', () => {
     resolveCreate({ ok: true, agent: { id: 'agent-created' } });
   });
 });
+
+describe('WS-03 auth handoff and draft continuity', () => {
+  const hotelPrompt = 'Create an agent that searches hotels for a city and books one for a guest';
+
+  it('CMP-06: a 401 during compile saves the draft and offers sign-in without prompt in the URL', async () => {
+    mutation.mockImplementation((async (url: string, method: string) => {
+      if (method === 'POST' && url === '/api/agents/compile') {
+        throw new WorkspaceApiError('Sign in to access your workspace.', 401);
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), { target: { value: hotelPrompt } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+
+    expect(await within(region).findByText(/saved on this device/i)).toBeInTheDocument();
+    const link = within(region).getByRole('link', { name: /Sign in to continue/i });
+    const href = link.getAttribute('href') ?? '';
+    expect(href).toContain('/login');
+    expect(href).toContain('returnTo=');
+    expect(href).not.toContain('hotels');
+    expect(href).not.toContain(encodeURIComponent('searches hotels'));
+    // Draft persisted for post-auth resume.
+    await waitFor(() => {
+      const raw = window.localStorage.getItem('clab-agent-composer-draft-v1');
+      expect(raw).toContain('searches hotels');
+    });
+  });
+
+  it('resume after auth requires explicit Restore; nothing auto-submits', async () => {
+    const { saveComposerDraft } = await import('../../pages/studio/composerDraft');
+    saveComposerDraft({
+      prompt: hotelPrompt,
+      modelPreference: 'deterministic-simulator',
+      capabilities: ['knowledge-search'],
+      attachments: [],
+    });
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    expect(await within(region).findByText(/Continue creating this agent\?/i)).toBeInTheDocument();
+    const input = within(region).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    expect(input.value).toBe('');
+    expect(compileCalls).toEqual([]);
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Restore my description' }));
+    await waitFor(() => expect(input.value).toBe(hotelPrompt));
+    expect(within(region).getByLabelText(/Knowledge search/)).toBeChecked();
+    expect(within(region).queryByText(/Continue creating this agent\?/i)).not.toBeInTheDocument();
+    expect(compileCalls).toEqual([]);
+  });
+
+  it('Discard clears the stored draft permanently', async () => {
+    const { saveComposerDraft } = await import('../../pages/studio/composerDraft');
+    saveComposerDraft({ prompt: hotelPrompt, modelPreference: 'deterministic-simulator', capabilities: [], attachments: [] });
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    fireEvent.click(await within(region).findByRole('button', { name: 'Discard my description' }));
+    await waitFor(() => expect(window.localStorage.getItem('clab-agent-composer-draft-v1')).toBeNull());
+    expect(within(region).queryByText(/Continue creating this agent\?/i)).not.toBeInTheDocument();
+  });
+
+  it('autosaved draft survives unmount/remount (navigation continuity)', async () => {
+    const first = render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), { target: { value: hotelPrompt } });
+    await waitFor(() => {
+      const raw = window.localStorage.getItem('clab-agent-composer-draft-v1');
+      expect(raw).toContain('searches hotels');
+    });
+    first.unmount();
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region2 = await panel();
+    expect(await within(region2).findByText(/Continue creating this agent\?/i)).toBeInTheDocument();
+    fireEvent.click(within(region2).getByRole('button', { name: 'Restore my description' }));
+    const input = within(region2).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    await waitFor(() => expect(input.value).toBe(hotelPrompt));
+  });
+
+  it('CMP-09: a failed compile keeps the prompt and can be retried successfully', async () => {
+    let calls = 0;
+    mutation.mockImplementation((async (url: string, method: string, body?: unknown) => {
+      if (method === 'POST' && url === '/api/agents/compile') {
+        calls += 1;
+        if (calls === 1) throw new WorkspaceApiError('The description could not be compiled.', 500);
+        return { ok: true, result: deterministicCompiler.compile(body as CompileRequest) };
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    const input = within(region).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: hotelPrompt } });
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+    expect(await within(region).findByRole('alert')).toHaveTextContent(/could not be compiled/i);
+    expect(input.value).toBe(hotelPrompt);
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+    expect(await within(region).findByRole('region', { name: 'Compiled draft preview' })).toBeInTheDocument();
+  });
+});
