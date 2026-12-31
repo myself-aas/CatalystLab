@@ -1170,8 +1170,13 @@ async function runBrowserVariant(
     reducedMotion: 'reduce',
     ...(forcedColors ? { forcedColors: 'active' as const } : {}),
   });
+  // Hoisted so the failure diagnostic in catch can snapshot state; the
+  // previous try-scoped declarations made every catch-time recorder
+  // access a ReferenceError, silently swallowed by the inner catch.
+  let page: Page | undefined;
+  let recorder: Recorder | undefined;
   try {
-    const page = await context.newPage();
+    page = await context.newPage();
     // Diagnostic: name whoever creates <style> elements (WebKit CSP
     // refusal carries no source). Runs before page scripts on every
     // navigation, including the offline leg's reload.
@@ -1186,7 +1191,7 @@ async function runBrowserVariant(
         return element;
       } as typeof Document.prototype.createElement;
     });
-    const recorder = attachRecorder(page);
+    recorder = attachRecorder(page);
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
     report.pageErrors = recorder.pageErrors;
@@ -1233,8 +1238,8 @@ async function runBrowserVariant(
     // Browser-specific divergences (e.g. WebKit) are diagnosable only from
     // CI annotations in this environment, so snapshot the page state and
     // the recorder into the failure message itself.
-    const styleCreationsHead = recorder.styleCreations.slice(0, 4).join(' ; ').slice(0, 600);
-    let diagnostic = ` | url=${page.url()} styleCreations=[${styleCreationsHead}]`;
+    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 4).join(' ; ').slice(0, 600);
+    let diagnostic = ` | url=${page?.url() ?? 'no-page'} styleCreations=[${styleCreationsHead}]`;
     try {
       const html = await Promise.race([
         page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
