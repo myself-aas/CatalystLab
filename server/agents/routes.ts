@@ -27,9 +27,23 @@ import {
   type ProfilePinRow, type ProfileRow, type ProfileVersionRow,
 } from './profiles';
 import type {
-  AgentProfileSummary, PinResponse, PinsResponse, ProfileListResponse, ProfilePinSummary,
-  ProfileResponse, ProfileVersionResponse, ProfileVersionsResponse, ProfileVersionSummary,
+  AgentProfileSummary, ConnectionResponse, ConnectionSummary, ConnectionsResponse, GrantResponse,
+  GrantsResponse, McpDiscoveryResponse, McpServerResponse, McpServerUrlSummary, McpServersResponse,
+  McpToolResponse, McpToolUrlSummary, OAuthBeginResponse, PinResponse, PinsResponse,
+  ProfileListResponse, ProfilePinSummary, ProfileResponse, ProfileVersionResponse,
+  ProfileVersionsResponse, ProfileVersionSummary,
 } from '../../src/agents/apiTypes';
+import {
+  beginOAuthConnect, completeOAuthCallback, createConnection, createGrant, discoverMcpServer,
+  disconnectConnection, getConnection, listConnections, listGrants, listMcpServers,
+  mcpPinResolver, OAuthError, reacceptMcpTool, registerMcpServer, revokeGrant,
+  type GrantSummary,
+} from './connections';
+import { OutboundUrlError } from './outboundUrl';
+import {
+  getProviderAdapter, ProviderNotConfiguredError, type ProviderAdapter,
+} from './providerAdapters';
+import { secretStoreFromEnv, type SecretStore } from './secrets';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -39,6 +53,10 @@ export interface AgentRouterDependencies {
   runtime?: Pick<RuntimeDeps, 'model' | 'tools' | 'now'>;
   /** Prompt-to-agent compiler; deterministic by default, injectable for a live provider later. */
   compiler?: AgentCompiler;
+  /** Sealed-secret store factory (defaults to the env keyring; fail-closed without one). */
+  secrets?: () => Promise<SecretStore>;
+  /** Provider adapter factory; the mock adapter is the only configured one. */
+  providerAdapter?: () => ProviderAdapter;
 }
 
 const createBodySchema = z.strictObject({
@@ -91,6 +109,86 @@ const pinBodySchema = z.strictObject({
   versionId: z.string().min(1).max(64),
   purpose: z.enum(['development', 'release', 'rollback', 'recovery']),
 });
+
+// Plan 04 connection/MCP/grant bodies. Strict objects: unknown or
+// secret-shaped keys (token echoes, tenant overrides) are rejected, never
+// stored or echoed back. `secret` is write-only input for api_key
+// connections; it is sealed server-side and never returned.
+const createConnectionBodySchema = z.strictObject({
+  kind: z.enum(['oauth', 'api_key', 'mcp']),
+  provider: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(80),
+  secret: z.string().min(1).max(4096).optional(),
+});
+
+const oauthBeginBodySchema = z.strictObject({
+  redirectUri: z.string().trim().min(1).max(2048),
+});
+
+const oauthCallbackBodySchema = z.strictObject({
+  code: z.string().trim().min(1).max(4096),
+  state: z.string().trim().min(1).max(4096),
+  redirectUri: z.string().trim().min(1).max(2048),
+});
+
+const registerMcpBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  endpoint: z.string().trim().min(1).max(2048),
+  transport: z.enum(['http', 'stdio']).optional(),
+  connectionId: z.string().min(1).max(64).optional(),
+});
+
+const createGrantBodySchema = z.strictObject({
+  connectionId: z.string().min(1).max(64),
+  toolIds: z.array(z.string().min(1).max(64)).max(200).optional(),
+});
+
+/** URL-shaped connection summary (never carries sealed material). */
+function toConnectionUrl(row: import('./connections').ConnectionSummary): ConnectionSummary {
+  return {
+    id: row.id,
+    kind: row.kind,
+    provider: row.provider,
+    label: row.label,
+    status: row.status,
+    scopes: row.scopes,
+    externalAccount: row.externalAccount,
+    hasSecret: row.hasSecret,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toMcpServerUrl(row: import('./connections').McpServerSummary): McpServerUrlSummary {
+  return {
+    id: row.id,
+    name: row.name,
+    endpoint: row.endpoint,
+    transport: row.transport,
+    status: row.status,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toMcpToolUrl(row: import('./connections').McpToolSummary): McpToolUrlSummary {
+  return {
+    id: row.id,
+    serverId: row.serverId,
+    name: row.name,
+    description: row.description,
+    schemaHash: row.schemaHash,
+    status: row.status,
+  };
+}
+
+function toGrantUrl(row: GrantSummary): import('../../src/agents/apiTypes').GrantSummary {
+  return {
+    id: row.id,
+    agentId: row.agentId,
+    connectionId: row.connectionId,
+    toolIds: row.toolIds,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
 
 function pathParam(req: Request, name: string): string {
   const value = req.params[name];
@@ -310,6 +408,8 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
   });
   const currentTime = (): Date => (dependencies.runtime?.now ?? (() => new Date()))();
   const compiler = dependencies.compiler ?? deterministicCompiler;
+  const secretsFor = dependencies.secrets ?? (async () => secretStoreFromEnv(process.env as Record<string, unknown>));
+  const adapterFor = dependencies.providerAdapter ?? (() => getProviderAdapter('mock', process.env as Record<string, unknown>));
 
   // The kill switch comes before authentication and body handling: with the
   // flag off, every agents path is a plain 404 as if the feature did not exist.
@@ -397,6 +497,367 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       res.json({ ok: true, result });
     } catch (error) {
       serverError(res, error, 'agent compile');
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Plan 04: connections, MCP servers, per-agent grants.
+  // Workspace is always the caller's personal workspace (requireVerifiedOwner
+  // has already established identity; memberships in that workspace are
+  // seeded by ensurePersonalWorkspace on first agent creation).
+  // ---------------------------------------------------------------------------
+
+  const personalWorkspaceId = async (db: AgentDb, userId: string): Promise<string | null> => {
+    try {
+      const { ensurePersonalWorkspace } = await import('./repository');
+      return await ensurePersonalWorkspace(db, userId);
+    } catch {
+      return null;
+    }
+  };
+
+  const personalWorkspaceForAgent = async (
+    db: AgentDb, userId: string, agentId: string,
+  ): Promise<string | null> => {
+    const loaded = await getAgent(db, userId, agentId);
+    if (loaded.kind !== 'ok') return null;
+    return loaded.value.workspaceId;
+  };
+
+  const sendConnectionOutcome = <T>(
+    res: Response, outcome: Outcome<T>, ok: (value: T) => void,
+    messages: { conflict?: string } = {},
+  ): void => {
+    if (outcome.kind === 'ok') {
+      ok(outcome.value);
+      return;
+    }
+    if (outcome.kind === 'conflict') {
+      res.status(409).json({ ok: false, error: messages.conflict ?? 'This conflicts with an existing record.' });
+      return;
+    }
+    if (outcome.kind === 'invalid') {
+      res.status(422).json({ ok: false, error: 'This request is invalid.' });
+      return;
+    }
+    if (outcome.kind === 'limit') {
+      res.status(429).json({ ok: false, error: 'This workspace has reached its limit.' });
+      return;
+    }
+    const { status, error } = errorMessage(outcome);
+    res.status(status).json({ ok: false, error });
+  };
+
+  router.get('/connections', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'connection list');
+      sendConnectionOutcome(res, await listConnections(db, userId, workspaceId), (rows) => {
+        const payload: ConnectionsResponse = { ok: true, connections: rows.map(toConnectionUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'connection list');
+    }
+  });
+
+  router.post('/connections', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createConnectionBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Connection details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'connection create');
+      const outcome = await createConnection(db, await secretsFor(), userId, workspaceId, {
+        kind: body.data.kind,
+        provider: body.data.provider,
+        label: body.data.label,
+        secret: body.data.secret,
+      });
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: ConnectionResponse = { ok: true, connection: toConnectionUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'A connection with this label already exists.' });
+    } catch (error) {
+      serverError(res, error, 'connection create');
+    }
+  });
+
+  router.get('/connections/:id', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'connection get');
+      sendConnectionOutcome(res, await getConnection(db, userId, workspaceId, pathParam(req, 'id')), (row) => {
+        const payload: ConnectionResponse = { ok: true, connection: toConnectionUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'connection get');
+    }
+  });
+
+  router.post('/connections/:id/oauth/begin', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = oauthBeginBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'OAuth begin details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'oauth begin');
+      const outcome = await beginOAuthConnect(
+        db, await secretsFor(), adapterFor(), userId, workspaceId, pathParam(req, 'id'), body.data.redirectUri,
+      );
+      sendConnectionOutcome(res, outcome, (value) => {
+        const payload: OAuthBeginResponse = { ok: true, authorizeUrl: value.authorizeUrl };
+        res.json(payload);
+      });
+    } catch (error) {
+      if (error instanceof OAuthError) {
+        res.status(400).json({ ok: false, error: 'OAuth connect could not be started.', code: error.code });
+        return;
+      }
+      if (error instanceof ProviderNotConfiguredError) {
+        res.status(503).json({ ok: false, error: 'This provider is not configured.' });
+        return;
+      }
+      serverError(res, error, 'oauth begin');
+    }
+  });
+
+  router.post('/connections/:id/oauth/callback', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = oauthCallbackBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'OAuth callback details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'oauth callback');
+      const outcome = await completeOAuthCallback(
+        db, await secretsFor(), adapterFor(), userId, workspaceId, pathParam(req, 'id'),
+        body.data,
+      );
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: ConnectionResponse = { ok: true, connection: toConnectionUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      if (error instanceof OAuthError) {
+        res.status(400).json({ ok: false, error: 'OAuth callback could not be completed.', code: error.code });
+        return;
+      }
+      if (error instanceof ProviderNotConfiguredError) {
+        res.status(503).json({ ok: false, error: 'This provider is not configured.' });
+        return;
+      }
+      serverError(res, error, 'oauth callback');
+    }
+  });
+
+  router.post('/connections/:id/disconnect', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Disconnect details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'connection disconnect');
+      const outcome = await disconnectConnection(
+        db, userId, workspaceId, pathParam(req, 'id'), { adapter: adapterFor() },
+      );
+      sendConnectionOutcome(res, outcome, () => {
+        res.status(204).end();
+      });
+    } catch (error) {
+      serverError(res, error, 'connection disconnect');
+    }
+  });
+
+  router.get('/mcp-servers', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'mcp server list');
+      sendConnectionOutcome(res, await listMcpServers(db, userId, workspaceId), (rows) => {
+        const payload: McpServersResponse = { ok: true, servers: rows.map(toMcpServerUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'mcp server list');
+    }
+  });
+
+  router.post('/mcp-servers', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = registerMcpBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'MCP server details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'mcp server register');
+      const outcome = await registerMcpServer(db, userId, workspaceId, body.data);
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: McpServerResponse = { ok: true, server: toMcpServerUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      if (error instanceof OutboundUrlError) {
+        badBody(res, 'MCP server details are invalid.');
+        return;
+      }
+      serverError(res, error, 'mcp server register');
+    }
+  });
+
+  router.post('/mcp-servers/:id/discover', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Discovery details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'mcp discovery');
+      const outcome = await discoverMcpServer(db, adapterFor(), userId, workspaceId, pathParam(req, 'id'));
+      sendConnectionOutcome(res, outcome, (value) => {
+        const payload: McpDiscoveryResponse = {
+          ok: true,
+          server: toMcpServerUrl(value.server),
+          tools: value.tools.map(toMcpToolUrl),
+          quarantined: value.tools.filter((tool) => tool.status === 'quarantined').length,
+        };
+        res.json(payload);
+      });
+    } catch (error) {
+      if (error instanceof ProviderNotConfiguredError) {
+        res.status(503).json({ ok: false, error: 'This provider is not configured.' });
+        return;
+      }
+      serverError(res, error, 'mcp discovery');
+    }
+  });
+
+  router.post('/mcp-servers/:id/tools/:toolId/reaccept', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Re-accept details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'mcp tool reaccept');
+      const outcome = await reacceptMcpTool(
+        db, userId, workspaceId, pathParam(req, 'id'), pathParam(req, 'toolId'),
+      );
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: McpToolResponse = { ok: true, tool: toMcpToolUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'mcp tool reaccept');
+    }
+  });
+
+  router.get('/:id/connection-grants', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceForAgent(db, userId, pathParam(req, 'id'));
+      if (!workspaceId) {
+        res.status(404).json({ ok: false, error: 'Agent not found.' });
+        return;
+      }
+      sendConnectionOutcome(res, await listGrants(db, userId, workspaceId, pathParam(req, 'id')), (rows) => {
+        const payload: GrantsResponse = { ok: true, grants: rows.map(toGrantUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'grant list');
+    }
+  });
+
+  router.post('/:id/connection-grants', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createGrantBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Grant details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceForAgent(db, userId, pathParam(req, 'id'));
+      if (!workspaceId) {
+        res.status(404).json({ ok: false, error: 'Agent not found.' });
+        return;
+      }
+      const outcome = await createGrant(db, userId, workspaceId, pathParam(req, 'id'), body.data);
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: GrantResponse = { ok: true, grant: toGrantUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'This agent already has a grant for that connection.' });
+    } catch (error) {
+      serverError(res, error, 'grant create');
+    }
+  });
+
+  router.delete('/:id/connection-grants/:grantId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Grant revoke details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceForAgent(db, userId, pathParam(req, 'id'));
+      if (!workspaceId) {
+        res.status(404).json({ ok: false, error: 'Agent not found.' });
+        return;
+      }
+      const outcome = await revokeGrant(db, userId, workspaceId, pathParam(req, 'id'), pathParam(req, 'grantId'));
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: GrantResponse = { ok: true, grant: toGrantUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'grant revoke');
     }
   });
 
@@ -578,7 +1039,9 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       return;
     }
     try {
-      const outcome = await snapshotProfileVersion(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'));
+      const outcome = await snapshotProfileVersion(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), mcpPinResolver(),
+      );
       sendProfileOutcome(res, outcome, (row) => {
         const payload: ProfileVersionResponse = { ok: true, profileVersion: profileVersionSummary(row) };
         res.status(201).json(payload);
@@ -880,6 +1343,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       serverError(res, error, 'run cancel');
     }
   });
+
 
   return router;
 }

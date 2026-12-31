@@ -28,6 +28,7 @@ export interface ConnectionSummary {
   hasSecret: boolean;
   externalAccount: string | null;
   createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface CreateConnectionInput {
@@ -67,6 +68,7 @@ function toConnectionSummary(row: typeof connections.$inferSelect): ConnectionSu
     hasSecret: row.secretSealed !== null,
     externalAccount: row.externalAccount,
     createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -165,8 +167,8 @@ export async function getConnection(
 }
 
 export interface DisconnectDeps {
-  secrets: SecretStore;
-  adapter: ProviderAdapter;
+  secrets?: SecretStore;
+  adapter?: ProviderAdapter;
 }
 
 /**
@@ -186,7 +188,7 @@ export async function disconnectConnection(
   if (role === 'viewer') return { kind: 'forbidden' };
   const existing = await findConnectionRow(db, workspaceId, connectionId);
   if (!existing) return { kind: 'missing' };
-  if (deps && existing.secretSealed && existing.status !== 'disconnected') {
+  if (deps?.secrets && deps?.adapter && existing.secretSealed && existing.status !== 'disconnected') {
     try {
       const payload = JSON.parse(
         await deps.secrets.openConnectionSecret(connectionId, existing.secretSealed),
@@ -213,7 +215,7 @@ export async function disconnectConnection(
 
 export type OAuthErrorCode =
   | 'invalid-state' | 'expired-state' | 'replayed-state'
-  | 'redirect-mismatch' | 'nonce-mismatch' | 'pkce-mismatch' | 'adapter';
+  | 'redirect-mismatch' | 'nonce-mismatch' | 'pkce-mismatch' | 'adapter' | 'not-oauth';
 
 export class OAuthError extends Error {
   readonly code: OAuthErrorCode;
@@ -245,7 +247,7 @@ export async function beginOAuthConnect(
   const connection = await findConnectionRow(db, workspaceId, connectionId);
   if (!connection) return { kind: 'missing' };
   if (connection.kind !== 'oauth') {
-    throw new Error(`Connection ${connectionId} is not an OAuth connection.`);
+    throw new OAuthError('not-oauth', 'This connection does not use OAuth.');
   }
   const state = randomBytes(32).toString('base64url');
   const nonce = randomBytes(32).toString('base64url');
