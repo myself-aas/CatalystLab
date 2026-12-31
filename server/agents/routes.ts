@@ -1100,12 +1100,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
   // ---------------------------------------------------------------------------
 
   const workspaceForAgent = async (
-    db: AgentDb, userId: string, agentId: string, res: Response, where: string,
+    db: AgentDb, userId: string, agentId: string, res: Response,
   ): Promise<string | null> => {
     const workspaceId = await personalWorkspaceForAgent(db, userId, agentId);
     if (!workspaceId) {
       res.status(404).json({ ok: false, error: 'Agent not found.' });
-      void where;
       return null;
     }
     return workspaceId;
@@ -1216,7 +1215,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     if (!userId) return;
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory list');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await listMemories(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
         const payload: MemoriesResponse = { ok: true, memories: rows.map(toMemoryUrl) };
@@ -1237,7 +1236,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory put');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await putMemory(db, userId, workspaceId, pathParam(req, 'agentId'), body.data), (row) => {
         const payload: MemoryResponse = { ok: true, memory: toMemoryUrl(row) };
@@ -1258,7 +1257,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'memory delete');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await deleteMemory(db, userId, workspaceId, pathParam(req, 'agentId'), pathParam(req, 'key')), (row) => {
         const payload: MemoryResponse = { ok: true, memory: toMemoryUrl(row) };
@@ -1274,7 +1273,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     if (!userId) return;
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset list');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await listDatasets(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
         const payload: EvaluationDatasetsResponse = { ok: true, datasets: rows.map(toDatasetUrl) };
@@ -1295,7 +1294,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset create');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await createDataset(db, userId, workspaceId, pathParam(req, 'agentId'), body.data), (row) => {
         const payload: EvaluationDatasetResponse = { ok: true, dataset: toDatasetUrl(row) };
@@ -1316,7 +1315,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'dataset delete');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await deleteDataset(db, userId, workspaceId, pathParam(req, 'datasetId')), (row) => {
         const payload: EvaluationDatasetResponse = { ok: true, dataset: toDatasetUrl(row) };
@@ -1332,7 +1331,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     if (!userId) return;
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'case list');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await listCases(db, userId, workspaceId, pathParam(req, 'datasetId')), (rows) => {
         const payload: EvaluationCasesResponse = { ok: true, cases: rows.map(toCaseUrl) };
@@ -1353,7 +1352,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'case create');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await createCase(db, userId, workspaceId, pathParam(req, 'datasetId'), body.data), (row) => {
         const payload: EvaluationCaseResponse = { ok: true, case: toCaseUrl(row) };
@@ -1374,7 +1373,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation run');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       const outcome = await runEvaluation(db, runtimeFor(db), userId, workspaceId, {
         agentId: pathParam(req, 'agentId'),
@@ -1395,7 +1394,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     if (!userId) return;
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation run get');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await getEvaluationRun(db, userId, workspaceId, pathParam(req, 'runId')), (row) => {
         const payload: EvaluationRunResponse = { ok: true, run: toEvaluationRunUrl(row) };
@@ -1411,7 +1410,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     if (!userId) return;
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation results');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       sendConnectionOutcome(res, await listCaseResults(db, userId, workspaceId, pathParam(req, 'runId')), (rows) => {
         const payload: EvaluationResultsResponse = { ok: true, results: rows.map(toEvaluationResultUrl) };
@@ -1432,7 +1431,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const db = database();
-      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res, 'evaluation comparison');
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
       if (!workspaceId) return;
       const outcome = await compareProfileVersions(db, runtimeFor(db), userId, workspaceId, body.data);
       sendConnectionOutcome(res, outcome, (row) => {

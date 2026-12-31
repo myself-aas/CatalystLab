@@ -666,8 +666,13 @@ async function browserJourney(
   // pinned profile version; the computed pass rate renders in the panel.
   const evaluationRegion = page.getByRole('region', { name: 'Evaluation', exact: true });
   await evaluationRegion.waitFor({ timeout: 20000 });
-  await evaluationRegion.getByLabel('Agent for evaluation', { exact: true })
-    .selectOption({ label: evalAgentName });
+  const agentSelect = evaluationRegion.getByLabel('Agent for evaluation', { exact: true });
+  // The seeded agent landed after first mount; SWR revalidates on focus.
+  await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ timeout: 20000 }).catch(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await agentSelect.locator('option', { hasText: evalAgentName }).waitFor({ timeout: 20000 });
+  });
+  await agentSelect.selectOption({ label: evalAgentName });
   steps.push('evaluation-agent-selected');
   const datasetName = `Browser suite ${variant}-${journeyStamp}`;
   await fillText(

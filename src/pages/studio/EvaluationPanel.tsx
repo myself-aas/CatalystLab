@@ -178,7 +178,14 @@ export function EvaluationPanel() {
             <select
               id="studio-eval-agent"
               value={agentId}
-              onChange={(event) => { setSelectedAgentId(event.target.value); setRun(null); setResults([]); }}
+              onChange={(event) => {
+                setSelectedAgentId(event.target.value);
+                setSelectedProfileId('');
+                setSelectedVersionId('');
+                setSelectedDatasetId('');
+                setRun(null);
+                setResults([]);
+              }}
             >
               {agents.map((agent) => (
                 <option key={agent.id} value={agent.id}>{agent.name}</option>
