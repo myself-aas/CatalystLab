@@ -41,7 +41,8 @@ replacement is recorded here rather than silently applied:
   profiles (AgentProfile/AgentProfileVersion pinning) go beyond the shipped
   immutable `AgentVersion`. Sequencing proposal: schema + ADR before
   Plan 05 (evaluation comparisons depend on pinned versions), UI under
-  WS-05/A11. Not started.
+  WS-05/A11. ADR: `docs/architecture/execution-profiles-decision.md`;
+  executing as Plan 03b (`2026-12-31-agent-platform-03b-execution-profiles.md`).
 - **Decision MP-4 — commerce protocols stay sandbox-only.** A5/A8 pilots
   (ACP/UCP/AP2/x402/MPP) are disabled-by-default, mock-only, and gated on
   legal/processor review per A8. The replacement authorizes no live wallet,
