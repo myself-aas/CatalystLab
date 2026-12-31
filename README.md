@@ -47,7 +47,7 @@ For Cloudflare Workers, set the public values in the Workers **build environment
 New Supabase owners are stored as `supabase:<user UUID>`. Existing `firebase:<uid>` projects and revisions are not changed or auto-linked by email. An operator can explicitly link a verified Supabase UUID to a known legacy owner in the Neon project database after applying migrations:
 
 ```sql
-INSERT INTO public.lab_auth_owner_aliases (supabase_user_id, legacy_owner_id)
+INSERT INTO public.auth_owner_aliases (supabase_user_id, legacy_owner_id)
 VALUES ('<verified-supabase-user-uuid>', 'firebase:<verified-legacy-firebase-uid>')
 ON CONFLICT DO NOTHING;
 ```
