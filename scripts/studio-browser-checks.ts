@@ -532,7 +532,9 @@ async function browserJourney(
   // journeys share one harness database.
   const connectionsRegion = page.getByRole('region', { name: 'Connections', exact: true });
   await connectionsRegion.waitFor({ timeout: 20000 });
-  const connLabel = `Browser Mock OAuth ${variant}`;
+  // Run-unique suffix: pointer/keyboard/forced-colors journeys share one
+  // harness DB, and forced-colors reuses the pointer variant label.
+  const connLabel = `Browser Mock OAuth ${variant}-${Date.now().toString(36)}`;
   const connRow = connectionsRegion
     .locator('li')
     .filter({ has: page.getByText(connLabel, { exact: true }) });
@@ -550,13 +552,13 @@ async function browserJourney(
   await connRow.getByText('Pending', { exact: true }).waitFor({ timeout: 20000 });
   steps.push('connections-pending');
   await act(
-    connectionsRegion.getByRole('button', { name: `Connect ${connLabel}`, exact: true }),
+    connRow.getByRole('button', { name: `Connect ${connLabel}`, exact: true }),
     'connections-connect',
   );
   await connRow.getByText('Connected', { exact: true }).waitFor({ timeout: 20000 });
   steps.push('connections-connected');
   await act(
-    connectionsRegion.getByRole('button', { name: `Disconnect ${connLabel}`, exact: true }),
+    connRow.getByRole('button', { name: `Disconnect ${connLabel}`, exact: true }),
     'connections-disconnect',
   );
   await connRow.getByText('Disconnected', { exact: true }).waitFor({ timeout: 20000 });
