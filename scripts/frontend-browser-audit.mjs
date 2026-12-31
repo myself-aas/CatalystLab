@@ -142,7 +142,7 @@ const results = [];
 
 async function newContext(state) {
   const context = await browser.newContext({ viewport: { width: state.width, height: state.width < 800 ? 844 : 900 }, deviceScaleFactor: state.zoom200 ? 2 : 1, reducedMotion: 'reduce' });
-  if (state.rtl) await context.addInitScript("document.documentElement.setAttribute('dir', 'rtl'); document.documentElement.setAttribute('lang', 'ar');");
+  if (state.rtl) await context.addInitScript("(() => { const apply = () => { const el = document.documentElement; if (el) { el.setAttribute('dir', 'rtl'); el.setAttribute('lang', 'ar'); } }; apply(); document.addEventListener('DOMContentLoaded', apply, { once: true }); })();");
   await context.route('**/__audit/axe.js', (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: axeSource }));
   if (state.mock) {
     await context.route(/\/src\/lib\/supabaseConfig\.ts(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: `export function isSupabaseConfigured(){return true;} export function prefersGoogleRedirect(){return ${state.googleMode === 'mobile'};}` }));
@@ -427,6 +427,13 @@ async function collectRtl(page, state) {
   if (state.name === 'dashboard') await page.locator('.workspace-template-gallery').waitFor({ timeout: 20000 });
   else if (state.name === 'studio-editor') await page.locator('.studio-outline').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // Deterministic RTL application after load (init-script timing varies);
+  // the app never sets dir itself, so this cannot fight application code.
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('dir', 'rtl');
+    document.documentElement.setAttribute('lang', 'ar');
+  });
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const probe = await page.evaluate(() => {
     const visible = (element) => {
