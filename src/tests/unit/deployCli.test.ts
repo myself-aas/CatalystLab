@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +8,22 @@ import { gzipSync, zipSync } from 'fflate';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildManifest } from '../../../packages/cli/src/manifest';
 import { deploy } from '../../../packages/cli/src/deploy';
+
+/** Windows without symlink privilege throws EPERM here; the directory-symlink test is then skipped, not failed. */
+const canSymlink = (() => {
+  const probe = mkdtempSync(path.join(os.tmpdir(), 'clab-symlink-probe-'));
+  try {
+    const target = path.join(probe, 'target.html');
+    writeFileSync(target, '<!doctype html><html><body>ok</body></html>');
+    symlinkSync(target, path.join(probe, 'link.html'));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EPERM') return false;
+    throw error;
+  } finally {
+    rmSync(probe, { recursive: true, force: true });
+  }
+})();
 
 const temporary: string[] = [];
 async function temp() { const directory = await mkdtemp(path.join(os.tmpdir(), 'clab-cli-')); temporary.push(directory); return directory; }
@@ -51,7 +68,7 @@ describe('Phase 4 CLI extraction', () => {
     const link = path.join(root, 'link.tar'); await writeFile(link, tar({ 'index.html': html }, '2')); await expect(buildManifest(link)).rejects.toThrow(/symlink/i);
   });
 
-  it('rejects directory symlinks and oversized files before publishing', async () => {
+  it.skipIf(!canSymlink)('rejects directory symlinks and oversized files before publishing', async () => {
     const root = await temp(); const input = path.join(root, 'input'); await mkdir(input); await writeFile(path.join(input, 'index.html'), html); await symlink(path.join(input, 'index.html'), path.join(input, 'link.html'));
     await expect(buildManifest(input)).rejects.toThrow(/symlink/i);
     const oversized = path.join(root, 'oversized'); await mkdir(oversized); await writeFile(path.join(oversized, 'index.html'), html); await writeFile(path.join(oversized, asset), new Uint8Array(5 * 1024 * 1024 + 1));

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { hashingEmbedder } from '../../library/embed';
 import { FULL_INDEX_CEILING_TOKENS, buildIndex, contextPlan, phaseA, phaseB } from '../../library/retrieve';
 import { skeletonTokens } from '../../library/indexer';
-import { loadTemplates, resolveTokens, type LoadedTemplate, type TemplateFs } from '../../library/templates';
+import { loadTemplate, loadTemplates, resolveTokens, type LoadedTemplate, type TemplateFs } from '../../library/templates';
 
 const ROOT = path.resolve('templates');
 const fsAdapter: TemplateFs = {
@@ -28,6 +28,12 @@ function contrast(a: string, b: string): number {
 describe('static templates (Phase 11 minimum: three templates)', async () => {
   it('ships exactly the three planned templates, each named after its directory', async () => {
     expect(templates.map((template) => template.manifest.id)).toEqual(['static.blog.v1', 'static.landing.v1', 'static.portfolio.v1']);
+  });
+
+  it('accepts a Windows directory path', () => {
+    const directory = path.resolve('templates', 'static.blog.v1').replaceAll('/', '\\');
+    const fs = { ...fsAdapter, read: (file: string) => fsAdapter.read(file.replaceAll('\\', '/')) };
+    expect(loadTemplate(directory, fs).manifest.id).toBe('static.blog.v1');
   });
 
   it('gives every template at least three variants, each defined in tokens.json', async () => {

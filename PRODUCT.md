@@ -1,6 +1,6 @@
 # PRODUCT — CatalystLab Build Space
 
-**What:** A private browser-based vibe-coding platform for creating and refining web projects through source editing, live preview, in-viewport selection and autosave.
+**What:** A private browser-based vibe-coding platform for creating and refining web projects through source editing, live preview, in-viewport selection and autosave — and, behind the `AGENT_STUDIO_ENABLED` flag, an agent studio for creating agents from templates, editing them in an accessible outline, publishing immutable versions, and simulating durable runs that stop for approval before any consequential action. Unrelated commerce and editorial-publishing modules remain out of scope.
 
 **Core loop:** sign in → create/open a project → edit source or select a supported element → see the isolated preview update → autosave a revision → return to the project later.
 
@@ -18,4 +18,4 @@
 - React source edits and supported inspector controls update the project source and preview.
 - Autosave is server-confirmed, revisioned and reports conflicts rather than overwriting concurrent edits.
 - File paths and payload sizes are validated; source storage and preview execution remain separate.
-- Only coding-workspace workflows are in scope; no publication or commerce surfaces remain in the app.
+- Only coding-workspace and agent-studio workflows are in scope; the studio is simulation-only in Plan 01 (mock tools, stub model, no live integrations) and no unrelated commerce or editorial-publishing surfaces are added.

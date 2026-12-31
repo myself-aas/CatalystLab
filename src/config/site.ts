@@ -44,6 +44,7 @@ export const PRIVATE_ROUTES: RouteMetadata[] = [
   { path: '/login', title: 'Sign in | clab Build Space', description: 'Sign in to your private CatalystLab workspace.', file: 'login/index.html', public: false },
   { path: '/signup', title: 'Create account | clab Build Space', description: 'Create an account for your private CatalystLab workspace.', file: 'signup/index.html', public: false },
   { path: '/chat', title: 'Conversation demo | clab Build Space', description: 'Local conversation demo; replies are echoes and no model is connected.', file: 'chat/index.html', public: false },
+  { path: '/studio', title: 'Agent Studio | clab Build Space', description: 'Private agent studio for CatalystLab simulations.', file: 'studio/index.html', public: false },
 ];
 
 export const NOT_FOUND_ROUTE: RouteMetadata = { path: '/404', title: 'Not Found | clab Build Space', description: 'This clab workspace page does not exist.', file: '404.html', public: false };
@@ -59,12 +60,14 @@ export function canonicalRoutePath(rawPath: string): string | undefined {
   const known = [...PUBLIC_ROUTES, ...PRIVATE_ROUTES].find((route) => route.path.toLowerCase() === path.toLowerCase());
   if (known) return known.path;
   const project = /^\/lab\/([^/]+)$/i.exec(path);
-  return project ? `/lab/${project[1]}` : undefined;
+  if (project) return `/lab/${project[1]}`;
+  const studio = /^\/studio\/([^/]+)$/i.exec(path);
+  return studio ? `/studio/${studio[1]}` : undefined;
 }
 
 export function isWorkspaceRoute(rawPath: string): boolean {
   const path = canonicalRoutePath(rawPath) ?? normalizeRoutePath(rawPath);
-  return path === '/' || path === '/lab' || /^\/lab\/[^/]+$/.test(path) || path === '/chat' || path === '/login' || path === '/signup';
+  return path === '/' || path === '/lab' || /^\/lab\/[^/]+$/.test(path) || path === '/studio' || /^\/studio\/[^/]+$/.test(path) || path === '/chat' || path === '/login' || path === '/signup';
 }
 
 export function publicRouteFor(rawPath: string): RouteMetadata | undefined {
@@ -77,6 +80,7 @@ export function routeFor(rawPath: string): RouteMetadata | undefined {
   const publicRoute = publicRouteFor(path);
   if (publicRoute) return publicRoute;
   if (/^\/lab\/[^/]+$/.test(path)) return PRIVATE_ROUTES[0];
+  if (/^\/studio\/[^/]+$/.test(path)) return PRIVATE_ROUTES.find((route) => route.path === '/studio');
   return PRIVATE_ROUTES.find((route) => route.path === path);
 }
 
@@ -94,7 +98,7 @@ export function sitemapXml(): string {
 }
 
 export function robotsTxt(): string {
-  const rules = 'Allow: /\nDisallow: /lab$\nDisallow: /lab/\nDisallow: /login\nDisallow: /signup\nDisallow: /chat\nDisallow: /api\nDisallow: /404';
+  const rules = 'Allow: /\nDisallow: /lab$\nDisallow: /lab/\nDisallow: /login\nDisallow: /signup\nDisallow: /chat\nDisallow: /studio$\nDisallow: /studio/\nDisallow: /api\nDisallow: /404';
   return `User-agent: *\n${rules}\n\nUser-agent: Mediapartners-Google\n${rules}\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`;
 }
 

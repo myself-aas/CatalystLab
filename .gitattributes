@@ -1,2 +1,3 @@
+* text=auto eol=lf
 # RFC 5545 calendar files use CRLF line endings.
 *.ics text eol=crlf

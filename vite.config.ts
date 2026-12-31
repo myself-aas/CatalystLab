@@ -36,6 +36,7 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
   },
   build: {
+    manifest: true,
     outDir: 'dist/client',
     rollupOptions: {
       output: {

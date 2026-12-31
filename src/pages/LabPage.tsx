@@ -1,7 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import useSWR from 'swr';
-import type { User as SupabaseUser } from '@supabase/auth-js';
 import { LabIcon } from '../components/LabIcon';
 import { usePageSEO } from '../components/common/SEOHead';
 import { PUBLIC_ROUTES } from '../config/site';
@@ -16,10 +15,12 @@ import { remixProject } from './labGallery';
 import { openedFromProjects, PROJECTS_ORIGIN_STATE } from './labNavigation';
 import type { LabProject, LabProjectSummary } from './labTypes';
 import { clearProjectDraft, useProjectAutosave } from './useProjectAutosave';
+import { useSupabaseUser } from './useSupabaseUser';
 import './lab.css';
 
 interface ProjectsResponse { projects: LabProjectSummary[] }
 interface ProjectResponse { project: LabProject }
+interface AgentCapabilitiesResponse { ok: boolean; mode: string }
 
 const LabWorkspace = lazy(() => import('./LabWorkspace').then((module) => ({ default: module.LabWorkspace })));
 
@@ -32,38 +33,7 @@ export function LabPage() {
     else navigate('/lab', { replace: true });
   }, [navigate, state]);
   const supabaseEnabled = isSupabaseConfigured();
-  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
-  const [supabaseReady, setSupabaseReady] = useState(!supabaseEnabled);
-  useEffect(() => {
-    if (!supabaseEnabled) return;
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-    void import('../lib/supabase')
-      .then(({ subscribeSupabaseAuth }) => {
-        let settled = false;
-        const stop = subscribeSupabaseAuth((user) => {
-          if (active) setSupabaseUser(user);
-          // Mark ready only after the first auth state arrives, so a
-          // restored session never flashes the sign-in panel.
-          if (!settled && active) {
-            settled = true;
-            setSupabaseReady(true);
-          }
-        });
-        if (active) {
-          unsubscribe = stop;
-        } else {
-          stop();
-        }
-      })
-      .catch(() => {
-        if (active) setSupabaseReady(true);
-      });
-    return () => {
-      active = false;
-      if (unsubscribe) unsubscribe();
-    };
-  }, [supabaseEnabled]);
+  const { user: supabaseUser, ready: supabaseReady } = useSupabaseUser();
   const signedIn = supabaseUser !== null;
   const owner = supabaseUser?.id;
   const { data: projectList, error: listError, isLoading: listLoading, mutate: mutateList } = useSWR<ProjectsResponse>(
@@ -73,6 +43,10 @@ export function LabPage() {
   const { data: selectedResponse, error: projectError, isLoading: projectLoading, mutate: mutateProject } = useSWR<ProjectResponse>(
     owner && projectId ? [`/api/lab/projects/${encodeURIComponent(projectId)}`, owner] as const : null,
     ([url]) => labFetcher<ProjectResponse>(url),
+  );
+  const { data: agentCapabilities } = useSWR<AgentCapabilitiesResponse>(
+    owner ? ['/api/agents/capabilities', owner] as const : null,
+    ([url]) => labFetcher<AgentCapabilitiesResponse>(url),
   );
   const publicHome = pathname === '/' && !signedIn;
   usePageSEO({
@@ -271,6 +245,7 @@ export function LabPage() {
           <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
         </Link>
         <div className="lab-home-user">
+          {agentCapabilities && <Link className="lab-home-agents-link" to="/studio">Agents</Link>}
           <span>{[supabaseUser.user_metadata?.full_name, supabaseUser.user_metadata?.name, supabaseUser.user_metadata?.display_name, supabaseUser.email].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
         </div>

@@ -90,7 +90,7 @@ jobs:
   frontend-browser:
     name: Frontend browser gates (Node 24)
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       APP_ORIGIN: https://www.catalystlab.tech
       VITE_APP_ORIGIN: https://www.catalystlab.tech
@@ -134,11 +134,18 @@ jobs:
           fi
           npm run audit:frontend:ci
 
+      - name: Studio browser evidence
+        run: |
+          npm run build
+          npm run audit:studio
+
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-browser-audit
-          path: coverage/frontend-browser-audit/
+          path: |
+            coverage/frontend-browser-audit/
+            coverage/studio-browser/
           if-no-files-found: warn
           retention-days: 7

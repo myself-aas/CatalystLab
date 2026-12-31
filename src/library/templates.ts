@@ -63,7 +63,7 @@ export function loadTemplate(directory: string, fs: TemplateFs): LoadedTemplate 
   const manifest = JSON.parse(fs.read(`${directory}/manifest.json`)) as TemplateManifest;
   const tokens = JSON.parse(fs.read(`${directory}/tokens.json`)) as TemplateTokens;
   const index = JSON.parse(fs.read(`${directory}/sections/index.json`)) as Record<string, SectionIndexEntry>;
-  if (!manifest.id || manifest.id !== directory.split('/').at(-1)) throw new Error(`${directory}: manifest id "${manifest.id}" must match the directory name.`);
+  if (!manifest.id || manifest.id !== directory.split(/[\\/]/).at(-1)) throw new Error(`${directory}: manifest id "${manifest.id}" must match the directory name.`);
   if (!Array.isArray(manifest.variants) || manifest.variants.length < 3) throw new Error(`${manifest.id}: at least three variants are required.`);
   const sources: ArtifactSource[] = [];
   for (const id of manifest.sections) {

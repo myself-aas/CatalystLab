@@ -13,6 +13,7 @@ vi.mock('../../pages/PublicPages', () => ({
   AboutPage: () => <h1>About destination</h1>,
   ContactPage: () => <h1>Contact destination</h1>,
 }));
+vi.mock('../../pages/studio/StudioPage', () => ({ StudioPage: () => <h1>Agent Studio shell</h1> }));
 
 function LocationProbe() {
   const { pathname, search, hash, state } = useLocation();
@@ -72,5 +73,22 @@ describe('app navigation', () => {
     expect(screen.getByRole('heading', { name: 'This canvas is empty.' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Public navigation' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Footer navigation' })).toBeInTheDocument();
+  });
+
+  it('resolves studio routes to the studio shell without public chrome', async () => {
+    renderApp('/studio');
+    await screen.findByRole('heading', { name: 'Agent Studio shell' });
+    expect(screen.queryByRole('navigation', { name: 'Public navigation' })).not.toBeInTheDocument();
+  });
+
+  it('resolves a studio agent path to the studio shell', async () => {
+    renderApp('/studio/agent-1');
+    await screen.findByRole('heading', { name: 'Agent Studio shell' });
+  });
+
+  it('shows the not-found page for nested studio paths', () => {
+    renderApp('/studio/a/b');
+    expect(screen.getByRole('heading', { name: 'This canvas is empty.' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Public navigation' })).toBeInTheDocument();
   });
 });

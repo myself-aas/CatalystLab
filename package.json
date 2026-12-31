@@ -33,15 +33,17 @@
     "test:coverage": "vitest run --coverage",
     "audit:frontend": "node scripts/frontend-browser-audit.mjs",
     "audit:frontend:ci": "node scripts/frontend-browser-audit.mjs --ci",
+    "audit:studio": "tsx scripts/studio-browser-checks.ts",
     "audit:auth": "node scripts/auth-browser-checks.mjs",
     "audit:phase0": "tsx scripts/phase0-baseline.ts",
     "audit:phase1": "tsx scripts/phase1-routing.ts",
     "phase1:live": "tsx scripts/phase1-live.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "ci": "npm run check:env && npm run audit:phase1 && npm run check:colors && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:cloudflare:edge && npm run check:deps",
+    "ci": "npm run check:env && npm run audit:phase1 && npm run check:colors && npm run check:acceptance && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:cloudflare:edge && npm run check:deps",
     "check:env": "node scripts/check-env.mjs",
     "check:colors": "node scripts/check-raw-color-literals.mjs",
+    "check:acceptance": "tsx scripts/check-acceptance.ts",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "check:assets": "tsx scripts/check-published-assets.ts",
     "test:assets:supabase": "tsx scripts/test-supabase-assets.ts",
@@ -54,8 +56,8 @@
     "index:artifacts": "tsx scripts/index-artifacts.ts",
     "eval:selection": "tsx scripts/eval-selection.ts",
     "gates:static": "tsx scripts/gates-static.ts",
-  "registry:build": "tsx scripts/build-registry.ts",
-  "registry:check": "tsx scripts/build-registry.ts --check"
+    "registry:build": "tsx scripts/build-registry.ts",
+    "registry:check": "tsx scripts/build-registry.ts --check"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
@@ -116,6 +118,7 @@
     "minimatch": "^11.0.1",
     "tmp": "^0.2.7",
     "uuid": "^11.1.1",
-    "glob": "^14.0.6"
+    "glob": "^14.0.6",
+    "ws": "^8.23.4"
   }
 }
