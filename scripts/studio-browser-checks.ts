@@ -1183,38 +1183,44 @@ async function runBrowserVariant(
     // patch alone captured nothing — the element arrives via parsing
     // (innerHTML/SVG) and may be transient — so also observe DOM
     // insertions, including future shadow roots, and log content.
-    await page.addInitScript(() => {
-      const describe = (style: Element) => {
-        const text = (style.textContent ?? '').replace(/\s+/g, ' ').slice(0, 160);
-        console.log(`__STYLE_ADDED__ ns=${style.namespaceURI} tag=${style.tagName} id=${style.id} class=${(style as HTMLElement).className ?? ''} :: ${text}`);
-      };
-      const observer = new MutationObserver((mutations) => {
-        for (const mutation of mutations) {
-          for (const node of mutation.addedNodes) {
-            if (node.nodeType !== 1) continue;
-            const element = node as Element;
-            if (element.tagName.toLowerCase() === 'style') describe(element);
-            element.querySelectorAll?.('style').forEach((s) => describe(s));
+    // String payload, not a function: esbuild keepNames wraps named
+    // function expressions in a __name helper that does not exist in
+    // the page realm (ReferenceError: Can't find variable: __name).
+    await page.addInitScript(`
+      (() => {
+        const describe = (style) => {
+          const text = (style.textContent || '').replace(/\s+/g, ' ').slice(0, 160);
+          const cls = typeof style.className === 'string' ? style.className : '';
+          console.log('__STYLE_ADDED__ ns=' + style.namespaceURI + ' tag=' + style.tagName + ' id=' + style.id + ' class=' + cls + ' :: ' + text);
+        };
+        const observer = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            for (const node of mutation.addedNodes) {
+              if (node.nodeType !== 1) continue;
+              const element = node;
+              if (element.tagName.toLowerCase() === 'style') describe(element);
+              if (element.querySelectorAll) element.querySelectorAll('style').forEach((s) => describe(s));
+            }
           }
-        }
-      });
-      observer.observe(document, { childList: true, subtree: true });
-      const originalAttach = Element.prototype.attachShadow;
-      Element.prototype.attachShadow = function (options: ShadowRootInit) {
-        const root = originalAttach.call(this, options);
-        observer.observe(root, { childList: true, subtree: true });
-        return root;
-      };
-      const original = Document.prototype.createElement;
-      Document.prototype.createElement = function (tagName: string, options?: ElementCreationOptions) {
-        const element = original.call(this, tagName, options);
-        if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
-          const stack = (new Error().stack ?? '').split('\n').slice(2, 6).join(' <- ');
-          console.log(`__STYLE_CREATED__ ${stack}`);
-        }
-        return element;
-      } as typeof Document.prototype.createElement;
-    });
+        });
+        observer.observe(document, { childList: true, subtree: true });
+        const originalAttach = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (options) {
+          const root = originalAttach.call(this, options);
+          observer.observe(root, { childList: true, subtree: true });
+          return root;
+        };
+        const original = Document.prototype.createElement;
+        Document.prototype.createElement = function (tagName, options) {
+          const element = original.call(this, tagName, options);
+          if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
+            const stack = ((new Error()).stack || '').split('\n').slice(2, 6).join(' <- ');
+            console.log('__STYLE_CREATED__ ' + stack);
+          }
+          return element;
+        };
+      })();
+    `);
     recorder = attachRecorder(page);
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
