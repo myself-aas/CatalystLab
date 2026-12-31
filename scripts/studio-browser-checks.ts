@@ -399,12 +399,18 @@ async function browserJourney(
   // hotel agent, before the template-create main journey below.
   const promptPanel = page.getByRole('region', { name: 'Start from a description', exact: true });
   await promptPanel.waitFor({ timeout: 20000 });
-  await fillText(
-    page.getByLabel('Describe the agent you want', { exact: true }),
-    'Create an agent that searches hotels for a city and books one for a guest',
-    'prompt-describe-agent',
-  );
-  await act(page.getByRole('button', { name: 'Create agent' }), 'prompt-build-draft');
+  // WS-03: a suggestion chip populates the composer without submitting.
+  await act(promptPanel.getByRole('button', { name: 'Hotel Reservations', exact: true }), 'composer-suggestion-chip');
+  const promptInput = page.getByLabel('Describe the agent you want', { exact: true });
+  assert.match(await promptInput.inputValue(), /hotel/i, 'chip populated the composer prompt');
+  steps.push('composer-chip-populated');
+  if (variant === 'keyboard') {
+    await promptInput.focus();
+    await page.keyboard.press('Control+Enter');
+    steps.push('composer-ctrl-enter-submit');
+  } else {
+    await act(page.getByRole('button', { name: 'Create agent' }), 'prompt-build-draft');
+  }
   const promptPreview = page.getByRole('region', { name: 'Compiled draft preview', exact: true });
   await promptPreview.waitFor({ timeout: 20000 });
   await promptPreview.getByRole('heading', { name: 'Hotel booking', exact: true })
@@ -482,6 +488,31 @@ async function browserJourney(
 
   await act(page.getByRole('link', { name: 'Back to agents' }), 'prompt-leg-back-to-list');
   await page.waitForURL(/\/studio$/, { timeout: 20000 });
+
+  // WS-03: creating the agent consumed the composer draft — no resume banner.
+  const resumeBanner = page.getByText(/Continue creating this agent/);
+  assert.equal(await resumeBanner.isVisible().catch(() => false), false, 'draft cleared after creation');
+  steps.push('composer-draft-cleared-on-create');
+
+  if (variant === 'keyboard') {
+    // WS-03 continuity: type a draft, leave to an editor, come back, restore.
+    await fillText(
+      page.getByLabel('Describe the agent you want', { exact: true }),
+      'Draft to restore after navigation, please conform',
+      'composer-draft-type',
+    );
+    await page.waitForTimeout(600); // let the debounced autosave land
+    await page.goto(`${baseUrl}/studio/${promptAgentId}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.goto(`${baseUrl}/studio`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.getByText(/Continue creating this agent/).waitFor({ timeout: 20000 });
+    await act(page.getByRole('button', { name: 'Restore my description' }), 'composer-draft-restore');
+    assert.match(
+      await page.getByLabel('Describe the agent you want', { exact: true }).inputValue(),
+      /Draft to restore after navigation/,
+      'restored draft text after navigation',
+    );
+    steps.push('composer-draft-restored');
+  }
 
   const create = page.getByRole('button', { name: 'Create agent from template Hotel booking' });
   await create.waitFor({ timeout: 20000 });
