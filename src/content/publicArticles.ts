@@ -86,7 +86,7 @@ export const PUBLIC_ARTICLES: PublicArticle[] = [
         paragraphs: [
           'The inspector exposes supported style values such as surface color, padding and corner radius. It updates CSS variables in the project; it does not replace React markup or move content around. For example, a starter can define these variables on the root element:',
         ],
-        code: ':root {\n  --lab-hero-surface: transparent;\n  --lab-hero-padding: 0px;\n  --lab-hero-radius: 0px;\n}',
+        code: ':root {\n  --workspace-hero-surface: transparent;\n  --workspace-hero-padding: 0px;\n  --workspace-hero-radius: 0px;\n}',
       },
       {
         title: 'Read the CSS when a value seems wrong',

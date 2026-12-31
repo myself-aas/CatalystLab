@@ -103,15 +103,15 @@ describe('public workspace landing', () => {
     const google = screen.getByRole('button', { name: 'Continue with Google' });
     const github = screen.getByRole('button', { name: 'Continue with GitHub' });
     expect(google).toBeDisabled();
-    expect(google).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
+    expect(google).toHaveAttribute('aria-describedby', 'workspace-auth-unavailable');
     expect(github).toBeDisabled();
-    expect(github).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
+    expect(github).toHaveAttribute('aria-describedby', 'workspace-auth-unavailable');
     expect(screen.getByRole('status')).toHaveTextContent('Account services are temporarily unavailable');
     expect(screen.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/contact');
     expect(document.querySelector('md-filled-button')).toHaveAttribute('disabled');
     const emailCode = screen.getByRole('button', { name: 'Continue with email code' });
     expect(emailCode).toBeDisabled();
-    expect(emailCode).toHaveAttribute('aria-describedby', 'lab-auth-unavailable');
+    expect(emailCode).toHaveAttribute('aria-describedby', 'workspace-auth-unavailable');
     expect(screen.queryByText(/Supabase project configuration/i)).not.toBeInTheDocument();
   });
 });

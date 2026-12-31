@@ -37,20 +37,20 @@ const CAPABILITIES = [
 
 export function CapabilityOverview() {
   return (
-    <section className="lab-capabilities" aria-labelledby="lab-capabilities-title">
-      <div className="lab-capabilities-heading">
+    <section className="workspace-capabilities" aria-labelledby="workspace-capabilities-title">
+      <div className="workspace-capabilities-heading">
         <div>
           <p className="kicker">One connected workbench</p>
-          <h2 id="lab-capabilities-title" className="type-heading-2">From first idea to a careful launch.</h2>
+          <h2 id="workspace-capabilities-title" className="type-heading-2">From first idea to a careful launch.</h2>
         </div>
         <p>Clear stages, clear costs, and no changes behind your back.</p>
       </div>
-      <div className="lab-capability-grid">
+      <div className="workspace-capability-grid">
         {CAPABILITIES.map((capability) => (
-          <article className={`lab-capability-card lab-capability-card--${capability.tone}`} key={capability.id}>
-            <div className="lab-capability-meta">
-              <span className="lab-capability-eyebrow">{capability.eyebrow}</span>
-              <span className={`lab-capability-status lab-capability-status--${capability.id === 'preview' ? 'available' : 'planned'}`}>
+          <article className={`workspace-capability-card workspace-capability-card--${capability.tone}`} key={capability.id}>
+            <div className="workspace-capability-meta">
+              <span className="workspace-capability-eyebrow">{capability.eyebrow}</span>
+              <span className={`workspace-capability-status workspace-capability-status--${capability.id === 'preview' ? 'available' : 'planned'}`}>
                 <span aria-hidden="true" />{capability.status}
               </span>
             </div>
@@ -59,7 +59,7 @@ export function CapabilityOverview() {
           </article>
         ))}
       </div>
-      <p className="lab-capabilities-footnote">Provider quotas and third-party prices can change. Optional services are never enabled by default.</p>
+      <p className="workspace-capabilities-footnote">Provider quotas and third-party prices can change. Optional services are never enabled by default.</p>
     </section>
   );
 }

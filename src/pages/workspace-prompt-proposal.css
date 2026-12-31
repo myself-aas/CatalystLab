@@ -1,18 +1,18 @@
-.lab-prompt-proposal {
+.workspace-prompt-proposal {
   grid-column: 1 / -1;
   padding: 0.8rem;
   border: 1px solid var(--color-bench-line);
   border-radius: 0.7rem;
   background: var(--color-bench-deep);
 }
-.lab-prompt-proposal > div:first-child { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--color-mist); font-size: 0.67rem; }
-.lab-prompt-proposal > div:first-child span { color: var(--color-mist-dim); }
-.lab-prompt-proposal article { margin-top: 0.7rem; }
-.lab-prompt-proposal h4 { margin: 0 0 0.3rem; color: var(--color-mist-dim); font: 0.62rem var(--font-mono); }
-.lab-prompt-diff { max-height: 12rem; margin: 0.25rem 0; padding: 0.55rem; overflow: auto; border-radius: 0.35rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.62rem/1.5 var(--font-mono); }
-.lab-prompt-diff--before { color: var(--color-fail-bench); background: color-mix(in srgb, var(--color-fail) 12%, transparent); }
-.lab-prompt-diff--after { color: color-mix(in srgb, var(--color-capability-teal) 60%, var(--color-white)); background: color-mix(in srgb, var(--color-capability-teal) 12%, transparent); }
-.lab-prompt-proposal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.65rem; }
-.lab-prompt-proposal-actions button { min-height: 2.1rem; padding: 0 0.75rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; font: 650 0.64rem var(--font-sans); }
-.lab-prompt-proposal-actions button:last-child { border-color: var(--color-amber-deep); color: var(--color-on-amber); background: var(--color-amber); }
-.lab-prompt-proposal-actions button:disabled { color: var(--color-mist-dim); background: var(--color-bench-raise); cursor: not-allowed; }
+.workspace-prompt-proposal > div:first-child { display: flex; justify-content: space-between; gap: 0.75rem; color: var(--color-mist); font-size: 0.67rem; }
+.workspace-prompt-proposal > div:first-child span { color: var(--color-mist-dim); }
+.workspace-prompt-proposal article { margin-top: 0.7rem; }
+.workspace-prompt-proposal h4 { margin: 0 0 0.3rem; color: var(--color-mist-dim); font: 0.62rem var(--font-mono); }
+.workspace-prompt-diff { max-height: 12rem; margin: 0.25rem 0; padding: 0.55rem; overflow: auto; border-radius: 0.35rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.62rem/1.5 var(--font-mono); }
+.workspace-prompt-diff--before { color: var(--color-fail-bench); background: color-mix(in srgb, var(--color-fail) 12%, transparent); }
+.workspace-prompt-diff--after { color: color-mix(in srgb, var(--color-capability-teal) 60%, var(--color-white)); background: color-mix(in srgb, var(--color-capability-teal) 12%, transparent); }
+.workspace-prompt-proposal-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.65rem; }
+.workspace-prompt-proposal-actions button { min-height: 2.1rem; padding: 0 0.75rem; border: 1px solid var(--color-bench-line); border-radius: var(--radius-chip); color: var(--color-mist); background: var(--color-bench-raise); cursor: pointer; font: 650 0.64rem var(--font-sans); }
+.workspace-prompt-proposal-actions button:last-child { border-color: var(--color-amber-deep); color: var(--color-on-amber); background: var(--color-amber); }
+.workspace-prompt-proposal-actions button:disabled { color: var(--color-mist-dim); background: var(--color-bench-raise); cursor: not-allowed; }

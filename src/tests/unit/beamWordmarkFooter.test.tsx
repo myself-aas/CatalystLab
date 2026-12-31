@@ -9,7 +9,7 @@ describe('BeamWordmarkFooter', () => {
     render(
       <MemoryRouter initialEntries={['/privacy']}>
         <BeamWordmarkFooter
-          brand={<Link to="/" className="lab-brand">clab</Link>}
+          brand={<Link to="/" className="workspace-brand">clab</Link>}
           columns={[{
             label: 'Legal',
             links: (

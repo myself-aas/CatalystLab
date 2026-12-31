@@ -56,7 +56,7 @@ describe('BuildModeControl', () => {
     render(<Component files={{ '/App.js': 'export default 1;', '/styles.css': 'body {}' }} activePath="/App.js" onContextReady={() => undefined} />);
     const toggle = screen.getByRole('button', { name: /context & attachments/i });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(toggle).toHaveAttribute('aria-controls', 'lab-prompt-context');
+    expect(toggle).toHaveAttribute('aria-controls', 'workspace-prompt-context');
     expect(screen.queryByRole('checkbox', { name: 'styles.css' })).not.toBeInTheDocument();
     toggle.focus();
     expect(toggle).toHaveFocus();
@@ -66,7 +66,7 @@ describe('BuildModeControl', () => {
     expect(screen.getByRole('checkbox', { name: 'styles.css' })).not.toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'styles.css' }));
     expect(screen.getByRole('button', { name: /attach files/i })).toBeInTheDocument();
-    expect(document.querySelector('#lab-prompt-attachments')).not.toBeNull();
+    expect(document.querySelector('#workspace-prompt-attachments')).not.toBeNull();
     fireEvent.click(toggle);
     expect(screen.queryByRole('checkbox', { name: 'styles.css' })).not.toBeInTheDocument();
     expect(toggle).toHaveTextContent('2 files');

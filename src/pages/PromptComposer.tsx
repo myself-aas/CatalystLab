@@ -104,15 +104,15 @@ export function PromptComposer({ files, activePath, onContextReady, onGenerate, 
         : 'Generate changes · unavailable';
 
   return (
-    <section className="lab-prompt-composer" aria-label="AI builder">
-      <div className="lab-prompt-composer-heading">
-        <div><span className="lab-prompt-composer-mark" aria-hidden="true">✳</span><div><strong>Work with a brief</strong><small>Choose context before asking for changes</small></div></div>
+    <section className="workspace-prompt-composer" aria-label="AI builder">
+      <div className="workspace-prompt-composer-heading">
+        <div><span className="workspace-prompt-composer-mark" aria-hidden="true">✳</span><div><strong>Work with a brief</strong><small>Choose context before asking for changes</small></div></div>
         <BuildModeControl mode={mode} onModeChange={(nextMode) => { setMode(nextMode); invalidateDraft(); setError(''); }} />
       </div>
-      <label className="lab-prompt-label" htmlFor="lab-build-prompt">What should we work on?</label>
+      <label className="workspace-prompt-label" htmlFor="workspace-build-prompt">What should we work on?</label>
       <PromptInputBox
-        id="lab-build-prompt"
-        inputId="lab-prompt-attachments"
+        id="workspace-build-prompt"
+        inputId="workspace-prompt-attachments"
         value={prompt}
         onValueChange={(nextPrompt) => { setPrompt(nextPrompt); invalidateDraft(); }}
         files={attachments}
@@ -128,11 +128,11 @@ export function PromptComposer({ files, activePath, onContextReady, onGenerate, 
         placeholder="Describe the change you have in mind…"
         features={{ attachments: true, voice: false, search: false, think: false, canvas: false }}
       />
-      <button className="lab-prompt-context-toggle" type="button" aria-expanded={contextOpen} aria-controls="lab-prompt-context" onClick={() => setContextOpen((open) => !open)}>
+      <button className="workspace-prompt-context-toggle" type="button" aria-expanded={contextOpen} aria-controls="workspace-prompt-context" onClick={() => setContextOpen((open) => !open)}>
         <span>Context &amp; attachments</span><small>{selectedPaths.length} file{selectedPaths.length === 1 ? '' : 's'}{attachments.length > 0 ? ` · ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}` : ''}</small>
       </button>
-      <div id="lab-prompt-context" className="lab-prompt-context" hidden={!contextOpen}>
-        <fieldset className="lab-prompt-files">
+      <div id="workspace-prompt-context" className="workspace-prompt-context" hidden={!contextOpen}>
+        <fieldset className="workspace-prompt-files">
           <legend>Include project files</legend>
           <div>{paths.map((path) => (
             <label key={path}>
@@ -141,27 +141,27 @@ export function PromptComposer({ files, activePath, onContextReady, onGenerate, 
             </label>
           ))}</div>
         </fieldset>
-        <p className="lab-prompt-attachment-count">Attach notes or reference files with the paperclip in the prompt box above — text, code, and JSON files up to 1 MB each are checked before use.</p>
+        <p className="workspace-prompt-attachment-count">Attach notes or reference files with the paperclip in the prompt box above — text, code, and JSON files up to 1 MB each are checked before use.</p>
       </div>
-      {mode === 'build' && !onGenerate && <p id="lab-build-unavailable" className="lab-prompt-note">AI generation is not connected yet. No provider request or project edit will happen.</p>}
-      {prepared && <p className="lab-prompt-note" role="status">Context prepared for planning. No project files changed.</p>}
+      {mode === 'build' && !onGenerate && <p id="workspace-build-unavailable" className="workspace-prompt-note">AI generation is not connected yet. No provider request or project edit will happen.</p>}
+      {prepared && <p className="workspace-prompt-note" role="status">Context prepared for planning. No project files changed.</p>}
       {proposal && (
-        <section className="lab-prompt-proposal" aria-label="Proposed code changes">
+        <section className="workspace-prompt-proposal" aria-label="Proposed code changes">
           <div><strong>Review proposed changes</strong><span>{proposal.changes.length} file{proposal.changes.length === 1 ? '' : 's'} changed</span></div>
           {proposal.changes.map((change) => (
             <article key={change.path}>
               <h4>{change.path}</h4>
-              <pre className="lab-prompt-diff lab-prompt-diff--before"><code>{change.before}</code></pre>
-              <pre className="lab-prompt-diff lab-prompt-diff--after"><code>{change.after}</code></pre>
+              <pre className="workspace-prompt-diff workspace-prompt-diff--before"><code>{change.before}</code></pre>
+              <pre className="workspace-prompt-diff workspace-prompt-diff--after"><code>{change.after}</code></pre>
             </article>
           ))}
-          <div className="lab-prompt-proposal-actions">
+          <div className="workspace-prompt-proposal-actions">
             <button type="button" onClick={discardProposal}>Discard draft</button>
             <button type="button" disabled={!onApply} onClick={applyProposal}>Apply changes</button>
           </div>
         </section>
       )}
-      {error && <p className="lab-prompt-error" role="status">{error}</p>}
+      {error && <p className="workspace-prompt-error" role="status">{error}</p>}
     </section>
   );
 }

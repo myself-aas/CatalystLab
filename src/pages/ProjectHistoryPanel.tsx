@@ -21,25 +21,25 @@ export function ProjectHistoryPanel({ revisions, currentFiles, onRestore, open, 
   }, [open]);
 
   return (
-    <section id="lab-project-history" className="lab-history-panel" aria-label="Project history" hidden={!open} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
-      <header><div><h2 id="lab-project-history-title" ref={headingRef} tabIndex={-1}>Project history</h2><p>Compare code checkpoints and restore one as a new revision.</p></div><span>Code history only</span><button type="button" onClick={onClose}>Close</button></header>
+    <section id="workspace-project-history" className="workspace-history-panel" aria-label="Project history" hidden={!open} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose(); } }}>
+      <header><div><h2 id="workspace-project-history-title" ref={headingRef} tabIndex={-1}>Project history</h2><p>Compare code checkpoints and restore one as a new revision.</p></div><span>Code history only</span><button type="button" onClick={onClose}>Close</button></header>
       {error && <p role="alert">{error}</p>}
       {revisions.length === 0 && !error ? <p>No saved checkpoints yet.</p> : null}
-      <div className="lab-history-list">
+      <div className="workspace-history-list">
         {revisions.map((revision) => {
           const changes = compareRevisionFiles(revision.files, currentFiles);
           return (
-            <article className="lab-history-entry" key={revision.id}>
-              <div className="lab-history-entry-heading">
+            <article className="workspace-history-entry" key={revision.id}>
+              <div className="workspace-history-entry-heading">
                 <div><strong>{revision.name}</strong><span>Revision {revision.revision} · {revision.source} · {new Date(revision.createdAt).toLocaleString()}</span></div>
                 <button type="button" aria-label={`Restore ${revision.name}`} onClick={() => onRestore(revision)}>Restore</button>
               </div>
-              {changes.length === 0 ? <p className="lab-history-no-diff">This checkpoint matches the current code.</p> : (
-                <div className="lab-history-changes">
+              {changes.length === 0 ? <p className="workspace-history-no-diff">This checkpoint matches the current code.</p> : (
+                <div className="workspace-history-changes">
                   {changes.map((change) => (
                     <section key={change.path} aria-label={`Compare ${change.path}`}>
                       <h3>{change.path}<span>{change.kind}</span></h3>
-                      <div className="lab-history-columns">
+                      <div className="workspace-history-columns">
                         <div><h4>Checkpoint</h4><pre>{change.before ?? 'File did not exist'}</pre></div>
                         <div><h4>Current</h4><pre>{change.after ?? 'File removed'}</pre></div>
                       </div>
@@ -51,7 +51,7 @@ export function ProjectHistoryPanel({ revisions, currentFiles, onRestore, open, 
           );
         })}
       </div>
-      <p className="lab-history-disclaimer"><strong>Note:</strong> Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
+      <p className="workspace-history-disclaimer"><strong>Note:</strong> Restoring changes code only. It does not roll back database rows, uploaded data, or external services.</p>
     </section>
   );
 }

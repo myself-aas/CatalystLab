@@ -23,10 +23,10 @@ const template = await readFile(path.join(dist, 'index.html'), 'utf8');
 function shell(route: string, content: ReactNode, workspace = false): string {
   return renderToStaticMarkup(
     <MemoryRouter initialEntries={[route]}>
-      <div className={`app-shell flex min-h-screen flex-col ${workspace ? 'lab-app-shell' : 'bg-[var(--color-paper)]'}`}>
+      <div className={`app-shell flex min-h-screen flex-col ${workspace ? 'workspace-app-shell' : 'bg-[var(--color-paper)]'}`}>
         <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:m-2 focus:rounded-lg focus:bg-[var(--color-ink)] focus:px-4 focus:py-3 focus:text-white">Skip to main content</a>
         {!workspace && <PublicHeader />}
-        <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${workspace ? 'lab-route-main' : ''}`}>{content}</main>
+        <main id="main-content" tabIndex={-1} className={`flex-1 w-full ${workspace ? 'workspace-route-main' : ''}`}>{content}</main>
         {!workspace && <PublicFooter />}
       </div>
     </MemoryRouter>,

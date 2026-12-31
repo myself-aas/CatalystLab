@@ -472,7 +472,7 @@ export function SignUpFlow({
   return (
     <div className="sign-up-flow">
       <h2 ref={headingRef} id={headingId} className="type-heading-2 sign-up-flow__heading" tabIndex={-1}>{heading}</h2>
-      {description && <p className="lab-auth-copy sign-up-flow__description">{description}</p>}
+      {description && <p className="workspace-auth-copy sign-up-flow__description">{description}</p>}
 
       {step === 'contact' && effectiveMethods.length > 1 && (
         <div className="sign-up-flow__method-toggle" role="group" aria-label={signUp ? 'Sign-up method' : 'Sign-in method'}>
@@ -483,13 +483,13 @@ export function SignUpFlow({
       )}
 
       {step === 'contact' && providers.length > 0 && (
-        <div className="lab-auth-alt">
-          <div className="lab-auth-providers" role="group" aria-label="Social sign-in options">
+        <div className="workspace-auth-alt">
+          <div className="workspace-auth-providers" role="group" aria-label="Social sign-in options">
             {providers.map((provider) => (
               <button
                 key={provider.id}
                 type="button"
-                className={`btn btn--block lab-auth-provider ${provider.className ?? ''}`.trim()}
+                className={`btn btn--block workspace-auth-provider ${provider.className ?? ''}`.trim()}
                 disabled={disabled || busy || submitting || anyProviderBusy || provider.disabled}
                 aria-busy={provider.busy || undefined}
                 aria-label={`Continue with ${provider.label}`}
@@ -497,18 +497,18 @@ export function SignUpFlow({
                 onClick={() => onProvider?.(provider.id)}
               >
                 {provider.icon}
-                <span><span className="lab-auth-provider-prefix">Continue with </span>{provider.label}</span>
+                <span><span className="workspace-auth-provider-prefix">Continue with </span>{provider.label}</span>
               </button>
             ))}
           </div>
-          <span className="lab-auth-divider" aria-hidden="true"><span />or use {method}<span /></span>
+          <span className="workspace-auth-divider" aria-hidden="true"><span />or use {method}<span /></span>
         </div>
       )}
 
       {step === 'success' ? (
         <div className="sign-up-flow__success">
           <span className="sign-up-flow__success-icon" aria-hidden="true"><Check size={26} /></span>
-          <div className="lab-auth-submit">
+          <div className="workspace-auth-submit">
             <md-filled-button type="button" disabled={disabled} aria-describedby={disabled && unavailableId ? unavailableId : undefined} onClick={() => onSuccessAction?.()}>
               {successActionLabel}
               <AppIcon name="arrow_forward" slot="icon" />
@@ -516,13 +516,13 @@ export function SignUpFlow({
           </div>
         </div>
       ) : (
-        <form className="lab-auth-form" aria-label={formLabel} noValidate onSubmit={(event) => void handleSubmit(event)}>
+        <form className="workspace-auth-form" aria-label={formLabel} noValidate onSubmit={(event) => void handleSubmit(event)}>
           <div key={step} className="sign-up-flow__step">
             {step === 'contact' && method === 'email' && (
-              <div className="lab-auth-field">
+              <div className="workspace-auth-field">
                 <md-outlined-text-field
                   ref={emailRef}
-                  id="lab-auth-email"
+                  id="workspace-auth-email"
                   label="Email address"
                   name="email"
                   type="email"
@@ -541,7 +541,7 @@ export function SignUpFlow({
                 />
                 {emailError && <span className="sr-only" aria-hidden="true">{emailError.message}</span>}
                 {emailSuggestion && (
-                  <p className="lab-auth-suggestion" aria-live="polite">
+                  <p className="workspace-auth-suggestion" aria-live="polite">
                     Did you mean <button type="button" onClick={() => onUseEmailSuggestion?.()}>Use {emailSuggestion}</button>?
                   </p>
                 )}
@@ -555,12 +555,12 @@ export function SignUpFlow({
                   Continue with email code
                 </button>
                 <p className="sign-up-flow__email-code-hint">We’ll email you a code and a magic link — no password needed.</p>
-                {emailCodeError && <p className="lab-auth-error" role="alert">{emailCodeError}</p>}
+                {emailCodeError && <p className="workspace-auth-error" role="alert">{emailCodeError}</p>}
               </div>
             )}
 
             {step === 'contact' && method === 'phone' && (
-              <div className="lab-auth-field sign-up-flow__phone">
+              <div className="workspace-auth-field sign-up-flow__phone">
                 <div className="sign-up-flow__phone-row">
                   <button
                     type="button"
@@ -575,7 +575,7 @@ export function SignUpFlow({
                   </button>
                   <md-outlined-text-field
                     ref={phoneRef}
-                    id="lab-auth-phone"
+                    id="workspace-auth-phone"
                     label="Phone number"
                     name="phone"
                     type="tel"
@@ -659,7 +659,7 @@ export function SignUpFlow({
                     />
                   ))}
                 </div>
-                {codeError && <p className="lab-auth-error" role="alert">{codeError}</p>}
+                {codeError && <p className="workspace-auth-error" role="alert">{codeError}</p>}
                 {codeLocked ? (
                   <button type="button" className="sign-up-flow__text-button" onClick={goToContact}>Start again</button>
                 ) : (
@@ -678,10 +678,10 @@ export function SignUpFlow({
                   <span>{contactDisplay}</span>
                   <button type="button" onClick={goToContact}>Change</button>
                 </p>
-                <div className="lab-auth-field">
+                <div className="workspace-auth-field">
                   <md-outlined-text-field
                     ref={method === 'email' ? passwordRef : localPasswordRef}
-                    id="lab-auth-password"
+                    id="workspace-auth-password"
                     label="Password"
                     name="password"
                     type={passwordVisible ? 'text' : 'password'}
@@ -702,28 +702,28 @@ export function SignUpFlow({
                       else { setLocalPassword(value); setCodeError(''); }
                     }}
                   >
-                    <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
+                    <button className="workspace-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="workspace-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
                   </md-outlined-text-field>
                   {passwordIssue && <span className="sr-only" aria-hidden="true">{passwordIssue.message}</span>}
                   {passwordMinimum && <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>}
                   {signUp && <PasswordChecklist password={passwordValue} />}
                 </div>
-                {!signUp && onForgotPassword && <button className="lab-auth-recovery" type="button" onClick={onForgotPassword}>Forgot password?</button>}
+                {!signUp && onForgotPassword && <button className="workspace-auth-recovery" type="button" onClick={onForgotPassword}>Forgot password?</button>}
               </>
             )}
           </div>
 
           {alert}
-          {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
+          {notice && <p className="workspace-auth-provider-note" role="status">{notice}</p>}
           {step === 'code' ? (
-            <div className="lab-auth-submit">
+            <div className="workspace-auth-submit">
               <md-filled-button type="submit" disabled={disabled || submitting || code.length !== codeSize || codeLocked} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
                 {submitting ? 'Please wait…' : 'Verify'}
                 <AppIcon name="arrow_forward" slot="icon" />
               </md-filled-button>
             </div>
           ) : (
-            <div className="lab-auth-submit">
+            <div className="workspace-auth-submit">
               <md-filled-button type="submit" disabled={disabled || busy || submitting || anyProviderBusy} aria-describedby={disabled && unavailableId ? unavailableId : undefined}>
                 {submitLabel}
                 <AppIcon name="arrow_forward" slot="icon" />

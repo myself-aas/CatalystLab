@@ -113,10 +113,10 @@ export function ProjectWorkspace(props: ProjectWorkspaceProps) {
   const adapter = FRAMEWORK_ADAPTERS[props.project.framework];
   if (adapter.status !== 'ready' || !adapter.previewTemplate) {
     return (
-      <div className="lab-loading lab-loading-error">
+      <div className="workspace-loading workspace-loading-error">
         <h1 className="sr-only">Project workspace</h1>
         <p role="alert">{adapter.label} support is planned but not available yet.</p>
-        <button type="button" className="lab-button-link" onClick={props.onClose}>Back to projects</button>
+        <button type="button" className="workspace-button-link" onClick={props.onClose}>Back to projects</button>
       </div>
     );
   }
@@ -249,7 +249,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   function updateSelectedStyle(kind: 'surface' | 'padding' | 'radius', value: string) {
     if (!selectedNode) return;
     const current = visualEditDraft?.files['/styles.css'] ?? sandpack.files['/styles.css']?.code ?? '';
-    const currentValue = cssVariableValue(current, `--lab-${selectedNode}-${kind}`);
+    const currentValue = cssVariableValue(current, `--workspace-${selectedNode}-${kind}`);
     if (currentValue && (kind === 'surface' ? normalizedColor(currentValue) === value : sizeValue(currentValue, -1) === sizeValue(value, -1))) {
       setVisualEditError('');
       return;
@@ -343,7 +343,7 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
   const currentFiles = sourceFiles(sandpack.files, filePaths);
   const files = filePaths;
   const css = visualEditDraft?.files['/styles.css'] ?? sandpack.files['/styles.css']?.code ?? '';
-  const selectedValue = (kind: 'surface' | 'padding' | 'radius') => selectedNode ? cssVariableValue(css, `--lab-${selectedNode}-${kind}`) : undefined;
+  const selectedValue = (kind: 'surface' | 'padding' | 'radius') => selectedNode ? cssVariableValue(css, `--workspace-${selectedNode}-${kind}`) : undefined;
   const surface = normalizedColor(selectedValue('surface') ?? SURFACE_OPTIONS[0].value);
   const padding = sizeValue(selectedValue('padding'), 24);
   const radius = sizeValue(selectedValue('radius'), 24);
@@ -357,20 +357,20 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
       : 'All changes saved';
 
   return (
-    <div className="lab-workspace">
+    <div className="workspace-workspace">
       <h1 className="sr-only">{projectName.trim() ? `${projectName} workspace` : 'Project workspace'}</h1>
-      <header className="lab-workspace-header">
-        <div className="lab-header-left">
-          <button className="lab-back-button" type="button" onClick={onClose} aria-label="Back to projects">
+      <header className="workspace-workspace-header">
+        <div className="workspace-header-left">
+          <button className="workspace-back-button" type="button" onClick={onClose} aria-label="Back to projects">
             <AppIcon name="arrow_back" />
           </button>
-          <a className="lab-brand" href="/workspace" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
-            <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
+          <a className="workspace-brand" href="/workspace" onClick={(event) => { if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onClose(); } }}>
+            <span className="workspace-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
             <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
           </a>
-          <span className="lab-header-divider" aria-hidden="true" />
+          <span className="workspace-header-divider" aria-hidden="true" />
           <md-outlined-text-field
-            className="lab-project-title"
+            className="workspace-project-title"
             aria-label="Project name"
             value={projectName}
             maxlength="80"
@@ -381,29 +381,29 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
               onProjectChange(sourceFiles(sandpack.files, filePathsRef.current), nextName);
             }}
           />
-          <span className="lab-framework-chip"><span className="lab-status-dot" /> {FRAMEWORK_ADAPTERS[project.framework].label}</span>
+          <span className="workspace-framework-chip"><span className="workspace-status-dot" /> {FRAMEWORK_ADAPTERS[project.framework].label}</span>
         </div>
-        <div className="lab-header-right">
-          <span className={`lab-save-indicator lab-save-indicator--${saveStatus}`} role="status">
-            <span className="lab-save-dot" />{visibleStatus}
+        <div className="workspace-header-right">
+          <span className={`workspace-save-indicator workspace-save-indicator--${saveStatus}`} role="status">
+            <span className="workspace-save-dot" />{visibleStatus}
           </span>
-          <button ref={historyTriggerRef} className="lab-tool-button" type="button" aria-expanded={historyOpen} aria-controls="lab-project-history" onClick={() => historyOpen ? closeHistory() : void openHistory()}><AppIcon name="history" /><span>History</span></button>
+          <button ref={historyTriggerRef} className="workspace-tool-button" type="button" aria-expanded={historyOpen} aria-controls="workspace-project-history" onClick={() => historyOpen ? closeHistory() : void openHistory()}><AppIcon name="history" /><span>History</span></button>
           <md-outlined-button onclick={onClose}>
             <AppIcon name="folder_open" slot="icon" /> Projects
           </md-outlined-button>
         </div>
       </header>
 
-      <div className="lab-workspace-tools">
-        <div className="lab-tool-group" role="group" aria-label="Editor tools">
-          <span className="lab-tool-label">Workspace</span>
-          <span className="lab-toolbar-divider" aria-hidden="true" />
-          <button type="button" className={`lab-tool-button ${selectMode ? 'is-active' : ''}`} aria-pressed={selectMode} onClick={() => changeSelection(!selectMode)}>
+      <div className="workspace-workspace-tools">
+        <div className="workspace-tool-group" role="group" aria-label="Editor tools">
+          <span className="workspace-tool-label">Workspace</span>
+          <span className="workspace-toolbar-divider" aria-hidden="true" />
+          <button type="button" className={`workspace-tool-button ${selectMode ? 'is-active' : ''}`} aria-pressed={selectMode} onClick={() => changeSelection(!selectMode)}>
             <AppIcon name="ads_click" /><span>Select</span>
           </button>
-          <span className="lab-tool-hint">Click an element in the preview to edit its style</span>
+          <span className="workspace-tool-hint">Click an element in the preview to edit its style</span>
         </div>
-        <span className="lab-view-size-label">{PREVIEW_VIEWPORTS[viewport].width} × {PREVIEW_VIEWPORTS[viewport].height}</span>
+        <span className="workspace-view-size-label">{PREVIEW_VIEWPORTS[viewport].width} × {PREVIEW_VIEWPORTS[viewport].height}</span>
       </div>
 
       <PromptComposer
@@ -412,12 +412,12 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
         onContextReady={() => undefined}
       />
 
-      <div className="lab-editor-shell" data-active-panel={activePanel}>
-        {narrow && <div className="lab-workspace-tabs" role="tablist" aria-label="Workspace panels" aria-orientation="horizontal">
-          {WORKSPACE_PANELS.map((panel) => <button key={panel} ref={(element) => { panelTabs.current[panel] = element; }} id={`lab-workspace-tab-${panel}`} type="button" role="tab" aria-selected={activePanel === panel} aria-controls={`lab-workspace-panel-${panel}`} tabIndex={activePanel === panel ? 0 : -1} onClick={() => setActivePanel(panel)} onKeyDown={(event) => navigatePanels(event, panel)}>{panel[0]!.toUpperCase() + panel.slice(1)}</button>)}
+      <div className="workspace-editor-shell" data-active-panel={activePanel}>
+        {narrow && <div className="workspace-workspace-tabs" role="tablist" aria-label="Workspace panels" aria-orientation="horizontal">
+          {WORKSPACE_PANELS.map((panel) => <button key={panel} ref={(element) => { panelTabs.current[panel] = element; }} id={`workspace-workspace-tab-${panel}`} type="button" role="tab" aria-selected={activePanel === panel} aria-controls={`workspace-workspace-panel-${panel}`} tabIndex={activePanel === panel ? 0 : -1} onClick={() => setActivePanel(panel)} onKeyDown={(event) => navigatePanels(event, panel)}>{panel[0]!.toUpperCase() + panel.slice(1)}</button>)}
         </div>}
-        <aside className="lab-file-rail" aria-label="Project files">
-          <div className="lab-file-rail-heading"><span>Files</span><span>{files.length}</span></div>
+        <aside className="workspace-file-rail" aria-label="Project files">
+          <div className="workspace-file-rail-heading"><span>Files</span><span>{files.length}</span></div>
           <ul>
             {files.map((path) => (
               <li key={path}>
@@ -427,66 +427,66 @@ function WorkspaceCanvas({ project, initialSnapshot, saveStatus, saveError, conf
               </li>
             ))}
           </ul>
-          <div className="lab-file-rail-footer"><AppIcon name="shield_lock" /><span>Sandpack preview is isolated. Keep secrets out of source.</span></div>
+          <div className="workspace-file-rail-footer"><AppIcon name="shield_lock" /><span>Sandpack preview is isolated. Keep secrets out of source.</span></div>
         </aside>
 
-        <SandpackLayout className="lab-sandpack-layout">
-          <section id="lab-workspace-panel-editor" className="lab-editor-panel" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Code editor'} aria-labelledby={narrow ? 'lab-workspace-tab-editor' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'editor'}>
-            <div className="lab-panel-heading"><span><AppIcon name="code" /> {sandpack.activeFile?.replace(/^\//, '') ?? 'App.js'}</span><span className="lab-lang-badge">{sandpack.activeFile?.endsWith('.css') ? 'CSS' : 'JSX'}</span></div>
+        <SandpackLayout className="workspace-sandpack-layout">
+          <section id="workspace-workspace-panel-editor" className="workspace-editor-panel" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Code editor'} aria-labelledby={narrow ? 'workspace-workspace-tab-editor' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'editor'}>
+            <div className="workspace-panel-heading"><span><AppIcon name="code" /> {sandpack.activeFile?.replace(/^\//, '') ?? 'App.js'}</span><span className="workspace-lang-badge">{sandpack.activeFile?.endsWith('.css') ? 'CSS' : 'JSX'}</span></div>
             <SandpackCodeEditor showLineNumbers showTabs={false} wrapContent />
           </section>
-          <section id="lab-workspace-panel-preview" className="lab-preview-panel" data-viewport={viewport} role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Live preview'} aria-labelledby={narrow ? 'lab-workspace-tab-preview' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'preview'}>
-            <div className="lab-panel-heading"><span><AppIcon name="visibility" /> Live preview</span><span className="lab-preview-ready"><span className="lab-status-dot" /> Live</span></div>
+          <section id="workspace-workspace-panel-preview" className="workspace-preview-panel" data-viewport={viewport} role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Live preview'} aria-labelledby={narrow ? 'workspace-workspace-tab-preview' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'preview'}>
+            <div className="workspace-panel-heading"><span><AppIcon name="visibility" /> Live preview</span><span className="workspace-preview-ready"><span className="workspace-status-dot" /> Live</span></div>
             <PreviewToolbar viewport={viewport} onViewportChange={setViewport} availableWidth={previewAvailableWidth} selectedNode={selectedNode} onComment={addAnnotation} annotations={annotations} editDraft={visualEditDraft ? { files: visualEditDraft.files, property: visualEditDraft.input.property, value: visualEditDraft.input.value } : null} onApplyEdit={applyVisualDraft} onDiscardEdit={() => setVisualEditDraft(null)} />
-            {visualEditError && <p className="lab-preview-error" role="alert">{visualEditError}</p>}
-            <div ref={previewStageRef} className="lab-preview-stage">
+            {visualEditError && <p className="workspace-preview-error" role="alert">{visualEditError}</p>}
+            <div ref={previewStageRef} className="workspace-preview-stage">
               <SandpackPreview ref={previewRef} />
             </div>
           </section>
         </SandpackLayout>
 
-        <aside id="lab-workspace-panel-inspector" className="lab-inspector" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Visual properties'} aria-labelledby={narrow ? 'lab-workspace-tab-inspector' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'inspector'}>
-          <div className="lab-inspector-title"><div><span className="lab-inspector-icon"><AppIcon name="tune" /></span><div><strong>Inspector</strong><small>VISUAL PROPERTIES</small></div></div></div>
+        <aside id="workspace-workspace-panel-inspector" className="workspace-inspector" role={narrow ? 'tabpanel' : undefined} aria-label={narrow ? undefined : 'Visual properties'} aria-labelledby={narrow ? 'workspace-workspace-tab-inspector' : undefined} tabIndex={narrow ? 0 : undefined} hidden={narrow && activePanel !== 'inspector'}>
+          <div className="workspace-inspector-title"><div><span className="workspace-inspector-icon"><AppIcon name="tune" /></span><div><strong>Inspector</strong><small>VISUAL PROPERTIES</small></div></div></div>
           {selectedNode ? (
-            <div className="lab-inspector-content">
-              <p className="lab-inspector-selected"><span className="lab-inspector-selection-dot" />{SELECTABLE_NODES[selectedNode]}</p>
-              {(selectedNode === 'hero' || selectedNode === 'feature-card') && <label className="lab-field-label" htmlFor="lab-text-edit">Text (draft)
-                <input id="lab-text-edit" className="lab-native-select" maxLength={160} placeholder="Enter replacement text" onChange={(event) => { if (event.target.value.trim()) proposeTextEdit(event.target.value); }} />
+            <div className="workspace-inspector-content">
+              <p className="workspace-inspector-selected"><span className="workspace-inspector-selection-dot" />{SELECTABLE_NODES[selectedNode]}</p>
+              {(selectedNode === 'hero' || selectedNode === 'feature-card') && <label className="workspace-field-label" htmlFor="workspace-text-edit">Text (draft)
+                <input id="workspace-text-edit" className="workspace-native-select" maxLength={160} placeholder="Enter replacement text" onChange={(event) => { if (event.target.value.trim()) proposeTextEdit(event.target.value); }} />
               </label>}
-              <label className="lab-field-label" htmlFor="lab-surface">Surface</label>
-              <select id="lab-surface" className="lab-native-select" value={surface} onChange={(event) => updateSelectedStyle('surface', event.target.value)}>
+              <label className="workspace-field-label" htmlFor="workspace-surface">Surface</label>
+              <select id="workspace-surface" className="workspace-native-select" value={surface} onChange={(event) => updateSelectedStyle('surface', event.target.value)}>
                 {surfaceOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
-              <label className="lab-field-label" htmlFor="lab-padding">Padding</label>
-              <select id="lab-padding" className="lab-native-select" value={padding} onChange={(event) => updateSelectedStyle('padding', event.target.value)}>
+              <label className="workspace-field-label" htmlFor="workspace-padding">Padding</label>
+              <select id="workspace-padding" className="workspace-native-select" value={padding} onChange={(event) => updateSelectedStyle('padding', event.target.value)}>
                 {paddingOptions.map((value) => <option key={value} value={value}>{value} px</option>)}
               </select>
-              <label className="lab-field-label" htmlFor="lab-radius">Corner radius</label>
-              <select id="lab-radius" className="lab-native-select" value={radius} onChange={(event) => updateSelectedStyle('radius', event.target.value)}>
+              <label className="workspace-field-label" htmlFor="workspace-radius">Corner radius</label>
+              <select id="workspace-radius" className="workspace-native-select" value={radius} onChange={(event) => updateSelectedStyle('radius', event.target.value)}>
                 {radiusOptions.map((value) => <option key={value} value={value}>{value === 999 ? 'Pill' : `${value} px`}</option>)}
               </select>
-              <p className="lab-inspector-note">Style changes are written to <code>styles.css</code> and saved with your project.</p>
+              <p className="workspace-inspector-note">Style changes are written to <code>styles.css</code> and saved with your project.</p>
             </div>
           ) : (
-            <div className="lab-inspector-empty">
-              <span className="lab-inspector-empty-icon"><AppIcon name="ads_click" /></span>
+            <div className="workspace-inspector-empty">
+              <span className="workspace-inspector-empty-icon"><AppIcon name="ads_click" /></span>
               <strong>Select an element</strong>
               <p>Turn on Select, then choose a marked element in the live preview.</p>
-              <button type="button" className="lab-inspector-enable" onClick={() => changeSelection(true)}>Enable selection</button>
+              <button type="button" className="workspace-inspector-enable" onClick={() => changeSelection(true)}>Enable selection</button>
             </div>
           )}
-          <div className="lab-inspector-frameworks">
-            <p className="lab-field-label">Frameworks</p>
-            <div className="lab-framework-row"><span className="is-current"><span className="lab-framework-mark">R</span> React</span><span className="lab-coming-soon">Next.js · Angular</span></div>
+          <div className="workspace-inspector-frameworks">
+            <p className="workspace-field-label">Frameworks</p>
+            <div className="workspace-framework-row"><span className="is-current"><span className="workspace-framework-mark">R</span> React</span><span className="workspace-coming-soon">Next.js · Angular</span></div>
             <p>React runs in the isolated Sandpack preview. Next.js and Angular adapters are planned.</p>
           </div>
         </aside>
       </div>
       {saveStatus === 'error' && (
-        <div className="lab-save-error" role="alert">
+        <div className="workspace-save-error" role="alert">
           <span>{saveError}</span>
-          {onLeave && <span className="lab-save-note">A local copy is kept when browser storage is available.</span>}
-          <div className="lab-save-actions">
+          {onLeave && <span className="workspace-save-note">A local copy is kept when browser storage is available.</span>}
+          <div className="workspace-save-actions">
             {conflict ? <>
               <button type="button" onClick={onOverwrite}>Save my version</button>
               <button type="button" onClick={onDiscard}>Discard local changes</button>

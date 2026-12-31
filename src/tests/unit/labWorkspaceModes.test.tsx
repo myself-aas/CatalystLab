@@ -41,7 +41,7 @@ describe('ProjectWorkspace builder modes', () => {
       expect(editor).toHaveAttribute('aria-selected', 'true');
       expect(editor).toHaveAttribute('tabindex', '0');
       expect(preview).toHaveAttribute('tabindex', '-1');
-      expect(screen.getByRole('tabpanel', { name: 'Editor' })).toHaveAttribute('id', 'lab-workspace-panel-editor');
+      expect(screen.getByRole('tabpanel', { name: 'Editor' })).toHaveAttribute('id', 'workspace-workspace-panel-editor');
       expect(screen.queryByRole('tabpanel', { name: 'Preview' })).not.toBeInTheDocument();
       editor.focus();
       fireEvent.keyDown(editor, { key: 'ArrowRight' });
@@ -86,7 +86,7 @@ describe('ProjectWorkspace builder modes', () => {
       render(<ProjectWorkspace project={project} saveStatus="saved" saveError="" onProjectChange={() => undefined} onClose={() => undefined} />);
       const trigger = screen.getByRole('button', { name: 'History' });
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(trigger).toHaveAttribute('aria-controls', 'lab-project-history');
+      expect(trigger).toHaveAttribute('aria-controls', 'workspace-project-history');
       fireEvent.click(trigger);
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByRole('heading', { name: 'Project history' })).toHaveFocus();

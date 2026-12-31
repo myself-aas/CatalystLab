@@ -16,7 +16,7 @@ const axeSource = await fs.readFile(require.resolve('axe-core/axe.min.js'), 'utf
 await fs.mkdir(output, { recursive: true });
 
 const publicRoutes = [
-  ['home', '/'], ['lab-guest', '/workspace'], ['login', '/login'], ['signup', '/signup'],
+  ['home', '/'], ['workspace-guest', '/workspace'], ['login', '/login'], ['signup', '/signup'],
   ['blog', '/blog'], ['article-first', '/blog/first-react-project'], ['article-inspector', '/blog/visual-inspector'],
   ['article-autosave', '/blog/autosave-and-project-privacy'], ['about', '/about'], ['contact', '/contact'],
   ['privacy', '/privacy'], ['terms', '/terms'], ['chat', '/chat'], ['not-found', '/design-audit-missing'],
@@ -66,14 +66,14 @@ const studioAgentDetail = { ...studioAgentSummary, manifest: studioManifest, rol
 const studioVersions = [{ version: 2, manifest: studioManifest, publishedAt: '2026-12-23T08:00:00.000Z' }];
 const supabaseMock = (guest = false, googleMode = 'popup') => `let user=${guest ? 'null' : "{id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'}"}; const listeners=new Set(); export function subscribeSupabaseAuth(callback){listeners.add(callback);callback(user);return ()=>{listeners.delete(callback)}}; export function signOutSupabase(){user=null;for(const callback of listeners) callback(user)}; export async function getSupabaseAccessToken(){return null}; function login(){user={id:'audit-user',user_metadata:{full_name:'Design Audit'},email:'audit@example.test'};for(const callback of listeners) callback(user);return user}; export async function signInWithEmail(){return login()}; export async function signUpWithEmail(){login();return 'signed-in'}; export async function resendSignupConfirmation(){}; export async function requestPasswordReset(){}; export async function updatePassword(){return login()}; export async function signInWithOAuthProvider(provider,destination,popup){if(!['google','github'].includes(provider)) throw {code:'invalid_provider'}; if('${googleMode}'==='popup-blocked'){popup?.close();throw {code:'popup_blocked'}};popup?.close();return login()}; export async function signInWithGoogle(destination,popup){return signInWithOAuthProvider('google',destination,popup)}; export async function redirectToOAuthProvider(provider){const target=new URL(location.href);target.searchParams.set('auditGoogleReturn','1');location.assign(target.href)}; export async function redirectToGoogle(){return redirectToOAuthProvider('google')}; export async function completeAuthRedirect(){return new URLSearchParams(location.search).get('auditGoogleReturn')==='1'?login():null}; export function notifyAuthPopup(){}; export function shouldRedirectOAuthSignIn(error){return ['popup_blocked','operation_not_supported','web_storage_unsupported'].includes(error?.code)}; export function shouldRedirectGoogleSignIn(error){return shouldRedirectOAuthSignIn(error)}; export function describeSupabaseAuthError(error){return String(error)};`;
 const selectors = [
-  '.lab-landing-copy h1', '.lab-landing-eyebrow', '.lab-landing-lede', '.lab-brief-disclosure', '.lab-landing-nav a', '.lab-landing-signin',
-  '.ai-prompt-box__action', '.lab-workflow-grid p', '.lab-example-copy strong', '.lab-example-copy .lab-example-description', '.lab-example-copy .lab-example-action',
-  '.beam-wordmark-footer__description', '.beam-wordmark-footer__links a', '.lab-public-page', '.lab-public-nav a', '.lab-public-section p', '.lab-public-card p',
-  '.lab-auth-card', '.lab-auth-copy', '.lab-auth-switch', '.lab-auth-privacy', '.lab-auth-divider', '.lab-auth-close', '.lab-auth-google', '.lab-auth-github',
-  '.lab-home-intro h1', '.lab-capability-card h3', '.lab-capability-card > p', '.lab-template-card h3', '.lab-template-card p', '.lab-template-card-kicker',
-  '.lab-reference-section h2', '.lab-reference-section p', '.lab-reference-controls label', '.lab-project-card-actions button', '.lab-project-delete',
-  '.lab-prompt-composer-heading strong', '.lab-prompt-label', '.lab-prompt-composer textarea', '.lab-prompt-files label', '.lab-prompt-note', '.lab-prompt-error',
-  '.lab-tool-button', '.lab-file-rail li button', '.lab-inspector-empty p', '.lab-history-disclaimer', '.lab-history-entry-heading button', '.lab-save-indicator',
+  '.workspace-landing-copy h1', '.workspace-landing-eyebrow', '.workspace-landing-lede', '.workspace-brief-disclosure', '.workspace-landing-nav a', '.workspace-landing-signin',
+  '.ai-prompt-box__action', '.workspace-workflow-grid p', '.workspace-example-copy strong', '.workspace-example-copy .workspace-example-description', '.workspace-example-copy .workspace-example-action',
+  '.beam-wordmark-footer__description', '.beam-wordmark-footer__links a', '.workspace-public-page', '.workspace-public-nav a', '.workspace-public-section p', '.workspace-public-card p',
+  '.workspace-auth-card', '.workspace-auth-copy', '.workspace-auth-switch', '.workspace-auth-privacy', '.workspace-auth-divider', '.workspace-auth-close', '.workspace-auth-google', '.workspace-auth-github',
+  '.workspace-home-intro h1', '.workspace-capability-card h3', '.workspace-capability-card > p', '.workspace-template-card h3', '.workspace-template-card p', '.workspace-template-card-kicker',
+  '.workspace-reference-section h2', '.workspace-reference-section p', '.workspace-reference-controls label', '.workspace-project-card-actions button', '.workspace-project-delete',
+  '.workspace-prompt-composer-heading strong', '.workspace-prompt-label', '.workspace-prompt-composer textarea', '.workspace-prompt-files label', '.workspace-prompt-note', '.workspace-prompt-error',
+  '.workspace-tool-button', '.workspace-file-rail li button', '.workspace-inspector-empty p', '.workspace-history-disclaimer', '.workspace-history-entry-heading button', '.workspace-save-indicator',
 ];
 const axeTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const states = [];
@@ -162,11 +162,11 @@ async function newContext(state) {
 
 async function simulateSandpackAutoHeight(page) {
   // Sandpack writes the bundled page's reported height inline, overriding normal CSS.
-  await page.locator('.lab-preview-stage iframe').evaluate((frame) => { frame.style.height = '80px'; });
+  await page.locator('.workspace-preview-stage iframe').evaluate((frame) => { frame.style.height = '80px'; });
 }
 
 async function mobileMenu(page, selector, navSelector) {
-  const button = page.locator(`${selector} .lab-mobile-menu-toggle`);
+  const button = page.locator(`${selector} .workspace-mobile-menu-toggle`);
   const nav = page.locator(navSelector);
   if (!await button.isVisible()) return { desktop: true, navVisible: await nav.isVisible() };
   const state = () => nav.evaluate((element) => ({ visible: getComputedStyle(element).visibility === 'visible', inert: element.inert }));
@@ -199,15 +199,15 @@ async function collect(page, state) {
   page.on('pageerror', (error) => errors.push(String(error)));
   const response = await page.goto(`${state.origin}${state.route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   if (state.name === 'standalone-chat') await page.getByRole('heading', { name: 'What’s on your mind?' }).waitFor({ timeout: 15000 });
-  else if (state.name === 'login' || state.name === 'signup') await page.waitForFunction(() => document.querySelector('.lab-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
-  else if (state.name === 'workspace' || state.name === 'history') await page.locator('.lab-workspace').waitFor({ timeout: 20000 });
-  else if (state.name === 'dashboard') await page.locator('.lab-template-gallery').waitFor({ timeout: 20000 });
+  else if (state.name === 'login' || state.name === 'signup') await page.waitForFunction(() => document.querySelector('.workspace-auth-dialog md-outlined-text-field')?.shadowRoot?.querySelector('input'), null, { timeout: 15000 });
+  else if (state.name === 'workspace' || state.name === 'history') await page.locator('.workspace-workspace').waitFor({ timeout: 20000 });
+  else if (state.name === 'dashboard') await page.locator('.workspace-template-gallery').waitFor({ timeout: 20000 });
   else if (state.name === 'studio-list') await page.locator('.studio-template-card').first().waitFor({ timeout: 20000 });
   else if (state.name === 'studio-editor') await page.locator('.studio-outline').waitFor({ timeout: 20000 });
   else await page.locator('h1:visible, h2:visible, [role="dialog"]:visible').first().waitFor({ timeout: 15000 });
   if (state.name === 'workspace' || state.name === 'history') {
-    await page.waitForFunction(() => document.querySelector('.lab-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
-    await page.locator('.lab-preview-stage iframe').waitFor({ state: 'attached', timeout: 15000 });
+    await page.waitForFunction(() => document.querySelector('.workspace-project-title')?.shadowRoot?.querySelector('md-outlined-field')?.shadowRoot?.querySelector('.counter'), null, { timeout: 15000 });
+    await page.locator('.workspace-preview-stage iframe').waitFor({ state: 'attached', timeout: 15000 });
     await simulateSandpackAutoHeight(page);
   }
   let historyFocus;
@@ -217,7 +217,7 @@ async function collect(page, state) {
     const history = page.getByRole('region', { name: 'Project history' });
     const heading = history.getByRole('heading', { name: 'Project history' });
     const headingFocused = await heading.evaluate((element) => element === document.activeElement);
-    const headingPosition = await heading.evaluate((element) => ({ top: element.getBoundingClientRect().top, bottom: element.getBoundingClientRect().bottom, headerBottom: document.querySelector('.lab-workspace-header').getBoundingClientRect().bottom, viewportHeight: innerHeight }));
+    const headingPosition = await heading.evaluate((element) => ({ top: element.getBoundingClientRect().top, bottom: element.getBoundingClientRect().bottom, headerBottom: document.querySelector('.workspace-workspace-header').getBoundingClientRect().bottom, viewportHeight: innerHeight }));
     if (screenshots && (state.width === 1440 || state.width === 390)) await page.screenshot({ path: path.join(output, `history-focus-${state.width}.png`), animations: 'disabled', timeout: 15000 });
     const expanded = await page.getByRole('button', { name: 'History' }).getAttribute('aria-expanded');
     const controls = await page.getByRole('button', { name: 'History' }).getAttribute('aria-controls');
@@ -231,7 +231,7 @@ async function collect(page, state) {
   }
   await page.waitForTimeout(300);
   if ((state.name === 'workspace' || state.name === 'history') && state.width > 900) {
-    await page.waitForFunction(() => { const fit = document.querySelector('.lab-preview-fit'); const frame = document.querySelector('.lab-preview-stage iframe'); return fit?.getAttribute('data-mode') && frame && frame.getBoundingClientRect().height === 900 && Math.abs(frame.getBoundingClientRect().width - Number(fit.getAttribute('data-rendered-width'))) <= 1; }, null, { timeout: 3000 }).catch(() => {});
+    await page.waitForFunction(() => { const fit = document.querySelector('.workspace-preview-fit'); const frame = document.querySelector('.workspace-preview-stage iframe'); return fit?.getAttribute('data-mode') && frame && frame.getBoundingClientRect().height === 900 && Math.abs(frame.getBoundingClientRect().width - Number(fit.getAttribute('data-rendered-width'))) <= 1; }, null, { timeout: 3000 }).catch(() => {});
   }
   if (screenshots && (state.width === 1440 || state.width === 390 || state.name === 'standalone-chat')) {
     await page.screenshot({ path: path.join(output, `${state.name}-${state.width}.png`), fullPage: true, animations: 'disabled', timeout: 15000 });
@@ -265,42 +265,42 @@ async function collect(page, state) {
       const rect = element.getBoundingClientRect();
       return { tag: element.tagName, text: (element.getAttribute('aria-label') || element.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 65), width: round(rect.width), height: round(rect.height) };
     }).filter((element) => element.width < 24 || element.height < 24);
-    const projectName = document.querySelector('.lab-project-title');
+    const projectName = document.querySelector('.workspace-project-title');
     const field = projectName?.shadowRoot?.querySelector('md-outlined-field');
     const material = [
       [ 'input', projectName?.shadowRoot?.querySelector('input') ],
       [ '.counter', field?.shadowRoot?.querySelector('.counter') ],
       [ '.supporting-text', field?.shadowRoot?.querySelector('.supporting-text') ],
     ].filter(([, element]) => element).map(([selector, element]) => ({ selector, text: selector === 'input' ? element.value : element.textContent?.trim(), maxLength: selector === 'input' ? element.maxLength : undefined, color: getComputedStyle(element).color, background: projectName.closest('header') ? getComputedStyle(projectName.closest('header')).backgroundColor : '', fontSize: getComputedStyle(element).fontSize }));
-    const landingReadability = document.querySelector('.lab-landing') && !document.querySelector('.lab-auth-dialog') ? {
-      text: Object.fromEntries(Object.entries({ nav: '.lab-landing-nav a', workflow: '.lab-workflow-grid p', starter: '.lab-example-description', starterMeta: '.lab-example-copy > span:first-child', brief: '.lab-brief-disclosure', footer: '.beam-wordmark-footer__description', footerLink: '.beam-wordmark-footer__links > a', input: '.lab-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
-      controls: [...document.querySelectorAll('.lab-landing-nav a, .lab-landing-signin, .ai-prompt-box__action, .beam-wordmark-footer__links > a, .beam-wordmark-footer__social')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
-      authLabels: [...document.querySelectorAll('.lab-auth-header-actions a')].map((element) => { const label = element.querySelector('span') || element.firstChild; const range = document.createRange(); range.selectNodeContents(label); const style = getComputedStyle(element); return { text: element.textContent.trim().replace(/\s+/g, ' '), lines: range.getClientRects().length, whiteSpace: style.whiteSpace, href: element.getAttribute('href'), color: style.color, background: style.backgroundColor }; }),
+    const landingReadability = document.querySelector('.workspace-landing') && !document.querySelector('.workspace-auth-dialog') ? {
+      text: Object.fromEntries(Object.entries({ nav: '.workspace-landing-nav a', workflow: '.workspace-workflow-grid p', starter: '.workspace-example-description', starterMeta: '.workspace-example-copy > span:first-child', brief: '.workspace-brief-disclosure', footer: '.beam-wordmark-footer__description', footerLink: '.beam-wordmark-footer__links > a', input: '.workspace-brief-composer textarea' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
+      controls: [...document.querySelectorAll('.workspace-landing-nav a, .workspace-landing-signin, .ai-prompt-box__action, .beam-wordmark-footer__links > a, .beam-wordmark-footer__social')].filter(visible).map((element) => ({ text: element.textContent.trim(), width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) })),
+      authLabels: [...document.querySelectorAll('.workspace-auth-header-actions a')].map((element) => { const label = element.querySelector('span') || element.firstChild; const range = document.createRange(); range.selectNodeContents(label); const style = getComputedStyle(element); return { text: element.textContent.trim().replace(/\s+/g, ' '), lines: range.getClientRects().length, whiteSpace: style.whiteSpace, href: element.getAttribute('href'), color: style.color, background: style.backgroundColor }; }),
       header: (() => {
-        const header = document.querySelector('.lab-landing-header');
+        const header = document.querySelector('.workspace-landing-header');
         if (!header) return null;
         const box = (element) => { if (!element) return null; const rect = element.getBoundingClientRect(); return { left: round(rect.left), right: round(rect.right), top: round(rect.top), bottom: round(rect.bottom), height: round(rect.height) }; };
-        return { box: box(header), brand: box(header.querySelector('.lab-brand')), action: box(header.querySelector('.lab-auth-header-actions')), nav: box(header.querySelector('.lab-landing-nav')), links: [...header.querySelectorAll('.lab-landing-nav a')].map(box) };
+        return { box: box(header), brand: box(header.querySelector('.workspace-brand')), action: box(header.querySelector('.workspace-auth-header-actions')), nav: box(header.querySelector('.workspace-landing-nav')), links: [...header.querySelectorAll('.workspace-landing-nav a')].map(box) };
       })(),
-      briefInForm: Boolean(document.querySelector('.lab-brief-composer .lab-brief-disclosure')),
-      briefGap: document.querySelector('.lab-brief-disclosure') && document.querySelector('.ai-prompt-box__action') ? round(document.querySelector('.lab-brief-disclosure').getBoundingClientRect().top - document.querySelector('.ai-prompt-box__action').getBoundingClientRect().bottom) : null,
+      briefInForm: Boolean(document.querySelector('.workspace-brief-composer .workspace-brief-disclosure')),
+      briefGap: document.querySelector('.workspace-brief-disclosure') && document.querySelector('.ai-prompt-box__action') ? round(document.querySelector('.workspace-brief-disclosure').getBoundingClientRect().top - document.querySelector('.ai-prompt-box__action').getBoundingClientRect().bottom) : null,
     } : undefined;
     const surfaceReadability = {
-      text: Object.fromEntries(Object.entries({ authCopy: '.lab-auth-copy', authPrivacy: '.lab-auth-privacy', authProvider: '.lab-auth-provider-note', authLegal: '.lab-auth-legal', save: '.lab-save-indicator', file: '.lab-file-rail li button', inspector: '.lab-inspector-empty p', prompt: '.lab-prompt-composer textarea', promptLabel: '.lab-prompt-label' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
-      controls: Object.fromEntries(Object.entries({ close: '.lab-auth-close', legal: '.lab-auth-legal a', file: '.lab-file-rail li button', mode: '.lab-build-mode-switch button' }).map(([name, selector]) => { const element = document.querySelector(selector); return [name, element ? { width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) } : null]; })),
-      authInput: document.querySelector('.lab-auth-form md-outlined-text-field')?.shadowRoot?.querySelector('input') ? Number.parseFloat(getComputedStyle(document.querySelector('.lab-auth-form md-outlined-text-field').shadowRoot.querySelector('input')).fontSize) : null,
+      text: Object.fromEntries(Object.entries({ authCopy: '.workspace-auth-copy', authPrivacy: '.workspace-auth-privacy', authProvider: '.workspace-auth-provider-note', authLegal: '.workspace-auth-legal', save: '.workspace-save-indicator', file: '.workspace-file-rail li button', inspector: '.workspace-inspector-empty p', prompt: '.workspace-prompt-composer textarea', promptLabel: '.workspace-prompt-label' }).map(([name, selector]) => [name, document.querySelector(selector) ? Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) : null])),
+      controls: Object.fromEntries(Object.entries({ close: '.workspace-auth-close', legal: '.workspace-auth-legal a', file: '.workspace-file-rail li button', mode: '.workspace-build-mode-switch button' }).map(([name, selector]) => { const element = document.querySelector(selector); return [name, element ? { width: round(element.getBoundingClientRect().width), height: round(element.getBoundingClientRect().height) } : null]; })),
+      authInput: document.querySelector('.workspace-auth-form md-outlined-text-field')?.shadowRoot?.querySelector('input') ? Number.parseFloat(getComputedStyle(document.querySelector('.workspace-auth-form md-outlined-text-field').shadowRoot.querySelector('input')).fontSize) : null,
     };
-    const composer = document.querySelector('.lab-prompt-composer');
-    const editor = document.querySelector('.lab-editor-panel');
-    const composerGeometry = composer && editor ? { height: round(composer.getBoundingClientRect().height), editorTop: round(editor.getBoundingClientRect().top), contextOpen: Boolean(document.querySelector('.lab-prompt-context-toggle')?.getAttribute('aria-expanded') === 'true'), contextVisible: Boolean(document.querySelector('.lab-prompt-context') && visible(document.querySelector('.lab-prompt-context'))) } : undefined;
-    const stage = document.querySelector('.lab-preview-stage');
+    const composer = document.querySelector('.workspace-prompt-composer');
+    const editor = document.querySelector('.workspace-editor-panel');
+    const composerGeometry = composer && editor ? { height: round(composer.getBoundingClientRect().height), editorTop: round(editor.getBoundingClientRect().top), contextOpen: Boolean(document.querySelector('.workspace-prompt-context-toggle')?.getAttribute('aria-expanded') === 'true'), contextVisible: Boolean(document.querySelector('.workspace-prompt-context') && visible(document.querySelector('.workspace-prompt-context'))) } : undefined;
+    const stage = document.querySelector('.workspace-preview-stage');
     const frame = stage?.querySelector('iframe');
     const wrapper = stage?.querySelector('.sp-preview');
-    const fit = document.querySelector('.lab-preview-fit');
-    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(getComputedStyle(stage).paddingLeft) + Number.parseFloat(getComputedStyle(stage).paddingRight), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height), inlineHeight: frame.style.height } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') } : undefined;
-    const tablist = document.querySelector('.lab-workspace-tabs');
-    const fileList = document.querySelector('.lab-file-rail ul');
-    const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="lab-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
+    const fit = document.querySelector('.workspace-preview-fit');
+    const previewGeometry = stage ? { stage: { width: round(stage.getBoundingClientRect().width), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(getComputedStyle(stage).paddingLeft) + Number.parseFloat(getComputedStyle(stage).paddingRight), content: stage.clientWidth - Number.parseFloat(getComputedStyle(stage).paddingLeft) - Number.parseFloat(getComputedStyle(stage).paddingRight) }, frame: frame ? { width: round(frame.getBoundingClientRect().width), height: round(frame.getBoundingClientRect().height), inlineHeight: frame.style.height } : null, wrapper: wrapper ? { width: round(wrapper.getBoundingClientRect().width), height: round(wrapper.getBoundingClientRect().height) } : null, fit: fit?.textContent?.trim() || null, mode: fit?.getAttribute('data-mode'), rendered: Number(fit?.getAttribute('data-rendered-width')), viewport: document.querySelector('.workspace-preview-panel')?.getAttribute('data-viewport') } : undefined;
+    const tablist = document.querySelector('.workspace-workspace-tabs');
+    const fileList = document.querySelector('.workspace-file-rail ul');
+    const workspacePanels = tablist ? { active: tablist.querySelector('[aria-selected="true"]')?.textContent.trim(), tabs: [...tablist.querySelectorAll('[role="tab"]')].map((tab) => ({ text: tab.textContent.trim(), selected: tab.getAttribute('aria-selected'), tabIndex: tab.tabIndex, height: round(tab.getBoundingClientRect().height), transition: getComputedStyle(tab).transitionDuration })), visible: [...document.querySelectorAll('[id^="workspace-workspace-panel-"][role="tabpanel"]')].filter(visible).map((panel) => panel.id), fileOverflow: fileList ? getComputedStyle(fileList).overflowX : null, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches } : undefined;
     const standalone = document.querySelector('.chat-panel');
     const standaloneReadability = standalone ? {
       hint: css(document.querySelector('.composer-hint')),
@@ -322,11 +322,11 @@ async function collect(page, state) {
       passes: result.passes.length, incomplete: result.incomplete.map((item) => ({ id: item.id, count: item.nodes.length })),
     };
   }, axeTags);
-  const menu = state.name === 'home' ? await mobileMenu(page, '.lab-landing-header', '.lab-landing-nav') : state.name === 'blog' ? await mobileMenu(page, '.lab-legal-header', '.lab-public-nav') : undefined;
+  const menu = state.name === 'home' ? await mobileMenu(page, '.workspace-landing-header', '.workspace-landing-nav') : state.name === 'blog' ? await mobileMenu(page, '.workspace-legal-header', '.workspace-public-nav') : undefined;
   let authFocus;
   if (state.name === 'login' || state.name === 'signup') {
-    const active = () => page.evaluate(() => { const element = document.activeElement; return { tag: element?.tagName, name: element?.getAttribute('name'), href: element?.getAttribute('href'), close: element?.classList.contains('lab-auth-close'), inside: Boolean(element?.closest('.lab-auth-dialog')) }; });
-    await page.locator('.lab-auth-close').focus();
+    const active = () => page.evaluate(() => { const element = document.activeElement; return { tag: element?.tagName, name: element?.getAttribute('name'), href: element?.getAttribute('href'), close: element?.classList.contains('workspace-auth-close'), inside: Boolean(element?.closest('.workspace-auth-dialog')) }; });
+    await page.locator('.workspace-auth-close').focus();
     const initial = await active();
     await page.keyboard.press('Shift+Tab');
     const backward = await active();
@@ -356,7 +356,7 @@ async function collect(page, state) {
     const heading = page.getByRole('heading', { name: 'Your projects' });
     await jump.focus();
     await page.keyboard.press('Enter');
-    dashboardProjects = await heading.evaluate((element) => { const header = document.querySelector('.lab-home-header'); const link = document.querySelector('.lab-projects-jump'); return { target: document.activeElement?.id, hash: location.hash, top: element.getBoundingClientRect().top, headerBottom: header.getBoundingClientRect().bottom, linkHeight: link.getBoundingClientRect().height, linkText: link.textContent.trim(), actions: [...element.closest('.lab-home-content').querySelectorAll('.lab-project-card-actions button')].map((button) => button.textContent.trim()), capability: Boolean(document.querySelector('.lab-capability-status--available')) }; });
+    dashboardProjects = await heading.evaluate((element) => { const header = document.querySelector('.workspace-home-header'); const link = document.querySelector('.workspace-projects-jump'); return { target: document.activeElement?.id, hash: location.hash, top: element.getBoundingClientRect().top, headerBottom: header.getBoundingClientRect().bottom, linkHeight: link.getBoundingClientRect().height, linkText: link.textContent.trim(), actions: [...element.closest('.workspace-home-content').querySelectorAll('.workspace-project-card-actions button')].map((button) => button.textContent.trim()), capability: Boolean(document.querySelector('.workspace-capability-status--available')) }; });
     if (screenshots && (state.width === 1440 || state.width === 390)) await page.screenshot({ path: path.join(output, `dashboard-projects-${state.width}.png`), animations: 'disabled', timeout: 15000 });
   }
   const dashboardLink = state.name === 'dashboard' ? await page.getByRole('link', { name: 'Conversation demo' }).evaluate((element) => { element.focus(); const style = getComputedStyle(element); return { href: element.getAttribute('href'), tabIndex: element.tabIndex, outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, focused: document.activeElement === element }; }) : undefined;
@@ -371,9 +371,9 @@ async function collect(page, state) {
     await contextToggle.focus();
     await page.keyboard.press('Enter');
     await page.getByRole('checkbox', { name: 'App.js' }).waitFor();
-    await page.locator('#lab-prompt-attachments').setInputFiles({ name: 'unsupported.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+    await page.locator('#workspace-prompt-attachments').setInputFiles({ name: 'unsupported.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
     await page.locator('.ai-prompt-box__error').waitFor();
-    promptError = await page.locator('.ai-prompt-box__error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.lab-prompt-composer')).backgroundColor }));
+    promptError = await page.locator('.ai-prompt-box__error').evaluate((element) => ({ text: element.textContent, role: element.getAttribute('role'), color: getComputedStyle(element).color, background: getComputedStyle(element.closest('.workspace-prompt-composer')).backgroundColor }));
     if (state.width <= 900) {
       const editor = page.getByRole('tab', { name: 'Editor' });
       const preview = page.getByRole('tab', { name: 'Preview' });
@@ -398,9 +398,9 @@ async function collect(page, state) {
     for (const [viewport, label] of [['phone', 'Phone 390×844'], ['tablet', 'Tablet 768×1024'], ['desktop', 'Desktop 1440×900']]) {
       await page.getByRole('button', { name: label }).click();
       await simulateSandpackAutoHeight(page);
-      await page.waitForFunction(({ key, dimensions }) => { const fit = document.querySelector('.lab-preview-fit'); return document.querySelector('.lab-preview-panel')?.getAttribute('data-viewport') === key && fit?.getAttribute('data-mode') && fit.textContent.includes(dimensions); }, { key: viewport, dimensions: label.split(' ')[1] });
+      await page.waitForFunction(({ key, dimensions }) => { const fit = document.querySelector('.workspace-preview-fit'); return document.querySelector('.workspace-preview-panel')?.getAttribute('data-viewport') === key && fit?.getAttribute('data-mode') && fit.textContent.includes(dimensions); }, { key: viewport, dimensions: label.split(' ')[1] });
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      previewFits.push(await page.locator('.lab-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.lab-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.lab-preview-fit'); const style = getComputedStyle(stage); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight), wrapper: stage.querySelector('.sp-preview')?.getBoundingClientRect().width, frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, inlineHeight: frame.style.height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
+      previewFits.push(await page.locator('.workspace-preview-panel').evaluate((panel) => { const stage = panel.querySelector('.workspace-preview-stage'); const frame = stage.querySelector('iframe'); const fit = panel.querySelector('.workspace-preview-fit'); const style = getComputedStyle(stage); return { viewport: panel.getAttribute('data-viewport'), content: stage.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight), client: stage.clientWidth, offset: stage.offsetWidth, scroll: stage.scrollWidth, padding: Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight), wrapper: stage.querySelector('.sp-preview')?.getBoundingClientRect().width, frame: frame.getBoundingClientRect().width, height: frame.getBoundingClientRect().height, inlineHeight: frame.style.height, mode: fit.getAttribute('data-mode'), rendered: Number(fit.getAttribute('data-rendered-width')), text: fit.textContent.trim() }; }));
     }
   }
   const navigation = state.name === 'navigation' ? await collectNavigation(page, state, base, newContext) : undefined;
@@ -516,9 +516,9 @@ if (gate) {
     if (result.name === 'dashboard' && (result.skipLink?.target !== 'main-content' || result.skipLink?.hash !== '#main-content')) failures.push(`${result.name} ${result.width}: skip link did not focus main`);
     if (result.name === 'dashboard') {
       const projects = result.dashboardProjects;
-      if (projects?.target !== 'lab-projects' || projects.hash !== '#lab-projects' || projects.top < projects.headerBottom || projects.linkHeight < 44 || projects.linkText !== 'Jump to your projects' || projects.actions.join(',') !== 'Remix,Export ZIP' || !projects.capability) failures.push(`${result.name} ${result.width}: dashboard project jump did not focus and expose projects`);
+      if (projects?.target !== 'workspace-projects' || projects.hash !== '#workspace-projects' || projects.top < projects.headerBottom || projects.linkHeight < 44 || projects.linkText !== 'Jump to your projects' || projects.actions.join(',') !== 'Remix,Export ZIP' || !projects.capability) failures.push(`${result.name} ${result.width}: dashboard project jump did not focus and expose projects`);
     }
-    if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'lab-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
+    if (result.name === 'history' && (!result.historyFocus?.headingFocused || result.historyFocus.expanded !== 'true' || result.historyFocus.controls !== 'workspace-project-history' || !result.historyFocus.triggerFocused || result.historyFocus.collapsed !== 'false' || !result.historyFocus.hidden)) failures.push(`${result.name} ${result.width}: history disclosure did not move or restore focus`);
     if (result.name === 'history') {
       const position = result.historyFocus?.headingPosition;
       if (!position || position.top < Math.max(0, position.headerBottom) || position.bottom > position.viewportHeight) failures.push(`${result.name} ${result.width}: history heading is obscured by the sticky header or outside the viewport`);
@@ -541,7 +541,7 @@ if (gate) {
       if (result.width > 900 && (!preview?.frame || preview.mode !== 'fitted' || preview.rendered !== Math.min(1440, preview.stage.content) || Math.abs(preview.frame.width - preview.rendered) > 1 || preview.frame.height !== 900)) failures.push(`${result.name} ${result.width}: default preview fit does not match its frame; ${JSON.stringify(preview)}`);
       if (result.name === 'workspace' && result.width <= 900) {
         const panels = result.workspacePanels;
-        if (panels?.active !== 'Editor' || panels.visible.join(',') !== 'lab-workspace-panel-editor' || panels.tabs.length !== 3 || panels.tabs.some((tab) => tab.height < 44 || tab.transition !== '0s') || !panels.reduced || panels.fileOverflow !== 'auto') failures.push(`${result.name} ${result.width}: narrow workspace panels or file rail are not accessible`);
+        if (panels?.active !== 'Editor' || panels.visible.join(',') !== 'workspace-workspace-panel-editor' || panels.tabs.length !== 3 || panels.tabs.some((tab) => tab.height < 44 || tab.transition !== '0s') || !panels.reduced || panels.fileOverflow !== 'auto') failures.push(`${result.name} ${result.width}: narrow workspace panels or file rail are not accessible`);
         if (!result.panelNavigation || Object.values(result.panelNavigation).some((value) => !value)) failures.push(`${result.name} ${result.width}: narrow panel keyboard navigation failed`);
       }
       if (result.name === 'workspace') {

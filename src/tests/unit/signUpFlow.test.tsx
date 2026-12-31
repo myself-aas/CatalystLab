@@ -11,7 +11,7 @@ function setField(name: string, value: string) {
 }
 
 function submitForm() {
-  fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+  fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
 }
 
 function Harness({ onSubmitPassword, onProvider, ...props }: Partial<SignUpFlowProps>) {

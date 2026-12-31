@@ -58,7 +58,7 @@ export default function App() {
       <section className="hero" data-workspace-node="hero">
         <div className="hero-copy">
           <p className="eyebrow">Independent digital studio</p>
-          <h1 data-lab-text="hero-title">Build a little<br />more boldly.</h1>
+          <h1 data-workspace-text="hero-title">Build a little<br />more boldly.</h1>
           <p className="hero-description">A thoughtful online home for ideas that deserve to be seen.</p>
           <a className="preview-cta" data-workspace-node="call-to-action" href="#work">Explore the work <span aria-hidden="true">↗</span></a>
         </div>
@@ -68,7 +68,7 @@ export default function App() {
         <div className="section-heading"><p className="eyebrow">Selected work</p><h2>Ideas, made tangible.</h2></div>
         <article className="feature-card" data-workspace-node="feature-card">
           <div className="feature-image"><span className="feature-shape"></span><span className="feature-stamp">01 — 03</span></div>
-          <div className="feature-copy"><span className="eyebrow">Brand / Digital</span><h3 data-lab-text="feature-title">Small details.<br />Big point of view.</h3><p>A flexible component-led canvas, ready for your first edit.</p></div>
+          <div className="feature-copy"><span className="eyebrow">Brand / Digital</span><h3 data-workspace-text="feature-title">Small details.<br />Big point of view.</h3><p>A flexible component-led canvas, ready for your first edit.</p></div>
         </article>
       </section>
       <footer className="preview-footer" id="contact"><span>Made for what&apos;s next.</span><span>© NORTHSTAR STUDIO</span></footer>
@@ -87,15 +87,15 @@ createRoot(document.getElementById('root')).render(<App />);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   color: rgb(24 29 32);
   background: rgb(246 244 238);
-  --lab-hero-surface: rgb(19 36 44);
-  --lab-hero-padding: 72px;
-  --lab-hero-radius: 24px;
-  --lab-feature-card-surface: rgb(255 255 255);
-  --lab-feature-card-padding: 18px;
-  --lab-feature-card-radius: 22px;
-  --lab-call-to-action-surface: rgb(245 179 1);
-  --lab-call-to-action-padding: 15px;
-  --lab-call-to-action-radius: 999px;
+  --workspace-hero-surface: rgb(19 36 44);
+  --workspace-hero-padding: 72px;
+  --workspace-hero-radius: 24px;
+  --workspace-feature-card-surface: rgb(255 255 255);
+  --workspace-feature-card-padding: 18px;
+  --workspace-feature-card-radius: 22px;
+  --workspace-call-to-action-surface: rgb(245 179 1);
+  --workspace-call-to-action-padding: 15px;
+  --workspace-call-to-action-radius: 999px;
 }
 
 * { box-sizing: border-box; }
@@ -106,12 +106,12 @@ a { color: inherit; }
 .preview-mark { font-size: 13px; letter-spacing: .18em; font-weight: 800; }
 .preview-nav nav { display: flex; gap: 28px; font-size: 13px; }
 .preview-nav a { text-decoration: none; }
-.hero { min-height: 480px; margin-top: 30px; padding: var(--lab-hero-padding); border-radius: var(--lab-hero-radius); color: white; background: var(--lab-hero-surface); display: flex; align-items: center; justify-content: space-between; gap: 36px; overflow: hidden; }
+.hero { min-height: 480px; margin-top: 30px; padding: var(--workspace-hero-padding); border-radius: var(--workspace-hero-radius); color: white; background: var(--workspace-hero-surface); display: flex; align-items: center; justify-content: space-between; gap: 36px; overflow: hidden; }
 .hero-copy { max-width: 470px; }
 .eyebrow { color: rgb(212 165 72); font: 700 10px/1.4 ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
 .hero h1 { margin: 22px 0 18px; font-size: clamp(46px, 7vw, 82px); letter-spacing: -.07em; line-height: .93; }
 .hero-description { max-width: 350px; color: rgb(255 255 255 / 72%); line-height: 1.7; }
-.preview-cta { display: inline-flex; align-items: center; gap: 18px; margin-top: 20px; padding: var(--lab-call-to-action-padding) 21px; border-radius: var(--lab-call-to-action-radius); background: var(--lab-call-to-action-surface); color: rgb(24 29 32); text-decoration: none; font-size: 12px; font-weight: 800; }
+.preview-cta { display: inline-flex; align-items: center; gap: 18px; margin-top: 20px; padding: var(--workspace-call-to-action-padding) 21px; border-radius: var(--workspace-call-to-action-radius); background: var(--workspace-call-to-action-surface); color: rgb(24 29 32); text-decoration: none; font-size: 12px; font-weight: 800; }
 .hero-art { position: relative; width: 300px; aspect-ratio: 1; display: grid; place-items: center; }
 .art-orbit { width: 80%; aspect-ratio: 1; border: 1px solid rgb(255 255 255 / 32%); border-radius: 50%; transform: rotate(-28deg); }
 .art-orbit::before, .art-orbit::after { content: ''; position: absolute; inset: 13%; border: 1px solid rgb(255 255 255 / 22%); border-radius: 50%; }
@@ -125,7 +125,7 @@ a { color: inherit; }
 .section-heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 28px; gap: 24px; }
 .section-heading .eyebrow { margin: 0 0 10px; color: rgb(104 108 101); }
 .section-heading h2 { margin: 0; font-size: clamp(28px, 4vw, 42px); letter-spacing: -.055em; }
-.feature-card { display: grid; grid-template-columns: 1.2fr 1fr; background: var(--lab-feature-card-surface); border-radius: var(--lab-feature-card-radius); padding: var(--lab-feature-card-padding); gap: 35px; }
+.feature-card { display: grid; grid-template-columns: 1.2fr 1fr; background: var(--workspace-feature-card-surface); border-radius: var(--workspace-feature-card-radius); padding: var(--workspace-feature-card-padding); gap: 35px; }
 .feature-image { min-height: 310px; border-radius: 12px; background: linear-gradient(135deg, rgb(219 228 218), rgb(185 202 194)); display: grid; place-items: center; position: relative; overflow: hidden; }
 .feature-shape { width: 38%; aspect-ratio: 1; border-radius: 48% 52% 40% 60%; background: rgb(245 179 1); transform: rotate(-35deg); box-shadow: 45px 25px 0 -10px rgb(19 36 44 / 84%); }
 .feature-stamp { position: absolute; bottom: 18px; left: 18px; color: rgb(24 29 32 / 65%); font: 10px ui-monospace, monospace; }
@@ -139,7 +139,7 @@ body[data-workspace-selecting='true'] [data-workspace-hover='true'] { outline: 2
 @media (max-width: 680px) {
   .portfolio-shell { padding: 0 18px; }
   .preview-nav nav { gap: 13px; font-size: 11px; }
-  .hero { padding: max(0px, calc(var(--lab-hero-padding) - 34px)) 26px; min-height: 430px; }
+  .hero { padding: max(0px, calc(var(--workspace-hero-padding) - 34px)) 26px; min-height: 430px; }
   .hero-art { width: 120px; position: absolute; opacity: .35; right: 20px; top: 160px; }
   .hero { position: relative; }
   .feature-card { grid-template-columns: 1fr; gap: 10px; }
@@ -150,7 +150,7 @@ body[data-workspace-selecting='true'] [data-workspace-hover='true'] { outline: 2
 `,
 };
 
-const INSPECTOR_VARIABLE = /^--lab-(?:hero|feature-card|call-to-action)-(?:surface|padding|radius)$/;
+const INSPECTOR_VARIABLE = /^--workspace-(?:hero|feature-card|call-to-action)-(?:surface|padding|radius)$/;
 
 export function cssVariableValue(source: string, name: string): string | undefined {
   if (!INSPECTOR_VARIABLE.test(name)) return undefined;

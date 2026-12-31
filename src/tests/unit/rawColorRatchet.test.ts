@@ -15,7 +15,7 @@ describe('raw color ratchet', () => {
       --app-foreground: rgb(1 2 3);
       --chart-accent: hsl(20 40% 50%);
       --landing-ink: ${hex('20231f')};
-      --lab-muted: ${hex('9aa4bd')};
+      --workspace-muted: ${hex('9aa4bd')};
       --capability-accent: red;
       --chatcn-bg: oklch(1 0 0);
       --md-sys-color-primary: ${hex('abc')};

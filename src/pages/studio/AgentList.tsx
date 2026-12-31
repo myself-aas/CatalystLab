@@ -61,7 +61,7 @@ export function AgentList({ user }: { user: User }) {
 
   return (
     <>
-      <section className="lab-home-intro studio-intro">
+      <section className="workspace-home-intro studio-intro">
         <div>
           <p className="kicker kicker--amber">Agent studio · Simulation</p>
           <h1 className="type-heading-1">Agents you can<br />run safely.</h1>
@@ -69,7 +69,7 @@ export function AgentList({ user }: { user: User }) {
         </div>
       </section>
 
-      {pageError && <p className="lab-home-error" role="alert">{pageError}</p>}
+      {pageError && <p className="workspace-home-error" role="alert">{pageError}</p>}
 
       <section aria-label="Agent templates">
         <div className="studio-section-heading">
@@ -78,8 +78,8 @@ export function AgentList({ user }: { user: User }) {
         </div>
         <div className="studio-template-grid">
           {AGENT_TEMPLATES.map((template) => (
-            <article key={template.id} className="lab-template-card studio-template-card">
-              <span className="lab-template-card-kicker">{template.category.toUpperCase()}</span>
+            <article key={template.id} className="workspace-template-card studio-template-card">
+              <span className="workspace-template-card-kicker">{template.category.toUpperCase()}</span>
               <h3>{template.title}</h3>
               <p>{template.summary}</p>
               <p className="studio-template-scopes">Scopes: {templateScopes(template)}</p>
@@ -108,7 +108,7 @@ export function AgentList({ user }: { user: User }) {
       {isLoading ? (
         <p className="studio-loading-copy" role="status">Loading agents…</p>
       ) : error ? (
-        <div className="lab-empty-state">
+        <div className="workspace-empty-state">
           <AppIcon name="cloud_off" />
           <h3>Agents aren&apos;t available yet</h3>
           <p>{error instanceof Error ? error.message : 'Agents could not be loaded.'}</p>
@@ -144,7 +144,7 @@ export function AgentList({ user }: { user: User }) {
           ))}
         </div>
       ) : (
-        <div className="lab-empty-state">
+        <div className="workspace-empty-state">
           <AppIcon name="hub" />
           <h3>No agents yet.</h3>
           <p>Start from a template above, then shape the workflow and run a simulation.</p>

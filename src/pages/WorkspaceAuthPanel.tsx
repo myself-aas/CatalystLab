@@ -486,23 +486,23 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
   // views keep their focused forms below it. Standalone pages center the card on the
   // paper canvas; the landing page shows the same card in a modal overlay.
   const authAlert = error ? (
-    <p className="lab-auth-error" role="alert">{error} {['user_already_exists', 'email_exists'].includes(errorKind) && <Link to="/login" state={modeState()}>Sign in instead</Link>}</p>
+    <p className="workspace-auth-error" role="alert">{error} {['user_already_exists', 'email_exists'].includes(errorKind) && <Link to="/login" state={modeState()}>Sign in instead</Link>}</p>
   ) : undefined;
   const authCard = (
-      <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
-        <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><AppIcon name="close" /></button>
-        <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></div>
+      <section ref={dialogRef} className="workspace-auth-card workspace-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-auth-heading" tabIndex={-1}>
+        <button ref={closeButtonRef} className="workspace-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><AppIcon name="close" /></button>
+        <div className="workspace-auth-mark" aria-hidden="true"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></div>
         <p className="kicker kicker--amber">clab / Workspace</p>
 
         {view === 'auth' ? (
           <>
-            {!supabaseEnabled && <p className="lab-auth-error lab-auth-unavailable" id="lab-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
+            {!supabaseEnabled && <p className="workspace-auth-error workspace-auth-unavailable" id="workspace-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
             <SignUpFlow
               mode={mode}
               methods={['email']}
               providers={[
-                { id: 'google', label: 'Google', className: 'lab-auth-google', busy: oauthBusy === 'google' },
-                { id: 'github', label: 'GitHub', className: 'lab-auth-github', icon: <AppIcon name="github" size={18} />, busy: oauthBusy === 'github' },
+                { id: 'google', label: 'Google', className: 'workspace-auth-google', busy: oauthBusy === 'google' },
+                { id: 'github', label: 'GitHub', className: 'workspace-auth-github', icon: <AppIcon name="github" size={18} />, busy: oauthBusy === 'github' },
               ]}
               onProvider={(id) => void submitWithOAuth(id as OAuthProvider)}
               email={email}
@@ -521,9 +521,9 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
               onPasswordFocus={() => fieldFocus('password')}
               onPasswordBlur={() => fieldBlur('password', password)}
               disabled={!supabaseEnabled}
-              unavailableId="lab-auth-unavailable"
+              unavailableId="workspace-auth-unavailable"
               busy={busy}
-              headingId="lab-auth-heading"
+              headingId="workspace-auth-heading"
               headingRef={headingRef}
               onContinueContact={continueFromContact}
               onSubmitPassword={async ({ email: submittedEmail, password: submittedPassword }) => { await submitEmailPassword(submittedEmail, submittedPassword); }}
@@ -539,18 +539,18 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
           </>
         ) : (
           <>
-            <h2 ref={headingRef} id="lab-auth-heading" className="type-heading-2" tabIndex={-1}>{view === 'confirmation' || view === 'reset-sent' ? 'Check your email.' : view === 'reset-request' ? 'Reset your password.' : 'Choose a new password.'}</h2>
-            <p className="lab-auth-copy">{view === 'confirmation' ? 'Open the link in your inbox to verify your address and continue to your workspace.' : view === 'reset-request' ? 'Enter your account email and we’ll send you a link to reset your password.' : view === 'reset-sent' ? 'If an account exists for this address, a reset link has been sent. Open it to choose a new password.' : 'Choose a password you haven’t used here before.'}</p>
+            <h2 ref={headingRef} id="workspace-auth-heading" className="type-heading-2" tabIndex={-1}>{view === 'confirmation' || view === 'reset-sent' ? 'Check your email.' : view === 'reset-request' ? 'Reset your password.' : 'Choose a new password.'}</h2>
+            <p className="workspace-auth-copy">{view === 'confirmation' ? 'Open the link in your inbox to verify your address and continue to your workspace.' : view === 'reset-request' ? 'Enter your account email and we’ll send you a link to reset your password.' : view === 'reset-sent' ? 'If an account exists for this address, a reset link has been sent. Open it to choose a new password.' : 'Choose a password you haven’t used here before.'}</p>
 
-            {!supabaseEnabled && <p className="lab-auth-error lab-auth-unavailable" id="lab-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
+            {!supabaseEnabled && <p className="workspace-auth-error workspace-auth-unavailable" id="workspace-auth-unavailable" role="status">{UNAVAILABLE} <Link to="/contact">Contact support</Link>.</p>}
 
             {(view === 'reset-request' || view === 'reset-update') && (
-              <form className="lab-auth-form" aria-label={view === 'reset-request' ? 'Password reset' : 'Set a new password'} noValidate onSubmit={submit}>
+              <form className="workspace-auth-form" aria-label={view === 'reset-request' ? 'Password reset' : 'Set a new password'} noValidate onSubmit={submit}>
                 {view !== 'reset-update' && (
-                  <div className="lab-auth-field">
+                  <div className="workspace-auth-field">
                     <md-outlined-text-field
                       ref={emailRef}
-                      id="lab-auth-email"
+                      id="workspace-auth-email"
                       label="Email address"
                       name="email"
                       type="email"
@@ -568,14 +568,14 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
                       oninput={(event) => changeField('email', (event.target as AuthTextField).value)}
                     />
                     {fieldErrors.email && <span className="sr-only" aria-hidden="true">{fieldErrors.email.message}</span>}
-                    {suggestion && <p className="lab-auth-suggestion" aria-live="polite">Did you mean <button type="button" onClick={applyEmailSuggestion}>Use {suggestion}</button>?</p>}
+                    {suggestion && <p className="workspace-auth-suggestion" aria-live="polite">Did you mean <button type="button" onClick={applyEmailSuggestion}>Use {suggestion}</button>?</p>}
                   </div>
                 )}
                 {view !== 'reset-request' && (
-                  <div className="lab-auth-field">
+                  <div className="workspace-auth-field">
                     <md-outlined-text-field
                       ref={passwordRef}
-                      id="lab-auth-password"
+                      id="workspace-auth-password"
                       label="New password"
                       name="password"
                       type={passwordVisible ? 'text' : 'password'}
@@ -592,16 +592,16 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
                       onBlur={() => fieldBlur('password', password)}
                       oninput={(event) => changeField('password', (event.target as AuthTextField).value)}
                     >
-                      <button className="lab-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="lab-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
+                      <button className="workspace-auth-password-toggle" type="button" slot="trailing-icon" aria-label={passwordVisible ? 'Hide password' : 'Show password'} aria-controls="workspace-auth-password" aria-pressed={passwordVisible} onMouseDown={(event) => event.preventDefault()} onClick={() => setPasswordVisible((visible) => !visible)}><AppIcon name={passwordVisible ? 'visibility_off' : 'visibility'} /></button>
                     </md-outlined-text-field>
                     {fieldErrors.password && <span className="sr-only" aria-hidden="true">{fieldErrors.password.message}</span>}
                     <span className="sr-only" aria-hidden="true">{PASSWORD_HINT}</span>
                     <PasswordChecklist password={password} />
                   </div>
                 )}
-                {error && <p className="lab-auth-error" role="alert">{error}</p>}
-                {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
-                <div className="lab-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'lab-auth-unavailable' : undefined}>
+                {error && <p className="workspace-auth-error" role="alert">{error}</p>}
+                {notice && <p className="workspace-auth-provider-note" role="status">{notice}</p>}
+                <div className="workspace-auth-submit"><md-filled-button type="submit" disabled={!supabaseEnabled || busy || oauthBusy !== null} aria-describedby={!supabaseEnabled ? 'workspace-auth-unavailable' : undefined}>
                   {busy ? 'Please wait…' : view === 'reset-request' ? 'Send reset link' : 'Update password'}
                   <AppIcon name="arrow_forward" slot="icon" />
                 </md-filled-button></div>
@@ -609,12 +609,12 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
             )}
 
             {(view === 'confirmation' || view === 'reset-sent') && (
-              <div className="lab-auth-check-email">
-                <p className="lab-auth-email-address"><strong>{view === 'confirmation' ? confirmationEmail : email.trim()}</strong></p>
-                <p className="lab-auth-provider-note">Can’t find it? Check your spam or junk folder.</p>
-                {error && <p className="lab-auth-error" role="alert">{error}</p>}
-                {notice && <p className="lab-auth-provider-note" role="status">{notice}</p>}
-                <div className="lab-auth-email-actions">
+              <div className="workspace-auth-check-email">
+                <p className="workspace-auth-email-address"><strong>{view === 'confirmation' ? confirmationEmail : email.trim()}</strong></p>
+                <p className="workspace-auth-provider-note">Can’t find it? Check your spam or junk folder.</p>
+                {error && <p className="workspace-auth-error" role="alert">{error}</p>}
+                {notice && <p className="workspace-auth-provider-note" role="status">{notice}</p>}
+                <div className="workspace-auth-email-actions">
                   <button type="button" disabled={busy || resendCooldown > 0} onClick={() => void resendEmail()}>{busy ? 'Please wait…' : view === 'confirmation' ? 'Resend confirmation email' : 'Resend reset email'}</button>
                   {resendCooldown > 0 && <span>Try again in {resendCooldown}s.</span>}
                   <button type="button" onClick={changeEmail}>Use a different email</button>
@@ -624,45 +624,45 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
           </>
         )}
 
-        {view === 'auth' && <p className="lab-auth-trust"><AppIcon name="shield_lock" /><span>No credit card required.</span></p>}
+        {view === 'auth' && <p className="workspace-auth-trust"><AppIcon name="shield_lock" /><span>No credit card required.</span></p>}
         {view === 'auth' ? (
-          <p className="lab-auth-switch">{mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}<Link to={mode === 'sign-in' ? '/signup' : '/login'} state={modeState()}>{mode === 'sign-in' ? 'Create an account' : 'Sign in'}</Link></p>
+          <p className="workspace-auth-switch">{mode === 'sign-in' ? 'New to the Lab?' : 'Already have an account?'}{' '}<Link to={mode === 'sign-in' ? '/signup' : '/login'} state={modeState()}>{mode === 'sign-in' ? 'Create an account' : 'Sign in'}</Link></p>
         ) : (
-          <p className="lab-auth-switch"><button type="button" onClick={() => void backToSignIn()}>Back to sign in</button></p>
+          <p className="workspace-auth-switch"><button type="button" onClick={() => void backToSignIn()}>Back to sign in</button></p>
         )}
-        <p className="lab-auth-privacy">Projects are private. CodeSandbox Sandpack previews: don&apos;t include secrets.</p>
-        <p className="lab-auth-legal"><Link to="/">Back to workspace</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+        <p className="workspace-auth-privacy">Projects are private. CodeSandbox Sandpack previews: don&apos;t include secrets.</p>
+        <p className="workspace-auth-legal"><Link to="/">Back to workspace</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
   );
 
   return (
-    <div className={`lab-landing${standalone ? ' lab-auth-standalone' : ''}`}>
-      <header className="lab-landing-header">
-        <Link className="lab-brand" to="/">
+    <div className={`workspace-landing${standalone ? ' workspace-auth-standalone' : ''}`}>
+      <header className="workspace-landing-header">
+        <Link className="workspace-brand" to="/">
           <BrandLockup />
         </Link>
-        <nav ref={menu.navRef} id="lab-landing-navigation" className="lab-landing-nav" aria-label="Main navigation" data-open={menu.open} onClick={menu.closeOnLink} inert={menu.mobile && !menu.open ? true : undefined}>
+        <nav ref={menu.navRef} id="workspace-landing-navigation" className="workspace-landing-nav" aria-label="Main navigation" data-open={menu.open} onClick={menu.closeOnLink} inert={menu.mobile && !menu.open ? true : undefined}>
           <a href="#workflow">How it works</a>
           <a href="#starting-points">Starting points</a>
           <Link to="/blog">Guides</Link>
         </nav>
-        <div className="lab-auth-header-actions">
-          <Link className="lab-landing-signin" to="/login" state={{ returnTo: destination }}>
+        <div className="workspace-auth-header-actions">
+          <Link className="workspace-landing-signin" to="/login" state={{ returnTo: destination }}>
             <span>Try now</span>
             <AppIcon name="arrow_forward" />
           </Link>
         </div>
-        <MobileMenuButton controls="lab-landing-navigation" open={menu.open} buttonRef={menu.buttonRef} onClick={menu.toggle} />
+        <MobileMenuButton controls="workspace-landing-navigation" open={menu.open} buttonRef={menu.buttonRef} onClick={menu.toggle} />
       </header>
 
-      <section className="lab-landing-hero" aria-labelledby="landing-title">
-        <div className="lab-landing-copy">
-          <p className="lab-landing-eyebrow"><span />A workspace for ideas in progress</p>
+      <section className="workspace-landing-hero" aria-labelledby="landing-title">
+        <div className="workspace-landing-copy">
+          <p className="workspace-landing-eyebrow"><span />A workspace for ideas in progress</p>
           <h1 id="landing-title">Make the first version<br /><em>feel like yours.</em></h1>
-          <p className="lab-landing-lede">Describe what you want to make, then shape a real React project with code, a live preview, and visual edits in one place.</p>
+          <p className="workspace-landing-lede">Describe what you want to make, then shape a real React project with code, a live preview, and visual edits in one place.</p>
         </div>
 
-        <form className="lab-brief-composer" onSubmit={(event) => event.preventDefault()}>
+        <form className="workspace-brief-composer" onSubmit={(event) => event.preventDefault()}>
           <label htmlFor="project-brief">What are you building?</label>
           <PromptInputBox
             id="project-brief"
@@ -677,20 +677,20 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
             placeholder="A portfolio for a photographer who loves quiet colors…"
             maxLength={1200}
             features={{ attachments: false, voice: false, search: false, think: false, canvas: false }}
-            leadingActions={<span className="lab-brief-chip"><AppIcon name="code" /> React workspace</span>}
+            leadingActions={<span className="workspace-brief-chip"><AppIcon name="code" /> React workspace</span>}
           />
-          <p className="lab-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
+          <p className="workspace-brief-disclosure" id="project-brief-disclosure">Your description is saved in the project README as a brief. It is not automatically generated into code.</p>
         </form>
 
-        <div className="lab-landing-preview" aria-label="Preview of the code and live preview workspace">
-          <div className="lab-preview-topbar">
-            <div className="lab-preview-dots" aria-hidden="true"><i /><i /><i /></div>
+        <div className="workspace-landing-preview" aria-label="Preview of the code and live preview workspace">
+          <div className="workspace-preview-topbar">
+            <div className="workspace-preview-dots" aria-hidden="true"><i /><i /><i /></div>
             <span>untitled-project <b>·</b> React / Sandpack</span>
-            <span className="lab-preview-saved"><i /> Saved</span>
+            <span className="workspace-preview-saved"><i /> Saved</span>
           </div>
-          <div className="lab-preview-body">
-            <div className="lab-preview-code" aria-hidden="true">
-              <div className="lab-preview-file"><AppIcon name="code" /> App.js</div>
+          <div className="workspace-preview-body">
+            <div className="workspace-preview-code" aria-hidden="true">
+              <div className="workspace-preview-file"><AppIcon name="code" /> App.js</div>
               <p><span>01</span><i>import</i> React <i>from</i> <b>'react'</b></p>
               <p><span>02</span></p>
               <p><span>03</span><i>export default function</i> App() {'{'}</p>
@@ -700,38 +700,38 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
               <p><span>07</span> &nbsp;&nbsp;&lt;/<b>main</b>&gt;</p>
               <p><span>08</span> );</p>
             </div>
-            <div className="lab-preview-canvas" aria-hidden="true">
-              <div className="lab-canvas-nav"><b>FIELDNOTES</b><span>STUDIO · 2026</span></div>
-              <div className="lab-canvas-content"><span>INDEPENDENT CREATIVE</span><strong>Ideas take<br />shape here.</strong><i>↗</i></div>
-              <div className="lab-canvas-bottom"><span>DESIGN / CODE / PLAY</span><span>01 — 03</span></div>
-              <span className="lab-canvas-selection" />
+            <div className="workspace-preview-canvas" aria-hidden="true">
+              <div className="workspace-canvas-nav"><b>FIELDNOTES</b><span>STUDIO · 2026</span></div>
+              <div className="workspace-canvas-content"><span>INDEPENDENT CREATIVE</span><strong>Ideas take<br />shape here.</strong><i>↗</i></div>
+              <div className="workspace-canvas-bottom"><span>DESIGN / CODE / PLAY</span><span>01 — 03</span></div>
+              <span className="workspace-canvas-selection" />
             </div>
           </div>
-          <div className="lab-preview-caption"><span><AppIcon name="ads_click" /> Select an element to edit</span><span>Live preview · Autosave</span></div>
+          <div className="workspace-preview-caption"><span><AppIcon name="ads_click" /> Select an element to edit</span><span>Live preview · Autosave</span></div>
         </div>
       </section>
 
-      <section className="lab-landing-workflow" id="workflow" aria-labelledby="workflow-title" tabIndex={-1}>
-        <div className="lab-section-heading">
-          <p className="lab-landing-eyebrow">A clear path from idea to interface</p>
+      <section className="workspace-landing-workflow" id="workflow" aria-labelledby="workflow-title" tabIndex={-1}>
+        <div className="workspace-section-heading">
+          <p className="workspace-landing-eyebrow">A clear path from idea to interface</p>
           <h2 id="workflow-title">Keep the making part simple.</h2>
         </div>
-        <div className="lab-workflow-grid">
+        <div className="workspace-workflow-grid">
           <article><span>01</span><AppIcon name="tune" /><h3>Bring a brief</h3><p>Start with a thought, a sketch in words, or a project you want to explore.</p></article>
           <article><span>02</span><AppIcon name="code" /><h3>Build in the open</h3><p>Edit a working React starter and see each change in an isolated live preview.</p></article>
           <article><span>03</span><AppIcon name="tune" /><h3>Refine as you go</h3><p>Select marked elements, adjust their styles, and keep your revisions saved.</p></article>
         </div>
       </section>
 
-      <section className="lab-landing-starting" id="starting-points" aria-labelledby="starting-title" tabIndex={-1}>
-        <div className="lab-section-heading">
-          <p className="lab-landing-eyebrow">A few places to begin</p>
+      <section className="workspace-landing-starting" id="starting-points" aria-labelledby="starting-title" tabIndex={-1}>
+        <div className="workspace-section-heading">
+          <p className="workspace-landing-eyebrow">A few places to begin</p>
           <h2 id="starting-title">Start with a direction.</h2>
         </div>
-        <div className="lab-example-grid">
+        <div className="workspace-example-grid">
           {WORKSPACE_STARTER_TEMPLATES.map((template, index) => (
-            <button className="lab-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
-              <span className={`lab-example-art lab-example-art--${index + 1}`} aria-hidden="true">
+            <button className="workspace-example-card" key={template.id} type="button" onClick={() => beginBuild(template.brief, template.id)}>
+              <span className={`workspace-example-art workspace-example-art--${index + 1}`} aria-hidden="true">
                 <span className="starter-preview-window">
                   <span className="starter-preview-top"><i /><i /><i /><b>{template.id === 'designer-portfolio' ? 'FIELDNOTES.STUDIO' : template.id === 'team-dashboard' ? 'MONDAY / OVERVIEW' : 'COMMON GROUND'}</b></span>
                   {template.id === 'designer-portfolio' && <span className="starter-portfolio"><b>DESIGNER & ART DIRECTOR</b><strong>Ideas take<br />shape here.</strong><i><i /><i /><i /></i><small>SELECTED WORK — 2025</small></span>}
@@ -739,19 +739,19 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
                   {template.id === 'coffee-launch' && <span className="starter-coffee"><b>GOOD COFFEE, GROWN WITH CARE</b><strong>Make room for<br /><em>better</em> mornings.</strong><i><i>COMMON<br />GROUND</i></i><small>MEET THE FIRST ROAST ↗</small></span>}
                 </span>
               </span>
-              <span className="lab-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="lab-example-description">{template.description}</span>{' '}<span className="lab-example-action">Use this starter <AppIcon name="arrow_forward" /></span></span>
+              <span className="workspace-example-copy"><span>READY-TO-USE TEMPLATE 0{index + 1}</span>{' '}<strong>{template.title}</strong>{' '}<span className="workspace-example-description">{template.description}</span>{' '}<span className="workspace-example-action">Use this starter <AppIcon name="arrow_forward" /></span></span>
             </button>
           ))}
         </div>
       </section>
 
-      <section className="lab-landing-guides" aria-labelledby="landing-guides-title">
-        <div><p className="lab-landing-eyebrow">A little help when you need it</p><h2 id="landing-guides-title">Learn the workbench as you go.</h2><p>Read practical guides for choosing a starter, understanding visual edits and recovering unsaved work. They explain what the current workspace can do and where its limits are.</p></div>
+      <section className="workspace-landing-guides" aria-labelledby="landing-guides-title">
+        <div><p className="workspace-landing-eyebrow">A little help when you need it</p><h2 id="landing-guides-title">Learn the workbench as you go.</h2><p>Read practical guides for choosing a starter, understanding visual edits and recovering unsaved work. They explain what the current workspace can do and where its limits are.</p></div>
         <div><Link to="/blog/first-react-project">Build your first React project <AppIcon name="arrow_forward" /></Link><Link to="/blog/visual-inspector">Edit styles without losing your CSS <AppIcon name="arrow_forward" /></Link><Link to="/blog">Browse all guides <AppIcon name="arrow_forward" /></Link></div>
       </section>
 
       <BeamWordmarkFooter
-        brand={<Link className="lab-brand" to="/"><BrandLockup /></Link>}
+        brand={<Link className="workspace-brand" to="/"><BrandLockup /></Link>}
         description="Private projects · Revisioned autosave · Sandboxed live preview"
         columns={[
           {
@@ -790,7 +790,7 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
       />
 
       {authOpen && (standalone ? authCard : (
-        <div className="lab-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>{authCard}</div>
+        <div className="workspace-auth-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeAuth(); }}>{authCard}</div>
       ))}
     </div>
   );

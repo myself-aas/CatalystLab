@@ -19,7 +19,7 @@ export function applyVisualEdit(files: ProjectFiles, input: VisualEditInput): Pr
     if (!tag || typeof source !== 'string' || !input.value.trim() || input.value.length > 160 || /[<>]/.test(input.value)) {
       throw new Error('Text edit is not supported or contains unsafe content.');
     }
-    const target = new RegExp(`(<${tag}\\b[^>]*data-lab-text=["']${input.nodeId}["'][^>]*>)[\\s\\S]*?(<\\/${tag}>)`);
+    const target = new RegExp(`(<${tag}\\b[^>]*data-workspace-text=["']${input.nodeId}["'][^>]*>)[\\s\\S]*?(<\\/${tag}>)`);
     if (!target.test(source)) throw new Error('Editable text target was not found.');
     return { ...files, '/App.js': source.replace(target, (_match, opening: string, closing: string) => `${opening}${escapeHtml(input.value.trim())}${closing}`) };
   }
@@ -41,7 +41,7 @@ export function applyVisualEdit(files: ProjectFiles, input: VisualEditInput): Pr
     throw new Error('Visual property is not supported.');
   }
   const tokenNode = input.nodeId === 'call-to-action' ? 'call-to-action' : input.nodeId;
-  const variable = `--lab-${tokenNode}-${input.property}`;
+  const variable = `--workspace-${tokenNode}-${input.property}`;
   const nextCss = cssWithVariable(source, variable, value);
   if (nextCss === source && !source.includes(`${variable}: ${value};`)) throw new Error('Design token could not be updated.');
   return { ...files, '/styles.css': nextCss };

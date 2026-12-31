@@ -7,7 +7,7 @@ import { BeamWordmarkFooter } from './ui/beam-wordmark-footer';
 export function BrandLockup() {
   return (
     <>
-      <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
+      <span className="workspace-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
       <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
     </>
   );
@@ -16,17 +16,17 @@ export function BrandLockup() {
 export function PublicHeader() {
   const menu = useMobileMenu();
   return (
-    <header className="lab-legal-header">
-      <Link to="/" className="lab-brand">
+    <header className="workspace-legal-header">
+      <Link to="/" className="workspace-brand">
         <BrandLockup />
       </Link>
-      <nav ref={menu.navRef} id="lab-public-navigation" className="lab-public-nav" aria-label="Public navigation" data-open={menu.open} onClick={menu.closeOnLink} inert={menu.mobile && !menu.open ? true : undefined}>
+      <nav ref={menu.navRef} id="workspace-public-navigation" className="workspace-public-nav" aria-label="Public navigation" data-open={menu.open} onClick={menu.closeOnLink} inert={menu.mobile && !menu.open ? true : undefined}>
         <NavLink to="/blog">Guides</NavLink>
         <NavLink to="/about" end>About</NavLink>
         <NavLink to="/contact" end>Contact</NavLink>
       </nav>
-      <Link to="/" className="lab-legal-back">Back to workspace</Link>
-      <MobileMenuButton controls="lab-public-navigation" open={menu.open} buttonRef={menu.buttonRef} onClick={menu.toggle} />
+      <Link to="/" className="workspace-legal-back">Back to workspace</Link>
+      <MobileMenuButton controls="workspace-public-navigation" open={menu.open} buttonRef={menu.buttonRef} onClick={menu.toggle} />
     </header>
   );
 }
@@ -34,7 +34,7 @@ export function PublicHeader() {
 export function PublicFooter() {
   return (
     <BeamWordmarkFooter
-      brand={<Link to="/" className="lab-brand"><BrandLockup /></Link>}
+      brand={<Link to="/" className="workspace-brand"><BrandLockup /></Link>}
       description="clab Agent Platform · CatalystLab — private React projects with revisioned autosave and sandboxed live previews."
       columns={[
         {

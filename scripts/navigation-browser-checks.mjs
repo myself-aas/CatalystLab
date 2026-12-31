@@ -18,35 +18,35 @@ async function fragment(page, id) {
   await page.locator(`#${id}`).waitFor();
   await page.waitForFunction((target) => {
     const element = document.getElementById(target);
-    const header = document.querySelector('.lab-landing-header');
+    const header = document.querySelector('.workspace-landing-header');
     return element === document.activeElement && element.getBoundingClientRect().top >= header.getBoundingClientRect().bottom - 2 && scrollY > 0;
   }, id, { timeout: 2000 }).catch(() => {});
   return page.locator(`#${id}`).evaluate((element) => ({
     focused: document.activeElement === element,
     top: element.getBoundingClientRect().top,
-    header: document.querySelector('.lab-landing-header').getBoundingClientRect().bottom,
+    header: document.querySelector('.workspace-landing-header').getBoundingClientRect().bottom,
     scroll: scrollY,
     hash: location.hash,
   }));
 }
 
 async function openHeaderMenu(page, selector) {
-  const button = page.locator(`${selector} .lab-mobile-menu-toggle`);
+  const button = page.locator(`${selector} .workspace-mobile-menu-toggle`);
   if (await button.isVisible() && await button.getAttribute('aria-expanded') === 'false') await button.click();
 }
 
 async function publicNavigation(page, base) {
   await page.getByRole('heading', { name: landing }).waitFor();
-  await openHeaderMenu(page, '.lab-landing-header');
-  await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
+  await openHeaderMenu(page, '.workspace-landing-header');
+  await page.locator('.workspace-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: guides }).waitFor();
   const guidesFocus = await headingFocus(page);
-  const guidesCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
+  const guidesCurrent = await page.locator('.workspace-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
   await page.evaluate(() => window.scrollTo({ top: 250, behavior: 'instant' }));
   await page.waitForFunction(() => scrollY === 250);
   const scrollBefore = await page.evaluate(() => scrollY);
-  await openHeaderMenu(page, '.lab-legal-header');
-  await page.locator('.lab-public-nav').getByRole('link', { name: 'About' }).click();
+  await openHeaderMenu(page, '.workspace-legal-header');
+  await page.locator('.workspace-public-nav').getByRole('link', { name: 'About' }).click();
   await page.getByRole('heading', { name: about }).waitFor();
   const aboutFocus = await headingFocus(page);
   await page.locator('.beam-wordmark-footer').getByRole('link', { name: 'Privacy' }).click();
@@ -61,8 +61,8 @@ async function publicNavigation(page, base) {
   await page.waitForFunction(() => scrollY === 250, null, { timeout: 2000 }).catch(() => {});
   const scrollBack = await page.evaluate(() => scrollY);
   await go(page, base, '/blog/first-react-project');
-  await page.locator('.lab-public-article h1').waitFor();
-  const articleCurrent = await page.locator('.lab-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
+  await page.locator('.workspace-public-article h1').waitFor();
+  const articleCurrent = await page.locator('.workspace-public-nav a[aria-current="page"], .beam-wordmark-footer a[aria-current="page"]').allTextContents();
   return { guidesFocus, aboutFocus, privacyFocus, backFocus, guidesCurrent, privacyCurrent, articleCurrent, scrollBefore, scrollBack };
 }
 
@@ -79,8 +79,8 @@ async function landingNavigation(page, base) {
   await go(page, 'about:blank', '');
   await go(page, base, '/');
   await page.getByRole('heading', { name: landing }).waitFor();
-  await openHeaderMenu(page, '.lab-landing-header');
-  await page.locator('.lab-landing-nav').getByRole('link', { name: 'How it works' }).click();
+  await openHeaderMenu(page, '.workspace-landing-header');
+  await page.locator('.workspace-landing-nav').getByRole('link', { name: 'How it works' }).click();
   fragments.clicked = await fragment(page, 'workflow');
   await page.goBack();
   await page.waitForURL((url) => url.pathname === '/' && !url.hash);
@@ -89,12 +89,12 @@ async function landingNavigation(page, base) {
   await page.goForward();
   await page.waitForURL((url) => url.hash === '#workflow');
   fragments.forward = await fragment(page, 'workflow');
-  await page.locator('.lab-landing-header .lab-brand').click();
+  await page.locator('.workspace-landing-header .workspace-brand').click();
   await page.waitForFunction(() => !location.hash && scrollY === 0, null, { timeout: 2000 }).catch(() => {});
   const brandFromFragment = await page.evaluate(() => ({ hash: location.hash, scroll: scrollY }));
   await page.locator('#project-brief').fill('Unsaved navigation draft');
   await page.evaluate(() => { window.__navigationAuditMarker = 'same document'; });
-  await page.locator('.lab-landing-header .lab-brand').click();
+  await page.locator('.workspace-landing-header .workspace-brand').click();
   const brand = await page.evaluate(() => ({ brief: document.querySelector('#project-brief').value, marker: window.__navigationAuditMarker ?? null }));
   return { fragments, back, brandFromFragment, brand };
 }
@@ -103,17 +103,17 @@ async function casing(page, base) {
   const response = await go(page, base, '/SIGNUP?source=navigation#main-content');
   await page.getByRole('dialog').waitFor();
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const signup = await page.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, title: document.querySelector('.lab-auth-dialog h2')?.textContent, chrome: Boolean(document.querySelector('.lab-legal-header')), focus: document.activeElement === document.querySelector('.lab-auth-close') }));
+  const signup = await page.evaluate(() => ({ path: location.pathname, search: location.search, hash: location.hash, title: document.querySelector('.workspace-auth-dialog h2')?.textContent, chrome: Boolean(document.querySelector('.workspace-legal-header')), focus: document.activeElement === document.querySelector('.workspace-auth-close') }));
   const nested = await go(page, base, '/workspace/id/extra');
   await page.getByRole('heading', { name: 'This canvas is empty.' }).waitFor();
-  const unknown = await page.evaluate(() => ({ header: Boolean(document.querySelector('.lab-legal-header')), footer: Boolean(document.querySelector('.beam-wordmark-footer')) }));
+  const unknown = await page.evaluate(() => ({ header: Boolean(document.querySelector('.workspace-legal-header')), footer: Boolean(document.querySelector('.beam-wordmark-footer')) }));
   return { status: response?.status(), signup, nestedStatus: nested?.status(), unknown };
 }
 
 async function guestProject(page, base) {
   await go(page, base, '/workspace/audit-project');
   await page.getByRole('heading', { name: landing }).waitFor();
-  const account = page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' });
+  const account = page.locator('.workspace-landing-header').getByRole('link', { name: 'Try now' });
   await account.focus();
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Tab');
@@ -142,11 +142,11 @@ async function guestProject(page, base) {
   await page.getByRole('dialog').getByRole('link', { name: 'Sign in' }).click();
   await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
   await page.locator('md-outlined-text-field[name=email]').evaluate((element) => { element.value = 'audit@example.test'; element.dispatchEvent(new Event('input', { bubbles: true })); });
-  await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
+  await page.locator('.workspace-auth-form').evaluate((form) => form.requestSubmit());
   await page.locator('md-outlined-text-field[name=password]').waitFor();
   await page.locator('md-outlined-text-field[name=password]').evaluate((element) => { element.value = 'password123'; element.dispatchEvent(new Event('input', { bubbles: true })); });
-  await page.locator('.lab-auth-form').evaluate((form) => form.requestSubmit());
-  await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
+  await page.locator('.workspace-auth-form').evaluate((form) => form.requestSubmit());
+  await page.locator('.workspace-workspace').waitFor({ timeout: 15000 });
   return { header: { focus: headerFocus, login: headerLogin, signup: headerSignup, signin: headerSignin, close: headerClose }, start, close, authenticated: new URL(page.url()).pathname };
 }
 
@@ -161,7 +161,7 @@ async function googleAuth(state, base, newContext) {
         if (deepLink) {
           await go(page, base, '/workspace/audit-project');
           await page.getByRole('heading', { name: landing }).waitFor();
-          await page.locator('.lab-landing-header').getByRole('link', { name: 'Try now' }).click();
+          await page.locator('.workspace-landing-header').getByRole('link', { name: 'Try now' }).click();
           await page.getByRole('heading', { name: 'Welcome back.' }).waitFor();
           if (name === 'signup') await page.getByRole('dialog').getByRole('link', { name: 'Create an account' }).click();
           await page.getByRole('dialog').waitFor();
@@ -169,8 +169,8 @@ async function googleAuth(state, base, newContext) {
           await go(page, base, route);
         }
         await page.getByRole('button', { name: 'Continue with Google' }).click();
-        if (deepLink) await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
-        else await page.locator('.lab-template-gallery').waitFor({ timeout: 15000 });
+        if (deepLink) await page.locator('.workspace-workspace').waitFor({ timeout: 15000 });
+        else await page.locator('.workspace-template-gallery').waitFor({ timeout: 15000 });
         results[mode][name] = new URL(page.url()).pathname;
       } finally { await context.close(); }
     }
@@ -183,25 +183,25 @@ async function projectHistory(context, base) {
   await go(page, base, '/about');
   await page.getByRole('heading', { name: about }).waitFor();
   await go(page, base, '/workspace');
-  await page.locator('.lab-template-gallery').waitFor();
+  await page.locator('.workspace-template-gallery').waitFor();
   await page.evaluate(() => { window.__navigationAuditMarker = 'same document'; });
-  await page.locator('.lab-home-header .lab-brand').click();
-  const brand = await page.evaluate(() => ({ marker: window.__navigationAuditMarker ?? null, href: document.querySelector('.lab-home-header .lab-brand')?.getAttribute('href') }));
-  const card = await page.locator('.lab-project-card').evaluate((element) => ({ tag: element.tagName, href: element.getAttribute('href') }));
-  await page.locator('.lab-project-card').click();
-  await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
-  const projectFocus = await headingFocus(page, '.lab-workspace h1');
+  await page.locator('.workspace-home-header .workspace-brand').click();
+  const brand = await page.evaluate(() => ({ marker: window.__navigationAuditMarker ?? null, href: document.querySelector('.workspace-home-header .workspace-brand')?.getAttribute('href') }));
+  const card = await page.locator('.workspace-project-card').evaluate((element) => ({ tag: element.tagName, href: element.getAttribute('href') }));
+  await page.locator('.workspace-project-card').click();
+  await page.locator('.workspace-workspace').waitFor({ timeout: 15000 });
+  const projectFocus = await headingFocus(page, '.workspace-workspace h1');
   await page.locator('md-outlined-button').filter({ hasText: 'Projects' }).click();
-  await page.locator('.lab-template-gallery').waitFor();
-  const dashboardFocus = await headingFocus(page, '.lab-home h1');
+  await page.locator('.workspace-template-gallery').waitFor();
+  const dashboardFocus = await headingFocus(page, '.workspace-home h1');
   const closed = new URL(page.url()).pathname;
   await page.goBack();
   await page.getByRole('heading', { name: about }).waitFor();
   const back = new URL(page.url()).pathname;
   await go(page, base, '/workspace/audit-project');
-  await page.locator('.lab-workspace').waitFor({ timeout: 15000 });
+  await page.locator('.workspace-workspace').waitFor({ timeout: 15000 });
   await page.locator('md-outlined-button').filter({ hasText: 'Projects' }).click();
-  await page.locator('.lab-template-gallery').waitFor();
+  await page.locator('.workspace-template-gallery').waitFor();
   const directClosed = new URL(page.url()).pathname;
   await page.goBack();
   await page.getByRole('heading', { name: about }).waitFor();
@@ -213,8 +213,8 @@ async function routeRecovery(context, base) {
   await go(page, base, '/');
   await page.getByRole('heading', { name: landing }).waitFor();
   await page.route(/\/src\/pages\/PublicPages\.tsx(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'throw new Error("navigation audit simulated route failure"); export const BlogPage=()=>null; export const BlogArticlePage=()=>null; export const AboutPage=()=>null; export const ContactPage=()=>null;' }));
-  await openHeaderMenu(page, '.lab-landing-header');
-  await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
+  await openHeaderMenu(page, '.workspace-landing-header');
+  await page.locator('.workspace-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: 'This page hit a snag' }).waitFor();
   await page.getByRole('link', { name: 'Back to Agent Platform' }).click();
   await page.getByRole('heading', { name: landing }).waitFor();

@@ -206,24 +206,24 @@ export function WorkspacePage() {
   }
 
   if (!supabaseReady) {
-    return <div className="lab-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
+    return <div className="workspace-loading" role="status"><BrandSplashMark /><p>Opening your workspace…</p></div>;
   }
 
   if (!supabaseUser) return <WorkspaceAuthPanel returnTo={projectId ? `/workspace/${encodeURIComponent(projectId)}` : '/workspace'} />;
 
   if (projectId) {
-    if (projectLoading) return <div className="lab-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
+    if (projectLoading) return <div className="workspace-loading" role="status"><h1 className="sr-only">Project workspace</h1><BrandSplashMark /><p>Loading project…</p></div>;
     if (!project) {
       return (
-        <div className="lab-loading lab-loading-error">
+        <div className="workspace-loading workspace-loading-error">
           <h1 className="sr-only">Project workspace</h1>
           <p role="alert">{projectError instanceof Error ? projectError.message : 'Project not found or unavailable.'}</p>
-          <button type="button" className="lab-button-link" onClick={returnToProjects}>Back to projects</button>
+          <button type="button" className="workspace-button-link" onClick={returnToProjects}>Back to projects</button>
         </div>
       );
     }
     return (
-      <Suspense fallback={<div className="lab-loading" role="status"><p>Opening the editor…</p></div>}>
+      <Suspense fallback={<div className="workspace-loading" role="status"><p>Opening the editor…</p></div>}>
         <ProjectEditor
           key={`${owner}:${project.id}`}
           owner={supabaseUser.id}
@@ -238,37 +238,37 @@ export function WorkspacePage() {
 
   const projects = projectList?.projects ?? [];
   return (
-    <div className="lab-home">
-      <header className="lab-home-header">
-        <Link className="lab-brand" to="/workspace">
-          <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
+    <div className="workspace-home">
+      <header className="workspace-home-header">
+        <Link className="workspace-brand" to="/workspace">
+          <span className="workspace-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
           <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
         </Link>
-        <div className="lab-home-user">
-          {agentCapabilities && <Link className="lab-home-agents-link" to="/studio">Agents</Link>}
+        <div className="workspace-home-user">
+          {agentCapabilities && <Link className="workspace-home-agents-link" to="/studio">Agents</Link>}
           <span>{[supabaseUser.user_metadata?.full_name, supabaseUser.user_metadata?.name, supabaseUser.user_metadata?.display_name, supabaseUser.email].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
         </div>
       </header>
-      <section className="lab-home-content">
-        <div className="lab-home-intro">
+      <section className="workspace-home-content">
+        <div className="workspace-home-intro">
           <div>
             <p className="kicker kicker--amber">Your creative workbench</p>
             <h1 className="type-heading-1">Make something<br />worth keeping.</h1>
             <p className="lede">Start with a React canvas. Edit code, select elements in the preview, and your work saves as you go.</p>
-            <a className="lab-projects-jump" href="#lab-projects">Jump to your projects <AppIcon name="arrow_forward" /></a>
+            <a className="workspace-projects-jump" href="#workspace-projects">Jump to your projects <AppIcon name="arrow_forward" /></a>
           </div>
-          <div className="lab-home-visual" aria-hidden="true"><span className="lab-visual-orbit lab-visual-orbit--one" /><span className="lab-visual-orbit lab-visual-orbit--two" /><span className="lab-visual-dot" /><span className="lab-visual-caption">IDEAS → INTERFACES</span></div>
+          <div className="workspace-home-visual" aria-hidden="true"><span className="workspace-visual-orbit workspace-visual-orbit--one" /><span className="workspace-visual-orbit workspace-visual-orbit--two" /><span className="workspace-visual-dot" /><span className="workspace-visual-caption">IDEAS → INTERFACES</span></div>
         </div>
 
         <CapabilityOverview />
 
-        <section className="lab-template-gallery" aria-label="Starter gallery">
-          <div className="lab-template-gallery-heading"><div><h2 className="type-heading-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
-          <div className="lab-template-gallery-grid">
+        <section className="workspace-template-gallery" aria-label="Starter gallery">
+          <div className="workspace-template-gallery-heading"><div><h2 className="type-heading-2">Start from a starter</h2><p>Each choice opens a private, editable copy.</p></div></div>
+          <div className="workspace-template-gallery-grid">
             {WORKSPACE_STARTER_TEMPLATES.map((template) => (
-              <article key={template.id} className="lab-template-card">
-                <span className="lab-template-card-kicker">REACT + VITE STARTER</span>
+              <article key={template.id} className="workspace-template-card">
+                <span className="workspace-template-card-kicker">REACT + VITE STARTER</span>
                 <h3>{template.title}</h3><p>{template.description}</p>
                 <button type="button" disabled={creating} onClick={() => { setPendingTemplateId(template.id); void createProject('', template.id); }}>Use this starter</button>
               </article>
@@ -276,20 +276,20 @@ export function WorkspacePage() {
           </div>
         </section>
 
-        <section className="lab-reference-section" aria-label="Website reference link">
+        <section className="workspace-reference-section" aria-label="Website reference link">
           <div><h2>Use a website as a reference</h2><p>For designs you own or have permission to use. CatalystLab will not fetch or scrape it.</p></div>
-          <div className="lab-reference-controls">
+          <div className="workspace-reference-controls">
             <input type="url" aria-label="Reference website URL" placeholder="https://example.com" value={referenceDraft} onChange={(event) => setReferenceDraft(event.target.value)} />
             <label><input type="checkbox" checked={ownsReference} onChange={(event) => setOwnsReference(event.target.checked)} /> I own or have permission to use this reference</label>
             <button type="button" disabled={!referenceDraft.trim()} onClick={addReferenceLink}>Add reference</button>
           </div>
-          {referenceUrl && <p className="lab-reference-confirmation">Reference ready for manual review: <a href={referenceUrl} target="_blank" rel="noreferrer noopener">{referenceUrl}</a> · read-only, not fetched</p>}
+          {referenceUrl && <p className="workspace-reference-confirmation">Reference ready for manual review: <a href={referenceUrl} target="_blank" rel="noreferrer noopener">{referenceUrl}</a> · read-only, not fetched</p>}
         </section>
 
-        <div className="lab-projects-heading">
-          <div><h2 id="lab-projects" className="type-heading-2" tabIndex={-1}>Your projects</h2><span>{projects.length} saved</span></div>
-          <div className="lab-project-actions">
-            <label className={`lab-archive-import-button ${creating ? 'is-disabled' : ''}`}>
+        <div className="workspace-projects-heading">
+          <div><h2 id="workspace-projects" className="type-heading-2" tabIndex={-1}>Your projects</h2><span>{projects.length} saved</span></div>
+          <div className="workspace-project-actions">
+            <label className={`workspace-archive-import-button ${creating ? 'is-disabled' : ''}`}>
               Import ZIP
               <input type="file" accept=".zip,application/zip" disabled={creating} onChange={(event) => { void importArchive(event.target.files?.[0]); event.currentTarget.value = ''; }} />
             </label>
@@ -299,26 +299,26 @@ export function WorkspacePage() {
           </div>
         </div>
 
-        {pageError && <p className="lab-home-error" role="alert">{pageError}</p>}
+        {pageError && <p className="workspace-home-error" role="alert">{pageError}</p>}
         {listLoading ? (
-          <div className="lab-project-grid" aria-label="Loading projects"><div className="lab-project-skeleton" /><div className="lab-project-skeleton" /></div>
+          <div className="workspace-project-grid" aria-label="Loading projects"><div className="workspace-project-skeleton" /><div className="workspace-project-skeleton" /></div>
         ) : listError ? (
-          <div className="lab-empty-state"><AppIcon name="cloud_off" /><h3>Projects aren&apos;t available yet</h3><p>{listError.message}</p></div>
+          <div className="workspace-empty-state"><AppIcon name="cloud_off" /><h3>Projects aren&apos;t available yet</h3><p>{listError.message}</p></div>
         ) : projects.length ? (
-          <div className="lab-project-grid">
+          <div className="workspace-project-grid">
             {projects.map((item) => (
-              <article key={item.id} className="lab-project-card-shell lab-project-card-wrap">
-                <Link className="lab-project-card" to={`/workspace/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
-                  <span className="lab-project-card-art"><span className="lab-card-art-window"><span /><span /><span /><i /></span><span className="lab-project-card-framework">REACT / SANDPACK</span></span>
-                  <span className="lab-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><AppIcon name="arrow_forward" /></span>
+              <article key={item.id} className="workspace-project-card-shell workspace-project-card-wrap">
+                <Link className="workspace-project-card" to={`/workspace/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
+                  <span className="workspace-project-card-art"><span className="workspace-card-art-window"><span /><span /><span /><i /></span><span className="workspace-project-card-framework">REACT / SANDPACK</span></span>
+                  <span className="workspace-project-card-info"><strong>{item.name}</strong><span>Edited {new Date(item.updatedAt).toLocaleDateString()}</span><AppIcon name="arrow_forward" /></span>
                 </Link>
-                <button type="button" className="lab-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><AppIcon name="delete" /></button>
-                <div className="lab-project-card-actions">
+                <button type="button" className="workspace-project-delete" aria-label={`Delete ${item.name}`} aria-expanded={confirmDeleteId === item.id} onClick={() => setConfirmDeleteId(item.id)}><AppIcon name="delete" /></button>
+                <div className="workspace-project-card-actions">
                   <button type="button" disabled={creating} onClick={() => void remixExistingProject(item.id)}><AppIcon name="copy" /> Remix</button>
                   <button type="button" disabled={creating} onClick={() => void exportExistingProject(item.id)}><AppIcon name="download" /> Export ZIP</button>
                 </div>
                 {confirmDeleteId === item.id && (
-                  <div className="lab-project-delete-confirm" role="group" aria-label={`Confirm deletion of ${item.name}`}>
+                  <div className="workspace-project-delete-confirm" role="group" aria-label={`Confirm deletion of ${item.name}`}>
                     <span>Delete this project permanently?</span>
                     <div><button type="button" onClick={() => setConfirmDeleteId(null)}>Cancel</button><button type="button" disabled={deletingId === item.id} onClick={() => void deleteProject(item.id)}>{deletingId === item.id ? 'Deleting…' : 'Delete project'}</button></div>
                   </div>
@@ -327,22 +327,22 @@ export function WorkspacePage() {
             ))}
           </div>
         ) : (
-          <div className="lab-empty-state">
-            <span className="lab-empty-icon"><AppIcon name="deployed_code" /></span>
+          <div className="workspace-empty-state">
+            <span className="workspace-empty-icon"><AppIcon name="deployed_code" /></span>
             <h3>A clean canvas is waiting.</h3>
             <p>Create your first React project to open the live editor and preview.</p>
             <md-filled-button disabled={creating} onclick={() => void createProject()}><AppIcon name="add" slot="icon" />Create your first project</md-filled-button>
           </div>
         )}
 
-        <section className="lab-roadmap" aria-label="Framework support">
-          <div><span className="lab-roadmap-icon"><AppIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React is live in Sandpack; Next.js and Angular adapters are planned next.</p></div></div>
-          <span className="lab-roadmap-status">IN DEVELOPMENT</span>
+        <section className="workspace-roadmap" aria-label="Framework support">
+          <div><span className="workspace-roadmap-icon"><AppIcon name="hub" /></span><div><strong>One workbench. More frameworks ahead.</strong><p>React is live in Sandpack; Next.js and Angular adapters are planned next.</p></div></div>
+          <span className="workspace-roadmap-status">IN DEVELOPMENT</span>
         </section>
-        <p className="lab-home-note">
+        <p className="workspace-home-note">
           Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation demo</Link>
         </p>
-        <p className="lab-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+        <p className="workspace-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
       </section>
     </div>
   );

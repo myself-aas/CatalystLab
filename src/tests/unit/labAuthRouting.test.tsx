@@ -38,7 +38,7 @@ function input(name: string, value: string) {
 }
 
 function advanceToPassword() {
-  fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+  fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
 }
 
 function LocationProbe() {
@@ -72,7 +72,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
     expect(email).toHaveBeenCalledWith('person@example.com', 'password123');
   });
@@ -84,7 +84,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(await screen.findByRole('heading', { name: 'Check your email.' })).toHaveFocus();
     expect(screen.getByText('person@example.com')).toBeInTheDocument();
     expect(screen.getByText(/spam or junk folder/i)).toBeInTheDocument();
@@ -98,7 +98,7 @@ describe('authentication routing', () => {
     const emailField = document.querySelector<HTMLElement>('[name="email"]')!;
     const emailFocus = vi.spyOn(emailField, 'focus');
     // Contact step: only the email field is shown until it validates.
-    expect(document.querySelectorAll('.lab-auth-form md-outlined-text-field')).toHaveLength(1);
+    expect(document.querySelectorAll('.workspace-auth-form md-outlined-text-field')).toHaveLength(1);
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
     expect(emailField).toHaveAttribute('autocomplete', 'email');
     expect(emailField).toHaveAttribute('inputmode', 'email');
@@ -118,12 +118,12 @@ describe('authentication routing', () => {
     expect(passwordField).toHaveAttribute('minlength', '8');
     expect(passwordField).toHaveAttribute('supporting-text', 'At least 8 characters. A passphrase works well.');
     expect(screen.getByText('At least 8 characters')).toBeInTheDocument();
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(passwordFocus).toHaveBeenCalled();
     expect(passwordField).toHaveAttribute('error-text', 'Enter your password.');
     expect(signup).not.toHaveBeenCalled();
     input('password', 'short');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(passwordField).toHaveAttribute('error-text', 'Use at least 8 characters for your password.');
     expect((passwordField as HTMLElement & { value: string }).value).toBe('short');
   });
@@ -219,7 +219,7 @@ describe('authentication routing', () => {
     signup.mockRejectedValue({ code: 'user_already_exists' });
     renderAuth('/signup');
     const google = screen.getByRole('button', { name: 'Continue with Google' });
-    const form = document.querySelector('form.lab-auth-form')!;
+    const form = document.querySelector('form.workspace-auth-form')!;
     expect(google.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     input('email', 'person@example.com');
     advanceToPassword();
@@ -243,7 +243,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     await screen.findByRole('heading', { name: 'Check your email.' });
     fireEvent.click(screen.getByRole('button', { name: 'Use a different email' }));
     expect(screen.getByRole('heading', { name: 'Let’s make a first version.' })).toBeInTheDocument();
@@ -258,7 +258,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     await screen.findByRole('heading', { name: 'Check your email.' });
     fireEvent.click(screen.getByRole('button', { name: 'Back to sign in' }));
     expect(await screen.findByRole('heading', { name: 'Welcome back.' })).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     await screen.findByRole('heading', { name: 'Check your email.' });
     const resend = screen.getByRole('button', { name: 'Resend confirmation email' });
     expect(resend).toBeEnabled();
@@ -290,7 +290,7 @@ describe('authentication routing', () => {
     expect(screen.getByRole('heading', { name: 'Reset your password.' })).toBeInTheDocument();
     expect(document.querySelector('[name="password"]')).not.toBeInTheDocument();
     expect(document.querySelector('[name="email"]')).toHaveAttribute('value', 'person@example.com');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(await screen.findByRole('heading', { name: 'Check your email.' })).toBeInTheDocument();
     expect(screen.getByText(/if an account exists/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend reset email' })).toBeDisabled();
@@ -305,7 +305,7 @@ describe('authentication routing', () => {
     expect(await screen.findByRole('heading', { name: 'Choose a new password.' })).toBeInTheDocument();
     expect(screen.queryByText('Recovered project')).not.toBeInTheDocument();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(await screen.findByText('Recovered project')).toBeInTheDocument();
     expect(updatePassword).toHaveBeenCalledWith('password123');
   });
@@ -336,7 +336,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed');
     expect(screen.queryByText('Workspace destination')).not.toBeInTheDocument();
   });
@@ -346,7 +346,7 @@ describe('authentication routing', () => {
     input('email', 'person@example.com');
     advanceToPassword();
     input('password', 'password123');
-    fireEvent.submit(document.querySelector('form.lab-auth-form')!);
+    fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
     await waitFor(() => expect(screen.getByText('Workspace destination')).toBeInTheDocument());
     expect(signup).toHaveBeenCalledWith('person@example.com', 'password123', '', '/workspace');
     first.unmount();
