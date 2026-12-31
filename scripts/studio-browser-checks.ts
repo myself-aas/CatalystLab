@@ -508,6 +508,14 @@ async function browserJourney(
   assert.ok(promptAgentId, 'prompt-created editor URL carries the agent id');
   await page.getByRole('button', { name: 'Book hotel Tool step' }).waitFor({ timeout: 20000 });
 
+  // Plan 06: record API requests so the streaming legs can assert the real
+  // wire paths (compile stream + run-events tail) were used end to end.
+  const apiRequests: string[] = [];
+  page.on('request', (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.startsWith('/api/agents/')) apiRequests.push(`${req.method()} ${pathname}`);
+  });
+
   await act(page.getByRole('button', { name: 'Describe a change' }), 'conversation-open');
   await fillText(
     page.getByLabel('Describe the change you want', { exact: true }),
@@ -517,6 +525,11 @@ async function browserJourney(
   await act(page.getByRole('button', { name: 'Propose change' }), 'conversation-propose');
   const proposal = page.getByRole('region', { name: 'Proposed change preview', exact: true });
   await proposal.waitFor({ timeout: 20000 });
+  assert.ok(
+    apiRequests.includes('POST /api/agents/compile/stream'),
+    'conversation compile streamed over POST /compile/stream',
+  );
+  steps.push('conversation-streamed');
   await act(page.getByRole('button', { name: 'Apply proposed change' }), 'conversation-apply');
   await page.getByRole('list', { name: 'Workflow outline' })
     .locator('.studio-node-label', { hasText: 'Approval' })
@@ -826,9 +839,17 @@ async function browserJourney(
   await act(page.getByRole('button', { name: 'Publish', exact: true }), 'confirm-publish');
   await page.getByText(/Version 1 published/).waitFor({ timeout: 15000 });
 
+  // Plan 06: arm the tail expectation before starting the run so the
+  // events/stream request is caught whenever the active-run effect fires.
+  const tailRequest = page.waitForRequest(
+    (req) => new URL(req.url()).pathname.endsWith('/events/stream'),
+    { timeout: 25000 },
+  );
   await act(page.getByRole('button', { name: 'Start run' }), 'start-run');
   const runStatus = page.getByRole('status', { name: /run status/i });
   await runStatus.filter({ hasText: 'Waiting for approval' }).waitFor({ timeout: 25000 });
+  await tailRequest;
+  steps.push('run-tail-streamed');
   await page.getByRole('heading', { name: 'Book hotel' }).waitFor({ timeout: 15000 });
 
   await act(page.getByRole('button', { name: 'Approve' }), 'approve-booking');
