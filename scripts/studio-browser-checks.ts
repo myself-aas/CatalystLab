@@ -460,7 +460,7 @@ function attachRecorder(page: Page): Recorder {
   const recorder: Recorder = { consoleErrors: [], cspViolations: [], pageErrors: [], agentsApiWriteFailures: [], failedAssets: [], styleCreations: [] };
   page.on('console', (message) => {
     const text = message.text();
-    if (text.startsWith('__STYLE_CREATED__') || text.startsWith('__STYLE_ADDED__')) {
+    if (text.startsWith('__STYLE_')) {
       recorder.styleCreations.push(text);
       return;
     }
@@ -1188,34 +1188,62 @@ async function runBrowserVariant(
     // the page realm (ReferenceError: Can't find variable: __name).
     await page.addInitScript(`
       (() => {
-        const describe = (style) => {
+        const describe = (style, where) => {
           const text = (style.textContent || '').replace(/\\s+/g, ' ').slice(0, 160);
           const cls = typeof style.className === 'string' ? style.className : '';
-          console.log('__STYLE_ADDED__ ns=' + style.namespaceURI + ' tag=' + style.tagName + ' id=' + style.id + ' class=' + cls + ' :: ' + text);
+          console.log('__STYLE_ADDED__ where=' + where + ' ns=' + style.namespaceURI + ' tag=' + style.tagName + ' id=' + style.id + ' class=' + cls + ' :: ' + text);
         };
+        const parentDesc = (target) => {
+          if (!target) return 'none';
+          if (target.nodeName === '#document-fragment') return 'SHADOW host=' + (target.host ? target.host.tagName + '.' + (typeof target.host.className === 'string' ? target.host.className : '') : '?');
+          const el = target;
+          return (el.tagName || '?') + '.' + (typeof el.className === 'string' ? el.className : '');
+        };
+        const stackHead = () => ((new Error()).stack || '').split('\\n').slice(3, 8).join(' <- ');
         const observer = new MutationObserver((mutations) => {
           for (const mutation of mutations) {
+            if (mutation.type === 'characterData') {
+              const parent = mutation.target.parentNode;
+              if (parent && parent.tagName && parent.tagName.toLowerCase() === 'style') {
+                console.log('__STYLE_TEXT__ ' + (parent.textContent || '').replace(/\\s+/g, ' ').slice(0, 160));
+              }
+              continue;
+            }
             for (const node of mutation.addedNodes) {
               if (node.nodeType !== 1) continue;
               const element = node;
-              if (element.tagName.toLowerCase() === 'style') describe(element);
-              if (element.querySelectorAll) element.querySelectorAll('style').forEach((s) => describe(s));
+              const where = parentDesc(mutation.target);
+              if (element.tagName.toLowerCase() === 'style') describe(element, where);
+              if (element.querySelectorAll) element.querySelectorAll('style').forEach((s) => describe(s, where));
             }
           }
         });
-        observer.observe(document, { childList: true, subtree: true });
+        observer.observe(document, { childList: true, subtree: true, characterData: true });
         const originalAttach = Element.prototype.attachShadow;
         Element.prototype.attachShadow = function (options) {
           const root = originalAttach.call(this, options);
-          observer.observe(root, { childList: true, subtree: true });
+          observer.observe(root, { childList: true, subtree: true, characterData: true });
           return root;
+        };
+        const originalAppend = Node.prototype.appendChild;
+        Node.prototype.appendChild = function (node) {
+          if (node && node.nodeType === 1 && node.tagName && node.tagName.toLowerCase() === 'style') {
+            console.log('__STYLE_APPEND__ ' + stackHead());
+          }
+          return originalAppend.call(this, node);
+        };
+        const originalInsert = Node.prototype.insertBefore;
+        Node.prototype.insertBefore = function (node, child) {
+          if (node && node.nodeType === 1 && node.tagName && node.tagName.toLowerCase() === 'style') {
+            console.log('__STYLE_APPEND__ insertBefore ' + stackHead());
+          }
+          return originalInsert.call(this, node, child);
         };
         const original = Document.prototype.createElement;
         Document.prototype.createElement = function (tagName, options) {
           const element = original.call(this, tagName, options);
           if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
-            const stack = ((new Error()).stack || '').split('\\n').slice(2, 6).join(' <- ');
-            console.log('__STYLE_CREATED__ ' + stack);
+            console.log('__STYLE_CREATED__ ' + stackHead());
           }
           return element;
         };
@@ -1268,7 +1296,7 @@ async function runBrowserVariant(
     // Browser-specific divergences (e.g. WebKit) are diagnosable only from
     // CI annotations in this environment, so snapshot the page state and
     // the recorder into the failure message itself.
-    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 4).join(' ; ').slice(0, 600);
+    const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 6).join(' ; ').slice(0, 1100);
     let diagnostic = ` | url=${page?.url() ?? 'no-page'} styleCreations=[${styleCreationsHead}]`;
     try {
       const html = await Promise.race([
