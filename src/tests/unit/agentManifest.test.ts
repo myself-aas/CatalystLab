@@ -165,8 +165,11 @@ describe('checkManifest', () => {
 });
 
 describe('tool catalog', () => {
-  it('lists the five mock tools with scopes, consequential flags and input keys', () => {
-    expect(TOOL_CATALOG.map((t) => t.id)).toEqual(['kb.search', 'ticket.create', 'hotel.search', 'hotel.book', 'device.telemetry']);
+  it('lists the eleven mock tools with scopes, consequential flags and input keys', () => {
+    expect(TOOL_CATALOG.map((t) => t.id)).toEqual([
+      'kb.search', 'ticket.create', 'hotel.search', 'hotel.book', 'device.telemetry',
+      'calendar.list', 'crm.lookup', 'inventory.check', 'weather.lookup', 'translate.text', 'docs.create',
+    ]);
     expect(toolMeta('hotel.book')).toMatchObject({ consequential: true, mode: 'mock', scopes: ['hotel:book'], inputKeys: ['hotelId', 'guest'] });
     expect(toolMeta('ticket.create')?.inputKeys).toEqual(['subject', 'body']);
     expect(TOOL_CATALOG.filter((t) => t.consequential).map((t) => t.id)).toEqual(['hotel.book']);
