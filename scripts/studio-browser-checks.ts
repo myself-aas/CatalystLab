@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, firefox, webkit, type Browser, type Page } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/pglite';
 import express from 'express';
 import helmet from 'helmet';
@@ -581,7 +581,7 @@ async function browserJourney(
       page.evaluate(() => {
         const region = document.querySelector('[aria-label="Generated interface preview"]');
         const rect = region?.getBoundingClientRect();
-        const nav = performance.getEntriesByType('navigation')[0];
+        const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
         const root = document.getElementById('root');
         return {
           ready: document.readyState,
@@ -597,7 +597,7 @@ async function browserJourney(
           navRedirects: nav?.redirectCount ?? null,
           rootChildren: root?.childElementCount ?? -1,
           reactKeys: root ? Object.getOwnPropertyNames(root).filter((k) => k.includes('react')) : [],
-          entryResources: performance.getEntriesByType('resource')
+          entryResources: (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
             .filter((r) => r.name.includes('/assets/'))
             .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
           headStyles: [...document.querySelectorAll('style')].slice(0, 5).map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80)),
@@ -1297,6 +1297,7 @@ async function runBrowserVariant(
     const styleCreationsHead = (recorder?.styleCreations ?? []).slice(0, 14).join(' ; ').slice(0, 2400);
     let diagnostic = ` | url=${page?.url() ?? 'no-page'} styleCreations=[${styleCreationsHead}]`;
     try {
+      if (!page || !recorder) throw new Error('no page/recorder to snapshot');
       const html = await Promise.race([
         page.evaluate(() => document.documentElement.outerHTML.slice(0, 500)),
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('content-probe-timeout-10s')), 10_000)),
