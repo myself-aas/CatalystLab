@@ -408,7 +408,7 @@ async function browserJourney(
   // connect Search -> Book by port (already connected in the template, so
   // publish stays valid), switch views, and drive the palette by keyboard.
   const graph = page.getByRole('group', { name: /workflow graph/i });
-  const canvasBook = graph.getByRole('button', { name: /Book Kyoto hotel/ });
+  const canvasBook = graph.locator('.studio-canvas-node-button').filter({ hasText: 'Book Kyoto hotel' });
   await canvasBook.waitFor({ timeout: 20000 });
   const bookBox = await canvasBook.boundingBox();
   assert.ok(bookBox, 'canvas book node has a bounding box');
