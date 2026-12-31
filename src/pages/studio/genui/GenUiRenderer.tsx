@@ -308,17 +308,19 @@ function renderNode(node: GenUiNode, ctx: RenderContext): ReactNode {
       return <SelectField key={node.key} node={node} ctx={ctx} />;
     case 'table':
       return (
-        <table key={node.key} className="genui-table">
-          {node.props.caption && <caption>{node.props.caption}</caption>}
-          <thead>
-            <tr>{node.props.columns.map((column, i) => <th key={i} scope="col">{column}</th>)}</tr>
-          </thead>
-          <tbody>
-            {node.props.rows.map((row, r) => (
-              <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
+        <div key={node.key} className="genui-table-wrap">
+          <table className="genui-table">
+            {node.props.caption && <caption>{node.props.caption}</caption>}
+            <thead>
+              <tr>{node.props.columns.map((column, i) => <th key={i} scope="col">{column}</th>)}</tr>
+            </thead>
+            <tbody>
+              {node.props.rows.map((row, r) => (
+                <tr key={r}>{row.map((cell, c) => <td key={c}>{cell}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       );
     case 'list': {
       const items = node.props.items.map((item, i) => <li key={i}>{item}</li>);

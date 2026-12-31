@@ -1960,11 +1960,22 @@
   color: var(--color-ink-soft);
 }
 
+.genui-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
 .genui-table {
   width: 100%;
   border-collapse: collapse;
   color: var(--color-ink);
   font: 400 0.85rem var(--font-sans);
+}
+
+.genui-root,
+.genui-card,
+.genui-stack {
+  min-width: 0;
 }
 
 .genui-table caption {
