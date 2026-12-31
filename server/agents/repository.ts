@@ -4,7 +4,8 @@ import type { AgentManifest } from '../../src/agents/manifest';
 import { checkManifest, type ManifestIssue } from '../../src/agents/checkManifest';
 import type { AgentDb } from './db';
 import {
-  agentVersions, agents, auditEvents, memberships, organizations, workspaces, type Role,
+  agentProfileVersions, agentVersions, agents, auditEvents, evaluationRuns,
+  memberships, organizations, workspaces, type Role,
 } from '../db/agentSchema';
 
 export type { Role };
@@ -240,6 +241,39 @@ export async function publishAgent(
       if (access.revision !== revision) return { kind: 'conflict' } as Outcome<{ version: number }>;
       const issues = checkManifest(access.draft);
       if (issues.length > 0) return { kind: 'invalid', issues } as Outcome<{ version: number }>;
+
+      // Evaluation publish gate (Plan 05): when the manifest declares a
+      // minimum pass rate, the latest completed evaluation run for this
+      // agent — over a profile version whose snapshotted manifest equals
+      // this draft, ignoring the top-level `evaluation` block itself —
+      // must meet it. Fail-closed: no qualifying run refuses publication.
+      const threshold = access.draft.evaluation.minPassRate;
+      if (threshold !== null) {
+        const [latest] = await tx
+          .select({ passRate: evaluationRuns.passRate })
+          .from(evaluationRuns)
+          .innerJoin(agentProfileVersions, eq(agentProfileVersions.id, evaluationRuns.profileVersionId))
+          .where(and(
+            eq(evaluationRuns.workspaceId, access.workspaceId),
+            eq(evaluationRuns.agentId, agentId),
+            eq(evaluationRuns.status, 'completed'),
+            sql`(${agentProfileVersions.manifest} - 'evaluation') = (${access.draft}::jsonb - 'evaluation')`,
+          ))
+          .orderBy(desc(evaluationRuns.createdAt))
+          .limit(1);
+        const rate = latest?.passRate == null ? null : Number(latest.passRate);
+        if (rate === null || rate < threshold) {
+          return {
+            kind: 'invalid',
+            issues: [{
+              code: 'evaluation_gate',
+              message: rate === null
+                ? `Evaluation gate: no completed evaluation run exists for this manifest (required pass rate ${threshold}).`
+                : `Evaluation gate: latest evaluation pass rate ${rate} is below the required ${threshold}.`,
+            }],
+          } as Outcome<{ version: number }>;
+        }
+      }
 
       const version = (access.latestVersion ?? 0) + 1;
       await tx.insert(agentVersions).values({

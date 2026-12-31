@@ -81,12 +81,18 @@ scoped mode, non-expired entries preload into state at flat keys
 ## 6. Publish gate is digest-bound and fail-closed
 
 When `manifest.evaluation.minPassRate` is non-null, `publishAgent`
-requires a completed evaluation run for the same agent whose profile
-version's `manifest_digest` equals the draft manifest's digest and
-whose computed pass rate meets the threshold. No qualifying run ⇒
-refusal (`invalid`, HTTP 422) — editing the draft after evaluating
-cannot launder an old pass. Null threshold ⇒ gate inert (all shipped
-templates), preserving Plan 01–04 publish semantics exactly.
+requires the *latest* completed evaluation run for the same agent to
+meet the threshold, where the run's pinned profile version must have
+snapshotted a manifest equal to the draft being published — compared
+with the top-level `evaluation` block removed from both sides. No
+qualifying run ⇒ refusal (`invalid`/`evaluation_gate`, HTTP 422) —
+editing the draft after evaluating cannot launder an old pass, and a
+later weaker run supersedes an earlier pass. The `evaluation` block is
+excluded from the comparison because profile versions snapshot only
+published manifests: arming the threshold is itself a draft edit, and
+the workflow is publish → snapshot → evaluate → arm threshold →
+publish. Null threshold ⇒ gate inert (all shipped templates),
+preserving Plan 01–04 publish semantics exactly.
 
 ## Deferred / blocked
 

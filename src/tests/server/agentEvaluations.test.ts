@@ -330,3 +330,102 @@ describe('evaluation comparisons (Plan 05 Task 5)', () => {
     })).toEqual({ kind: 'forbidden' });
   });
 });
+
+import { createAgent, publishAgent, saveDraft } from '../../../server/agents/repository';
+import { createProfile, snapshotProfileVersion } from '../../../server/agents/profiles';
+
+describe('publish evaluation gate (Plan 05 Task 6)', () => {
+  async function bootstrapAgent() {
+    const { db } = testDb;
+    const manifest = llmManifest('A: ');
+    manifest.evaluation = { minPassRate: null };
+    const agent = ok(await createAgent(db, 'owner-1', structuredClone(manifest)));
+    const published = ok(await publishAgent(db, 'owner-1', agent.id, agent.revision));
+    expect(published.version).toBe(1);
+    const profile = ok(await createProfile(db, 'owner-1', agent.id, { name: 'Gate profile', description: '' }));
+    const pv = ok(await snapshotProfileVersion(db, 'owner-1', agent.id, profile.id));
+    return { agent, workspaceId: agent.workspaceId, profileVersionId: pv.id, manifest };
+  }
+
+  async function evaluateWith(db: typeof testDb.db, workspaceId: string, agentId: string, profileVersionId: string, name: string, cases: { pass: boolean }[]) {
+    const dataset = ok(await createDataset(db, 'owner-1', workspaceId, agentId, { name }));
+    for (const [index, c] of cases.entries()) {
+      ok(await createCase(db, 'owner-1', workspaceId, dataset.id, {
+        name: `${name}-case-${index}`,
+        input: { question: 'hi' },
+        expectations: { statusIs: 'succeeded', outputContains: c.pass ? 'A: ' : 'ZZZ-NEVER' },
+      }));
+    }
+    return ok(await runEvaluation(db, runtimeDeps(), 'owner-1', workspaceId, {
+      agentId, datasetId: dataset.id, profileVersionId,
+    }));
+  }
+
+  it('refuses first publish with an armed threshold and no evaluation', async () => {
+    const { db } = testDb;
+    const manifest = llmManifest('A: ');
+    manifest.evaluation = { minPassRate: 0.8 };
+    const agent = ok(await createAgent(db, 'owner-1', structuredClone(manifest)));
+    const outcome = await publishAgent(db, 'owner-1', agent.id, agent.revision);
+    expect(outcome.kind).toBe('invalid');
+    if (outcome.kind === 'invalid') {
+      expect(outcome.issues.some((issue) => issue.code === 'evaluation_gate')).toBe(true);
+    }
+  });
+
+  it('passes when the evaluated manifest (modulo evaluation block) meets the threshold', async () => {
+    const { db } = testDb;
+    const { agent, workspaceId, profileVersionId, manifest } = await bootstrapAgent();
+    const run = await evaluateWith(db, workspaceId, agent.id, profileVersionId, 'Gate pass', [{ pass: true }, { pass: true }]);
+    expect(run.passRate).toBe(1);
+
+    const armed = structuredClone(manifest);
+    armed.evaluation = { minPassRate: 0.8 };
+    const saved = ok(await saveDraft(db, 'owner-1', agent.id, armed, agent.revision));
+    const outcome = await publishAgent(db, 'owner-1', agent.id, saved.revision);
+    expect(outcome.kind).toBe('ok');
+  });
+
+  it('refuses when the latest run is below threshold even if an earlier run passed', async () => {
+    const { db } = testDb;
+    const { agent, workspaceId, profileVersionId, manifest } = await bootstrapAgent();
+    await evaluateWith(db, workspaceId, agent.id, profileVersionId, 'Gate early pass', [{ pass: true }]);
+    const weak = await evaluateWith(db, workspaceId, agent.id, profileVersionId, 'Gate weak', [{ pass: true }, { pass: false }]);
+    expect(weak.passRate).toBe(0.5);
+
+    const armed = structuredClone(manifest);
+    armed.evaluation = { minPassRate: 0.8 };
+    const saved = ok(await saveDraft(db, 'owner-1', agent.id, armed, agent.revision));
+    const outcome = await publishAgent(db, 'owner-1', agent.id, saved.revision);
+    expect(outcome.kind).toBe('invalid');
+  });
+
+  it('refuses after a post-evaluation draft edit (no gate laundering)', async () => {
+    const { db } = testDb;
+    const { agent, workspaceId, profileVersionId, manifest } = await bootstrapAgent();
+    await evaluateWith(db, workspaceId, agent.id, profileVersionId, 'Gate launder', [{ pass: true }]);
+
+    const edited = structuredClone(manifest);
+    edited.evaluation = { minPassRate: 0.8 };
+    edited.instructions = 'Edited after evaluation.';
+    const saved = ok(await saveDraft(db, 'owner-1', agent.id, edited, agent.revision));
+    const outcome = await publishAgent(db, 'owner-1', agent.id, saved.revision);
+    expect(outcome.kind).toBe('invalid');
+    if (outcome.kind === 'invalid') {
+      expect(outcome.issues.some((issue) => issue.code === 'evaluation_gate')).toBe(true);
+    }
+  });
+
+  it('boundary: pass rate exactly at threshold publishes', async () => {
+    const { db } = testDb;
+    const { agent, workspaceId, profileVersionId, manifest } = await bootstrapAgent();
+    const run = await evaluateWith(db, workspaceId, agent.id, profileVersionId, 'Gate boundary', [{ pass: true }, { pass: false }]);
+    expect(run.passRate).toBe(0.5);
+
+    const armed = structuredClone(manifest);
+    armed.evaluation = { minPassRate: 0.5 };
+    const saved = ok(await saveDraft(db, 'owner-1', agent.id, armed, agent.revision));
+    const outcome = await publishAgent(db, 'owner-1', agent.id, saved.revision);
+    expect(outcome.kind).toBe('ok');
+  });
+});

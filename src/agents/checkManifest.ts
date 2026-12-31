@@ -10,7 +10,8 @@ export type IssueCode =
   | 'duplicate_id' | 'trigger_count' | 'missing_output' | 'dangling_edge'
   | 'unknown_port' | 'edge_into_trigger' | 'port_reused' | 'cycle'
   | 'unreachable' | 'unknown_tool' | 'tool_not_granted' | 'missing_scope'
-  | 'kind_not_runnable' | 'memory_ttl_conflict' | 'invalid_memory_key';
+  | 'kind_not_runnable' | 'memory_ttl_conflict' | 'invalid_memory_key'
+  | 'evaluation_gate';
 
 export interface ManifestIssue {
   code: IssueCode;
