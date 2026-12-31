@@ -109,6 +109,8 @@ async function hotelBookRows(client: PGlite, runId: string): Promise<number> {
 interface Harness {
   baseUrl: string;
   close(): Promise<void>;
+  /** Slice C offline leg: fail agent PUTs with 503 while enabled. */
+  setAgentPutFailures(enabled: boolean): void;
 }
 
 async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
@@ -155,6 +157,19 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     await keyringFromEntries({ 1: Buffer.from(new Uint8Array(32).fill(7)).toString('base64') }, 1),
   );
   const auditAdapter = createMockProviderAdapter();
+  // Slice C offline-leg failure injection, server-side (same lesson as
+  // the Supabase stub below): fulfilling PUTs through page.route made
+  // WebKit disturb asset loads across the leg's page.reload — the
+  // fire-and-forget MaterialWebLoader import rejected with "Importing
+  // a module script failed" while every step passed. The harness fails
+  // the writes itself; no interception anywhere in the audit.
+  let failAgentPuts = false;
+  app.use((req, res, next) => {
+    if (failAgentPuts && req.method === 'PUT' && req.path.startsWith('/api/agents/')) {
+      return res.status(503).json({ ok: false, error: 'Service unavailable.' });
+    }
+    return next();
+  });
   app.use('/api/agents', createAgentRouter({
     resolveUser: async () => AUDIT_USER_ID,
     getDb: () => db,
@@ -199,6 +214,7 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
   return {
     baseUrl: `http://localhost:${port}`,
     close: () => new Promise<void>((resolve) => { server.close(() => resolve()); }),
+    setAgentPutFailures: (enabled: boolean) => { failAgentPuts = enabled; },
   };
 }
 
@@ -490,6 +506,7 @@ async function browserJourney(
   client: PGlite,
   includeOffline: boolean,
   recorder: Recorder,
+  setAgentPutFailures: (enabled: boolean) => void,
 ): Promise<{ steps: string[]; agentId: string }> {
   const steps: string[] = [];
   const act = async (locator: ReturnType<Page['getByRole']>, name: string) => {
@@ -936,7 +953,7 @@ async function browserJourney(
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
   // Slice C (OFFLINE gate): full offline reconciliation journey. The API is
-  // made unreachable for writes (PUTs fulfilled 503 at the route layer — a
+  // made unreachable for writes (the harness fails PUTs with 503 — a
   // socket-level offline context would also block the document reload this
   // leg needs, and exercises no additional client logic beyond this).
   // Edit → autosave fails with a Retry affordance → full page reload → the
@@ -944,19 +961,7 @@ async function browserJourney(
   // returns but the server revision moved meanwhile → Retry collides (409)
   // → the conflict UI resolves onto the server with the offline edit intact.
   if (includeOffline) {
-    const offlinePut = async (route: Route) => {
-      const request = route.request();
-      if (request.method() === 'PUT' && request.url().includes('/api/agents/')) {
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({ ok: false, error: 'Service unavailable.' }),
-        });
-        return;
-      }
-      await route.continue();
-    };
-    await page.route('**/api/agents/**', offlinePut);
+    setAgentPutFailures(true);
     steps.push('offline-engaged');
 
     await fillText(label, 'Book Kyoto hotel (offline edit)', 'offline-edit');
@@ -982,7 +987,7 @@ async function browserJourney(
     await page.getByRole('button', { name: 'Retry save', exact: true }).waitFor({ timeout: 20000 });
     steps.push('offline-reload-retained');
 
-    await page.unroute('**/api/agents/**', offlinePut);
+    setAgentPutFailures(false);
     await client.query('UPDATE agents SET revision = revision + 1 WHERE id = $1', [agentId]);
     steps.push('online-server-revision-bumped');
 
@@ -1034,6 +1039,13 @@ async function browserJourney(
     await act(canvasBook, 'connect-search-to-book-by-keyboard');
   }
 
+  // Assert the drags' autosave now, while its 700 ms debounce is still
+  // open. After the palette detour below, the save may already have
+  // completed and 'Saving' would be unobservable — WebKit lost that
+  // race twice (15 s timeouts with the journey otherwise healthy).
+  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
+  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
+
   await act(page.getByRole('button', { name: 'Mind map', exact: true }), 'show-mind-map');
   await page.getByRole('region', { name: 'Mind map', exact: true }).waitFor({ timeout: 15000 });
   await page.keyboard.press('Control+k');
@@ -1044,9 +1056,6 @@ async function browserJourney(
   await page.getByRole('region', { name: 'Workflow tree', exact: true }).waitFor({ timeout: 15000 });
   steps.push('palette-switch-to-tree');
   await act(page.getByRole('button', { name: 'Canvas', exact: true }), 'show-canvas');
-
-  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
-  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
   const runRegion = page.getByRole('region', { name: 'Run', exact: true });
   assert.equal(await runRegion.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
@@ -1136,6 +1145,7 @@ async function runBrowserVariant(
   name: string,
   variant: Variant,
   forcedColors: boolean,
+  setAgentPutFailures: (enabled: boolean) => void,
 ): Promise<JourneyReport> {
   const report: JourneyReport = {
     name, ok: false, steps: [], consoleErrors: [], cspViolations: [], pageErrors: [],
@@ -1152,7 +1162,7 @@ async function runBrowserVariant(
     report.consoleErrors = recorder.consoleErrors;
     report.cspViolations = recorder.cspViolations;
     report.pageErrors = recorder.pageErrors;
-    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors, recorder);
+    const { steps, agentId } = await browserJourney(page, baseUrl, variant, client, !forcedColors, recorder, setAgentPutFailures);
     report.steps = steps;
 
     const runsResponse = await fetch(`${baseUrl}/api/agents/${agentId}/runs`);
@@ -1291,14 +1301,14 @@ async function main() {
         const harness = await startHarness(browserDb.db, true);
         const journeys: JourneyReport[] = [];
         try {
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false));
-          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-pointer', 'pointer', false, harness.setAgentPutFailures));
+          journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-keyboard', 'keyboard', false, harness.setAgentPutFailures));
           // Forced-colors emulation is unsupported in WebKit — skip that one
           // variant there, visibly (blocked), rather than failing the leg.
           if (engine === 'webkit') {
             blocked.push('Forced-colors variant skipped on WebKit (emulation unsupported).');
           } else {
-            journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true));
+            journeys.push(await runBrowserVariant(browser, harness.baseUrl, browserDb.client, 'journey-forced-colors', 'pointer', true, harness.setAgentPutFailures));
           }
         } finally {
           await harness.close();
