@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import useSWR from 'swr';
 import type { AgentDetail, RunDetail } from '../../agents/apiTypes';
@@ -7,6 +7,7 @@ import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
 import { OutlineEditor, newNodeForKind, primaryPort } from './OutlineEditor';
 import type { NodeKind } from '../../agents/manifest';
+import { ConversationPanel } from './ConversationPanel';
 import { RunPanel } from './RunPanel';
 import { DependencyView, MindMapView, TreeView } from './StudioViews';
 import { StudioCommandPalette, type StudioCommand } from './StudioCommandPalette';
@@ -93,7 +94,15 @@ function useNarrowStudio() {
  * widths the outline, inspector and run panels become keyboard-operable tabs
  * (the ProjectWorkspace pattern); issues and versions stay below either way.
  */
-export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetail }) {
+export function AgentEditor({
+  owner,
+  agent,
+  compilerEnabled = false,
+}: {
+  owner: string;
+  agent: AgentDetail;
+  compilerEnabled?: boolean;
+}) {
   const draft = useAgentDraft(owner, agent);
   const narrow = useNarrowStudio();
   const [panel, setPanel] = useState<StudioPanel>('outline');
@@ -102,6 +111,12 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   const [runId, setRunId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const commandsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [conversationOpen, setConversationOpen] = useState(false);
+  const conversationButtonRef = useRef<HTMLButtonElement | null>(null);
+  const closeConversation = useCallback(() => {
+    setConversationOpen(false);
+    conversationButtonRef.current?.focus();
+  }, []);
   const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
     if (typeof window === 'undefined') return INSPECTOR_DEFAULT_WIDTH;
     try {
@@ -336,11 +351,31 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
           </select>
         </label>
         <div className="studio-toolbar-actions">
+          {compilerEnabled && (
+            <button
+              ref={conversationButtonRef}
+              type="button"
+              aria-expanded={conversationOpen}
+              aria-controls="studio-conversation-panel"
+              onClick={() => {
+                if (conversationOpen) closeConversation();
+                else setConversationOpen(true);
+              }}
+            >
+              Describe a change
+            </button>
+          )}
           <button ref={commandsButtonRef} type="button" onClick={() => setPaletteOpen(true)}>Commands</button>
           <button type="button" onClick={draft.undo} disabled={!draft.canUndo}>Undo</button>
           <button type="button" onClick={draft.redo} disabled={!draft.canRedo}>Redo</button>
         </div>
       </div>
+
+      {compilerEnabled && conversationOpen && (
+        <div id="studio-conversation-panel">
+          <ConversationPanel draft={draft} onClose={closeConversation} />
+        </div>
+      )}
 
       {draft.notice && <p className="studio-notice" role="status">{draft.notice}</p>}
       {draft.error && <p className="studio-op-error" role="alert">{draft.error}</p>}

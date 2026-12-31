@@ -26,7 +26,7 @@ Status starts as `Not run` for every criterion. A row may become `Pass` only wit
 | 1.4.11 | Non-text Contrast (Level AA) | Not run | accessibility |  |  |  |
 | 1.4.12 | Text Spacing (Level AA) | Not run | accessibility |  |  |  |
 | 1.4.13 | Content on Hover or Focus (Level AA) | Not run | accessibility |  |  |  |
-| 2.1.1 | Keyboard (Level A) | Not run | accessibility | Keyboard-only studio journey in CI (`scripts/studio-browser-checks.ts`): create, edit, canvas Alt+arrow move, port-button connect, view switching, palette, publish, run, approve (Plan 02). Full-criterion evaluation across all surfaces still owed. |  |  |
+| 2.1.1 | Keyboard (Level A) | Not run | accessibility | Keyboard-only studio journey in CI (`scripts/studio-browser-checks.ts`): create, edit, canvas Alt+arrow move, port-button connect, view switching, palette, publish, run, approve (Plan 02). Plan 03 adds keyboard-operable prompt-create and conversation panels (labelled controls, focus returns to the invoking toggle) to the same journey. Full-criterion evaluation across all surfaces still owed. |  |  |
 | 2.1.2 | No Keyboard Trap (Level A) | Not run | accessibility |  |  |  |
 | 2.1.4 | Character Key Shortcuts (Level A) | Not run | accessibility |  |  |  |
 | 2.2.1 | Timing Adjustable (Level A) | Not run | accessibility |  |  |  |

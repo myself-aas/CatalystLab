@@ -33,4 +33,4 @@ ceilings for `workspace`/`chat` are the measured value + 5%, rounded up.
 | initial | `index.html` | 203 | 215 |
 | workspace | `src/pages/LabWorkspace.tsx` | 202 | 212 |
 | chat | `src/pages/ConversationPage.tsx` | 243 | 256 |
-| studio | `src/pages/studio/StudioPage.tsx` | 66 | 90 |
+| studio | `src/pages/studio/StudioPage.tsx` | 69 | 90 |

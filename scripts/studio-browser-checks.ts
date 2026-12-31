@@ -377,7 +377,64 @@ async function browserJourney(
     }
   };
 
+  const fillText = async (
+    locator: ReturnType<Page['getByLabel']>,
+    text: string,
+    step: string,
+  ) => {
+    await locator.waitFor({ timeout: 20000 });
+    if (variant === 'pointer') {
+      await locator.fill(text);
+    } else {
+      await locator.focus();
+      await page.keyboard.press('Control+a');
+      await page.keyboard.type(text);
+    }
+    steps.push(step);
+  };
+
   await page.goto(`${baseUrl}/studio`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+
+  // Plan 03: prompt-to-agent creation + conversational edit, on a throwaway
+  // hotel agent, before the template-create main journey below.
+  const promptPanel = page.getByRole('region', { name: 'Start from a description', exact: true });
+  await promptPanel.waitFor({ timeout: 20000 });
+  await fillText(
+    page.getByLabel('Describe the agent you want', { exact: true }),
+    'Create an agent that searches hotels for a city and books one for a guest',
+    'prompt-describe-agent',
+  );
+  await act(page.getByRole('button', { name: 'Build draft from description' }), 'prompt-build-draft');
+  const promptPreview = page.getByRole('region', { name: 'Compiled draft preview', exact: true });
+  await promptPreview.waitFor({ timeout: 20000 });
+  await promptPreview.getByRole('heading', { name: 'Hotel booking', exact: true })
+    .waitFor({ timeout: 20000 });
+  await act(
+    page.getByRole('button', { name: 'Create agent from this description' }),
+    'prompt-create-agent',
+  );
+  await page.waitForURL(/\/studio\/[^/]+$/, { timeout: 20000 });
+  const promptAgentId = page.url().split('/').pop() ?? '';
+  assert.ok(promptAgentId, 'prompt-created editor URL carries the agent id');
+  await page.getByRole('button', { name: 'Book hotel Tool step' }).waitFor({ timeout: 20000 });
+
+  await act(page.getByRole('button', { name: 'Describe a change' }), 'conversation-open');
+  await fillText(
+    page.getByLabel('Describe the change you want', { exact: true }),
+    'add an approval step before Book hotel',
+    'conversation-describe-change',
+  );
+  await act(page.getByRole('button', { name: 'Propose change' }), 'conversation-propose');
+  const proposal = page.getByRole('region', { name: 'Proposed change preview', exact: true });
+  await proposal.waitFor({ timeout: 20000 });
+  await act(page.getByRole('button', { name: 'Apply proposed change' }), 'conversation-apply');
+  await page.getByRole('list', { name: 'Workflow outline' })
+    .locator('.studio-node-label', { hasText: 'Approval' })
+    .waitFor({ timeout: 20000 });
+  steps.push('conversation-approval-visible');
+  await act(page.getByRole('link', { name: 'Back to agents' }), 'prompt-leg-back-to-list');
+  await page.waitForURL(/\/studio$/, { timeout: 20000 });
+
   const create = page.getByRole('button', { name: 'Create agent from template Hotel booking' });
   await create.waitFor({ timeout: 20000 });
   await act(create, 'create-from-template');

@@ -7,6 +7,7 @@ import { AGENT_TEMPLATES, type AgentTemplate } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import type { AgentSummary } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
+import { PromptCreatePanel } from './PromptCreate';
 
 interface AgentsResponse { ok: boolean; agents: AgentSummary[] }
 interface CreatedResponse { ok: boolean; agent: { id: string } }
@@ -20,7 +21,7 @@ function templateNeedsApproval(template: AgentTemplate): boolean {
 }
 
 /** The studio home: agents you've created plus template cards that start new ones. */
-export function AgentList({ user }: { user: User }) {
+export function AgentList({ user, compilerEnabled = false }: { user: User; compilerEnabled?: boolean }) {
   const navigate = useNavigate();
   const { data, error, isLoading, mutate } = useSWR<AgentsResponse>(
     ['/api/agents', user.id] as const,
@@ -70,6 +71,8 @@ export function AgentList({ user }: { user: User }) {
       </section>
 
       {pageError && <p className="workspace-home-error" role="alert">{pageError}</p>}
+
+      {compilerEnabled && <PromptCreatePanel />}
 
       <section aria-label="Agent templates">
         <div className="studio-section-heading">

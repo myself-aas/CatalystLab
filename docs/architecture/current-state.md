@@ -139,3 +139,56 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
 - Rollback unchanged from Plan 01: unset `AGENT_STUDIO_ENABLED` and
   `/api/agents` answers 404 with no studio entry point; drafts already saved
   are unaffected.
+
+## Plan 03 status (prompt-to-agent creation slice, 2026-12-31)
+
+- Delivered: task-level plan
+  (`docs/superpowers/plans/2026-12-31-agent-platform-03-prompt-creation.md`)
+  and the Agent Compiler (`src/agents/compiler.ts`): a pure, deterministic
+  prompt→manifest compiler behind an `AgentCompiler` interface. Create mode
+  matches the prompt to a code-registry template (keyword scoring with a
+  confidence margin, clarifying questions below threshold) and returns a
+  schema-validated candidate with `checkManifest` issues attached. Edit mode
+  pattern-matches a bounded intent set (add approval step, add tool step with
+  catalog-scoped grants, rename step/agent, set instructions, remove approval
+  when no consequential tool is used) into `ManifestOp` proposals that are
+  pre-applied to a clone and validated before they can be shown as
+  applicable; unsupported phrasing is refused with the supported forms
+  listed. `POST /api/agents/compile` (behind `AGENT_STUDIO_ENABLED`, after
+  the existing auth guards) returns proposals only and writes nothing;
+  `GET /api/agents/capabilities` advertises `compiler: 'deterministic'`.
+  The studio gains a create-from-prompt panel on the home page and a
+  conversational edit panel in the editor (selection-aware, reviewable
+  op summaries + manifest diff, atomic pre-check, then normal dispatch).
+  No schema change, no migration; runs remain `Simulation` and tools
+  `mode: 'mock'`; the compiler is labelled deterministic everywhere — no
+  live model is claimed.
+- Verification: compiler unit suite (28 tests: matching, thresholds,
+  intents, refusals, validation), server compile-route suite (flag-off 404,
+  auth, prompt cap, malformed base, no-write guarantee), and studio panel
+  UI tests (13) green locally with `tsc`, ESLint, `check:colors` 0/0 and
+  the full `npm run ci` gate (studio bundle 69 kB gzip / 90 kB ceiling).
+  Production `verify:deploy` passed. The extended browser journey
+  (prompt-create leg + conversational approval-splice leg ahead of the
+  template main journey, pointer/keyboard/forced-colors variants) executes
+  in the CI `frontend-browser` job; this sandbox has no Chromium, so
+  browser execution evidence comes from CI, not local runs.
+- Deferred (roadmap Plan 03 remainder, not dropped): the Postgres-backed
+  worker process, live model provider (the `AgentCompiler`/`ModelProvider`
+  seams are where it lands), SSE run streaming, and run budgets/circuit
+  breakers/dead letters. Blockers are the roadmap's recorded conflicts:
+  no API host exists for hosted gates, and no billing profile or provider
+  credentials exist for a live model (`BUDGET.md`). The roadmap's Plan 03
+  exit gate (worker-kill idempotency, p95 orchestration overhead) therefore
+  remains open; Plan 03's closing gate for this slice is the prompt→create→
+  conversational-edit→publish→simulate→approve journey.
+- Registers: FA-04 flipped to `Pass` after CI executed the extended journey
+  green (build `492601d`), with the deterministic-compiler labelling and
+  Simulation runs stated in its evidence;
+  FA-21/FA-22 remain `Blocked`; WCAG 2.1.1 gained a Plan 03 evidence note
+  while staying `Not run`. The ≥50 fps @ 100 nodes reference-laptop
+  criterion from Plan 02 also remains unmeasured.
+- Rollback: unset `AGENT_STUDIO_ENABLED` and `/api/agents` answers 404 with
+  no studio entry point — compile included; capabilities-driven panels
+  disappear with it. Agents created from compiled drafts are ordinary
+  drafts and are unaffected.

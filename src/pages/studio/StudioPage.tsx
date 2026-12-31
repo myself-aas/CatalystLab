@@ -6,7 +6,7 @@ import { BrandSplashMark } from '../../components/BrandSplashMark';
 import { usePageSEO } from '../../components/common/SEOHead';
 import { WorkspaceApiError, workspaceFetcher } from '../workspaceApi';
 import { useSupabaseUser } from '../useSupabaseUser';
-import type { AgentDetail } from '../../agents/apiTypes';
+import type { AgentDetail, CapabilitiesResponse } from '../../agents/apiTypes';
 import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
 import '../workspace.css';
@@ -14,7 +14,6 @@ import './studio.css';
 
 const WorkspaceAuthPanel = lazy(() => import('../WorkspaceAuthPanel').then((module) => ({ default: module.WorkspaceAuthPanel })));
 
-interface CapabilitiesResponse { ok: boolean; mode: string }
 interface DetailResponse { ok: boolean; agent: AgentDetail }
 
 function displayNameFor(user: User): string {
@@ -123,14 +122,18 @@ export function StudioPage() {
               <Link className="studio-back-link" to="/studio">Back to agents</Link>
             </div>
           ) : detailData ? (
-            <AgentEditor owner={user.id} agent={detailData.agent} />
+            <AgentEditor
+              owner={user.id}
+              agent={detailData.agent}
+              compilerEnabled={capabilities.compiler === 'deterministic'}
+            />
           ) : (
             <StudioLoading />
           )}
         </div>
       ) : (
         <div className="workspace-home-content studio-content">
-          <AgentList user={user} />
+          <AgentList user={user} compilerEnabled={capabilities.compiler === 'deterministic'} />
         </div>
       )}
     </div>
