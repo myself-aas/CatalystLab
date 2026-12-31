@@ -309,7 +309,10 @@ describe('version panel', () => {
 describe('studio canvas editing', () => {
   async function canvasNode(name: RegExp): Promise<HTMLButtonElement> {
     const graph = await screen.findByRole('group', { name: /workflow graph/i });
-    return within(graph).getByRole('button', { name }) as HTMLButtonElement;
+    const buttons = within(graph).getAllByRole('button', { name });
+    const nodeButton = buttons.find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+    if (!nodeButton) throw new Error(`canvas node button matching ${name} missing`);
+    return nodeButton as HTMLButtonElement;
   }
 
   function savedDraftPosition(): { x: number; y: number } | undefined {
@@ -356,5 +359,58 @@ describe('studio canvas editing', () => {
     await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
     expect(savedDraftPosition()).toEqual({ x: 440, y: 168 });
     expect(await screen.findByText(/Moved “Draft reply” to 440, 168/)).toBeInTheDocument();
+  });
+});
+
+describe('studio canvas port connections', () => {
+  async function canvasNode(name: RegExp): Promise<HTMLButtonElement> {
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    const buttons = within(graph).getAllByRole('button', { name });
+    const nodeButton = buttons.find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+    if (!nodeButton) throw new Error(`canvas node button matching ${name} missing`);
+    return nodeButton as HTMLButtonElement;
+  }
+
+  function savedEdges() {
+    return server.putCalls[server.putCalls.length - 1]?.manifest.workflow.edges ?? [];
+  }
+
+  it('connects by keyboard: port button, then target step', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket approved port' });
+    fireEvent.click(port);
+    expect(await screen.findByText(/Choose a target step for the approved port/)).toBeInTheDocument();
+
+    fireEvent.click(await canvasNode(/No ticket/));
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    const edges = savedEdges();
+    expect(edges).toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'approved', to: 'no-ticket' }));
+    expect(edges).not.toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'approved', to: 'ticket' }));
+  });
+
+  it('connects by dragging a port onto a target step', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket rejected port' });
+    fireEvent.pointerDown(port, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 18, clientY: 16, pointerId: 1 });
+    const ticketEl = document.querySelector('[data-canvas-node-id="ticket"]');
+    if (!ticketEl) throw new Error('ticket canvas node missing');
+    fireEvent.pointerOver(ticketEl, { clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20, pointerId: 1 });
+
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedEdges()).toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'rejected', to: 'ticket' }));
+    expect(await screen.findByText(/Connected “Approve ticket” \(rejected\) to “Create ticket”/)).toBeInTheDocument();
+  });
+
+  it('refuses to connect into the trigger and leaves the manifest unchanged', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket approved port' });
+    fireEvent.click(port);
+    fireEvent.click(await canvasNode(/Support question/));
+
+    expect(await screen.findByText(/Cannot connect into the trigger step/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(server.putCalls).toHaveLength(0);
   });
 });

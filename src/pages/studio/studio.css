@@ -938,3 +938,74 @@
   color: var(--color-ink-mute);
   font-size: 0.78rem;
 }
+
+/* Typed port handles (Plan 02 Task 5). */
+
+.studio-canvas-port {
+  position: absolute;
+  right: -14px;
+  z-index: 2;
+  display: flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 50%;
+  background: var(--color-card);
+  cursor: crosshair;
+  transform: translateY(-50%);
+}
+
+.studio-canvas-port:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.studio-canvas-port[aria-pressed="true"] {
+  border-color: var(--color-amber);
+  background: var(--color-amber);
+}
+
+.studio-canvas-port-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-signal-deep);
+  pointer-events: none;
+}
+
+.studio-canvas-port-label {
+  position: absolute;
+  left: 32px;
+  color: var(--color-ink-soft);
+  font-size: 0.68rem;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.studio-canvas-input-port {
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--color-line-strong);
+  pointer-events: none;
+}
+
+.studio-canvas-node.is-connect-target .studio-canvas-node-button {
+  border-color: var(--color-amber-deep);
+  box-shadow: 0 0 0 3px var(--color-amber);
+}
+
+.studio-canvas-edge-preview {
+  stroke: var(--color-signal-deep);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}

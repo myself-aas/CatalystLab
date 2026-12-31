@@ -66,7 +66,7 @@ export function GraphView({ draft, run }: GraphViewProps) {
     <section className="studio-panel studio-graph-panel" aria-label="Workflow graph">
       <h2 className="type-heading-2">Graph</h2>
       <StudioCanvas draft={draft} run={run} />
-      <p className="studio-panel-note">Drag a step to move it, drag the canvas to pan, and zoom with the controls or Ctrl+wheel. Alt+arrow keys move the selected step; the outline below remains the keyboard editor.</p>
+      <p className="studio-panel-note">Drag a step to move it or drag a port to connect steps. Pan by dragging the canvas; zoom with the controls or Ctrl+wheel. Alt+arrow keys move the selected step, and the outline below remains the keyboard editor.</p>
     </section>
   );
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TaskStatusGlyph, TASK_STATUS_TEXT } from '../../components/ui/chatcn/task';
 import { StepTimer } from '../../components/ui/chatcn/step-timer';
 import type { RunDetail } from '../../agents/apiTypes';
-import type { AgentNode } from '../../agents/manifest';
+import { NODE_PORTS, type AgentNode } from '../../agents/manifest';
 import {
   CANVAS_NODE_HEIGHT,
   CANVAS_NODE_WIDTH,
@@ -10,6 +10,7 @@ import {
   canvasContentBounds,
   canvasEdgePath,
   layoutCanvasNodes,
+  nextEdgeId,
   runNodeStates,
   snapCanvasValue,
   type PlacedCanvasNode,
@@ -60,6 +61,10 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
   const [snapOn, setSnapOn] = useState(true);
   const [dragPreview, setDragPreview] = useState<{ nodeId: string; x: number; y: number } | null>(null);
   const [notice, setNotice] = useState('');
+  const [connectFrom, setConnectFrom] = useState<{ nodeId: string; port: string } | null>(null);
+  const [connectHoverId, setConnectHoverId] = useState<string | null>(null);
+  const [connectDrag, setConnectDrag] = useState<{ fromId: string; x: number; y: number } | null>(null);
+  const connectDragRef = useRef<{ fromId: string; port: string; moved: boolean; hoverId: string | null } | null>(null);
   const [focusId, setFocusId] = useState<string | undefined>(
     () => manifest.workflow.nodes.find((node) => states.get(node.id)?.status === 'in-progress')?.id
       ?? manifest.workflow.nodes[0]?.id,
@@ -74,6 +79,19 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
   useEffect(() => {
     if (draft.selectedId) setFocusId(draft.selectedId);
   }, [draft.selectedId]);
+
+  // Escape cancels a keyboard-mode connection (drag cancellation is handled
+  // by the drag listeners themselves).
+  useEffect(() => {
+    if (!connectFrom) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setConnectFrom(null);
+      setNotice('Connection cancelled.');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [connectFrom]);
 
   const tabStopId = (focusId && placedById.has(focusId) ? focusId : placed[0]?.node.id) as string | undefined;
 
@@ -151,6 +169,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
 
   function startNodeDrag(event: React.PointerEvent<HTMLDivElement>, entry: PlacedCanvasNode) {
     if (event.button !== 0) return;
+    if ((event.target as HTMLElement).closest('[data-canvas-port]')) return;
     draft.select(entry.node.id);
     const k = view.k;
     const snap = snapOn;
@@ -196,6 +215,108 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
         dragRef.current = null;
         setDragPreview(null);
         setNotice('Move cancelled.');
+      },
+    );
+  }
+
+  function completeConnect(fromId: string, port: string, targetId: string) {
+    const from = placedById.get(fromId)?.node;
+    const target = placedById.get(targetId)?.node;
+    setConnectFrom(null);
+    setConnectHoverId(null);
+    if (!from || !target) return;
+    if (fromId === targetId) {
+      setNotice(`Cannot connect “${from.label}” to itself.`);
+      return;
+    }
+    if (target.kind === 'trigger') {
+      setNotice(`Cannot connect into the trigger step “${target.label}”.`);
+      return;
+    }
+    if (!NODE_PORTS[from.kind].includes(port)) {
+      setNotice(`“${from.label}” has no “${port}” port.`);
+      return;
+    }
+    draft.dispatch({
+      type: 'connect',
+      edge: { id: nextEdgeId(manifest, fromId), from: fromId, fromPort: port, to: targetId },
+    });
+    setNotice(`Connected “${from.label}” (${port}) to “${target.label}”.`);
+  }
+
+  function toggleConnectFrom(nodeId: string, port: string) {
+    const node = placedById.get(nodeId)?.node;
+    if (!node) return;
+    draft.select(nodeId);
+    if (connectFrom?.nodeId === nodeId && connectFrom.port === port) {
+      setConnectFrom(null);
+      setNotice('Connection cancelled.');
+      return;
+    }
+    setConnectFrom({ nodeId, port });
+    setNotice(`Choose a target step for the ${port} port of “${node.label}”. Press Escape to cancel.`);
+  }
+
+  function handleNodeClick(node: AgentNode) {
+    if (connectFrom) {
+      completeConnect(connectFrom.nodeId, connectFrom.port, node.id);
+      draft.select(node.id);
+      return;
+    }
+    draft.select(node.id);
+  }
+
+  function toCanvasCoords(clientX: number, clientY: number): { x: number; y: number } {
+    const el = viewportRef.current;
+    if (!el) return { x: clientX, y: clientY };
+    const rect = el.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - view.x) / view.k,
+      y: (clientY - rect.top - view.y) / view.k,
+    };
+  }
+
+  function startPortDrag(event: React.PointerEvent<HTMLButtonElement>, fromId: string, port: string) {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    draft.select(fromId);
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    connectDragRef.current = { fromId, port, moved: false, hoverId: null };
+    const from = placedById.get(fromId);
+    if (from) {
+      const pos = positionOf(from);
+      setConnectDrag({ fromId, x: pos.x + CANVAS_NODE_WIDTH, y: pos.y + CANVAS_NODE_HEIGHT / 2 });
+    }
+    const remove = listenDuringDrag(
+      (moveEvent) => {
+        const current = connectDragRef.current;
+        if (!current) return;
+        if (Math.abs(moveEvent.clientX - startClientX) > 3 || Math.abs(moveEvent.clientY - startClientY) > 3) {
+          current.moved = true;
+        }
+        const canvasPos = toCanvasCoords(moveEvent.clientX, moveEvent.clientY);
+        setConnectDrag({ fromId: current.fromId, x: canvasPos.x, y: canvasPos.y });
+      },
+      () => {
+        const current = connectDragRef.current;
+        remove();
+        cleanupRef.current = null;
+        connectDragRef.current = null;
+        setConnectDrag(null);
+        setConnectHoverId(null);
+        if (current?.moved) {
+          if (current.hoverId) completeConnect(current.fromId, current.port, current.hoverId);
+          else setNotice('Connection cancelled — drop on a step to connect it.');
+        }
+      },
+      () => {
+        remove();
+        cleanupRef.current = null;
+        connectDragRef.current = null;
+        setConnectDrag(null);
+        setConnectHoverId(null);
+        setNotice('Connection cancelled.');
       },
     );
   }
@@ -323,6 +444,18 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
             {edges.map((edge) => (
               <path key={edge.key} d={edge.d} className="studio-canvas-edge" fill="none" />
             ))}
+            {connectDrag && placedById.get(connectDrag.fromId) && (() => {
+              const from = placedById.get(connectDrag.fromId);
+              if (!from) return null;
+              const pos = positionOf(from);
+              return (
+                <path
+                  d={`M ${pos.x + CANVAS_NODE_WIDTH} ${pos.y + CANVAS_NODE_HEIGHT / 2} L ${connectDrag.x} ${connectDrag.y}`}
+                  className="studio-canvas-edge-preview"
+                  fill="none"
+                />
+              );
+            })()}
           </svg>
           {edges.filter((edge) => edge.label).map((edge) => (
             <span
@@ -343,9 +476,21 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
               <div
                 key={node.id}
                 data-canvas-node-id={node.id}
-                className="studio-canvas-node"
+                className={`studio-canvas-node${connectHoverId === node.id ? ' is-connect-target' : ''}`}
                 style={{ left: pos.x, top: pos.y, width: CANVAS_NODE_WIDTH, height: CANVAS_NODE_HEIGHT }}
                 onPointerDown={(event) => startNodeDrag(event, entry)}
+                onPointerOver={() => {
+                  if (connectDragRef.current) {
+                    connectDragRef.current.hoverId = node.id;
+                    setConnectHoverId(node.id);
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (connectDragRef.current?.hoverId === node.id) {
+                    connectDragRef.current.hoverId = null;
+                    setConnectHoverId(null);
+                  }
+                }}
               >
                 <button
                   ref={(element) => {
@@ -358,7 +503,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
                   tabIndex={node.id === tabStopId ? 0 : -1}
                   className={`studio-canvas-node-button${selected ? ' is-selected' : ''}`}
                   onFocus={() => setFocusId(node.id)}
-                  onClick={() => draft.select(node.id)}
+                  onClick={() => handleNodeClick(node)}
                   onKeyDown={(event) => handleNodeKeyDown(event, entry)}
                 >
                   <TaskStatusGlyph status={state.status} />
@@ -381,6 +526,25 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
                     />
                   ) : null}
                 </button>
+                <span className="studio-canvas-input-port" aria-hidden="true" />
+                {NODE_PORTS[node.kind].map((port, index, ports) => (
+                  <button
+                    key={port}
+                    type="button"
+                    data-canvas-port={`${node.id}:${port}`}
+                    className="studio-canvas-port"
+                    style={{ top: `calc(50% + ${(index - (ports.length - 1) / 2) * 30}px)` }}
+                    aria-label={`Connect from ${node.label} ${port} port`}
+                    aria-pressed={connectFrom?.nodeId === node.id && connectFrom.port === port}
+                    onPointerDown={(event) => startPortDrag(event, node.id, port)}
+                    onClick={() => toggleConnectFrom(node.id, port)}
+                  >
+                    <span className="studio-canvas-port-dot" aria-hidden="true" />
+                    {ports.length > 1 && (
+                      <span className="studio-canvas-port-label" aria-hidden="true">{port}</span>
+                    )}
+                  </button>
+                ))}
               </div>
             );
           })}
