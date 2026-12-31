@@ -123,7 +123,8 @@ describe('Plan 04 sealed secrets + connection lifecycle', () => {
     noSecrets = createSecretStore(null);
     await exec(
       `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
-       ('mem-owner-1', 'ws-1', 'owner-1', 'owner'), ('mem-viewer-1', 'ws-1', 'viewer-1', 'viewer'), ('mem-owner-2', 'ws-2', 'owner-2', 'owner')`,
+       ('mem-owner-1', 'ws-1', 'owner-1', 'owner'), ('mem-viewer-1', 'ws-1', 'viewer-1', 'viewer'), ('mem-owner-2', 'ws-2', 'owner-2', 'owner')
+       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
     );
   });
 
