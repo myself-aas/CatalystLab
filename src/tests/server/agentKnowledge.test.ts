@@ -545,9 +545,9 @@ async function buildScannedPdfB64(lines: string[]): Promise<string> {
   const H = 220;
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = 'rgb(255, 255, 255)';
   ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#111111';
+  ctx.fillStyle = 'rgb(17, 17, 17)';
   ctx.font = '42px sans-serif';
   lines.forEach((line, index) => {
     ctx.fillText(line, 30, 90 + index * 70);
