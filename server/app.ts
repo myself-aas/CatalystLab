@@ -76,7 +76,7 @@ function gzipCompressionMiddleware(req: Request, res: Response, next: NextFuncti
       totalBytes += buffer.length;
     }
 
-    if (passthrough || isStreamOrPreEncoded() || res.statusCode === 204 || res.statusCode === 304 || totalBytes < 1024) {
+    if (passthrough || res.headersSent || isStreamOrPreEncoded() || res.statusCode === 204 || res.statusCode === 304 || totalBytes < 1024) {
       if (!res.headersSent) res.removeHeader('Content-Encoding');
       for (const buffered of chunks.splice(0)) originalWrite(buffered);
       return done ? originalEnd(done) : originalEnd();

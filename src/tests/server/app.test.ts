@@ -21,6 +21,16 @@ beforeAll(async () => {
   app.get('/__test/large-json', (_req, res) => {
     res.json({ payload: 'x'.repeat(2048) });
   });
+  // Mirrors Vite/sirv static serving: headers flushed before the body is
+  // piped (e.g. /brand/clab-mark.svg in dev). Compression must not set
+  // headers afterwards (ERR_HTTP_HEADERS_SENT crashed the dev server).
+  app.get('/__test/flushed-large', (_req, res) => {
+    const body = `<svg>${'x'.repeat(2048)}</svg>`;
+    res.setHeader('Content-Type', 'image/svg+xml');
+    res.setHeader('Content-Length', String(Buffer.byteLength(body)));
+    res.flushHeaders();
+    res.end(body);
+  });
   await new Promise<void>((resolve) => {
     server = app.listen(0, '127.0.0.1', () => resolve());
   });
@@ -125,6 +135,17 @@ describe('response compression and byte handling', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-encoding')).toBe('gzip');
     expect((await response.json()).payload).toHaveLength(2048);
+  });
+
+  it('passes through large bodies whose headers were already flushed', async () => {
+    const response = await fetch(`${baseUrl}/__test/flushed-large`, { headers: { 'Accept-Encoding': 'gzip' } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-encoding')).toBeNull();
+    const text = await response.text();
+    expect(text.startsWith('<svg>')).toBe(true);
+    expect(text.length).toBeGreaterThan(2048);
+    const health = await fetch(`${baseUrl}/api/health`);
+    expect(health.status).toBe(200);
   });
 
   it('preserves bytes from Uint8Array chunks', async () => {
