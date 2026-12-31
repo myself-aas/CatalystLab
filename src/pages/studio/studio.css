@@ -943,11 +943,11 @@
 
 .studio-canvas-port {
   position: absolute;
-  right: -14px;
+  right: -18px;
   z-index: 2;
   display: flex;
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   align-items: center;
   justify-content: center;
   margin: 0;
@@ -979,7 +979,7 @@
 
 .studio-canvas-port-label {
   position: absolute;
-  left: 32px;
+  left: 40px;
   color: var(--color-ink-soft);
   font-size: 0.68rem;
   font-weight: 700;

@@ -119,7 +119,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
   const fit = useCallback(() => {
     const el = viewportRef.current;
     if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
-    const k = Math.min(1, el.clientWidth / bounds.width, el.clientHeight / bounds.height);
+    const k = Math.max(0.75, Math.min(1, el.clientWidth / bounds.width, el.clientHeight / bounds.height));
     setView({ k, x: (el.clientWidth - bounds.width * k) / 2, y: (el.clientHeight - bounds.height * k) / 2 });
   }, [bounds]);
 

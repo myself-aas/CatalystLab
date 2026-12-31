@@ -86,7 +86,7 @@ export function layoutCanvasNodes(manifest: AgentManifest): PlacedCanvasNode[] {
 }
 
 export function canvasContentBounds(placed: PlacedCanvasNode[]): { width: number; height: number } {
-  const width = Math.max(CANVAS_PAD * 2, ...placed.map((entry) => entry.x + CANVAS_NODE_WIDTH + CANVAS_PAD));
+  const width = Math.max(CANVAS_PAD * 2, ...placed.map((entry) => entry.x + CANVAS_NODE_WIDTH + 32));
   const height = Math.max(CANVAS_PAD * 2, ...placed.map((entry) => entry.y + CANVAS_NODE_HEIGHT + CANVAS_PAD));
   return { width, height };
 }
