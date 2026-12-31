@@ -521,16 +521,14 @@ async function browserJourney(
     'telemetry',
     'marketplace-search-telemetry',
   );
-  const telemetryCreate = templatesRegion.getByRole('button', {
-    name: 'Create agent from template Device telemetry',
-    exact: true,
-  });
-  await telemetryCreate.waitFor({ timeout: 20000 });
-  assert.equal(
-    await templatesRegion.getByRole('button', { name: 'Create agent from template Hotel booking', exact: true }).count(),
-    0,
-    'debounced search filtered the hotel card out',
-  );
+  // Wait until the debounced filter has actually removed the hotel card
+  // (the telemetry card is visible both before and after filtering).
+  await templatesRegion
+    .getByRole('button', { name: 'Create agent from template Hotel booking', exact: true })
+    .waitFor({ state: 'hidden', timeout: 20000 });
+  await templatesRegion
+    .getByRole('button', { name: 'Create agent from template Device telemetry', exact: true })
+    .waitFor({ timeout: 20000 });
   steps.push('marketplace-debounced-filter');
   await act(
     templatesRegion.getByRole('button', { name: 'Preview Device telemetry template', exact: true }),
