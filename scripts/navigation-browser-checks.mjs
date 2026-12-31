@@ -216,7 +216,7 @@ async function routeRecovery(context, base) {
   await openHeaderMenu(page, '.lab-landing-header');
   await page.locator('.lab-landing-nav').getByRole('link', { name: 'Guides' }).click();
   await page.getByRole('heading', { name: 'This page hit a snag' }).waitFor();
-  await page.getByRole('link', { name: 'Back to Build Space' }).click();
+  await page.getByRole('link', { name: 'Back to Agent Platform' }).click();
   await page.getByRole('heading', { name: landing }).waitFor();
   return { home: await page.getByRole('heading', { name: landing }).isVisible(), error: await page.getByRole('heading', { name: 'This page hit a snag' }).isVisible(), path: new URL(page.url()).pathname };
 }

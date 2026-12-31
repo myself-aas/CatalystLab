@@ -31,7 +31,7 @@ function StudioHeader({ user }: { user: User }) {
   return (
     <header className="lab-home-header studio-header">
       <Link className="lab-brand" to="/studio">
-        <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
+        <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
         <span><strong>clab</strong>{' '}<small>AGENT STUDIO</small></span>
       </Link>
       <div className="lab-home-user studio-header-user">

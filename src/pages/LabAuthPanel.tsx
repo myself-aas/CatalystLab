@@ -491,7 +491,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
   const authCard = (
       <section ref={dialogRef} className="lab-auth-card lab-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="lab-auth-heading" tabIndex={-1}>
         <button ref={closeButtonRef} className="lab-auth-close" type="button" aria-label={mode === 'sign-up' ? 'Close sign up' : 'Close sign in'} onClick={closeAuth}><LabIcon name="close" /></button>
-        <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></div>
+        <div className="lab-auth-mark" aria-hidden="true"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></div>
         <p className="kicker kicker--amber">clab / Workspace</p>
 
         {view === 'auth' ? (
@@ -786,7 +786,7 @@ export function LabAuthPanel({ initialMode = 'sign-in', openOnMount = false, sta
           { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <LabIcon name="github" size={18} />, external: true },
           { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <LabIcon name="mail" size={18} /> },
         ]}
-        copyright={<>© {new Date().getFullYear()} CatalystLab · clab Build Space</>}
+        copyright={<>© {new Date().getFullYear()} CatalystLab · clab Agent Platform</>}
       />
 
       {authOpen && (standalone ? authCard : (

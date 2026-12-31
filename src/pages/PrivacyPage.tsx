@@ -12,8 +12,8 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title
 
 export const PrivacyPage: React.FC = () => (
   <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-    <SEOHead title="Privacy Policy" description="How CatalystLab Build Space handles account, project, preview and browser data, and its current advertising disclosure." canonicalPath="/privacy" />
-    <p className="kicker kicker--amber">Build Space · Effective 2026-12-24</p>
+    <SEOHead title="Privacy Policy" description="How CatalystLab Agent Platform handles account, project, preview and browser data, and its current advertising disclosure." canonicalPath="/privacy" />
+    <p className="kicker kicker--amber">Agent Platform · Effective 2026-12-24</p>
     <h1 className="type-heading-1 mt-2">Privacy policy</h1>
     <p className="lede mt-4">{ENTITY_NAME} operates a private coding workspace. This policy explains the information needed to provide accounts, project persistence and live previews.</p>
 
@@ -43,9 +43,9 @@ export const PrivacyPage: React.FC = () => (
     </Section>
 
     <Section title="Children and changes">
-      <p>The Build Space is not directed at children under 13. Material changes to this policy will be published here with an updated effective date.</p>
+      <p>CatalystLab is not directed at children under 13. Material changes to this policy will be published here with an updated effective date.</p>
     </Section>
 
-    <p className="mt-10 text-sm"><Link className="font-semibold underline underline-offset-2" to="/">Return to Build Space</Link></p>
+    <p className="mt-10 text-sm"><Link className="font-semibold underline underline-offset-2" to="/">Return to Agent Platform</Link></p>
   </div>
 );

@@ -7,8 +7,8 @@ import { BeamWordmarkFooter } from './ui/beam-wordmark-footer';
 export function BrandLockup() {
   return (
     <>
-      <span className="lab-brand-mark"><img src="/brand/clab-logo-concept-3-icon-mono.svg" alt="" width={20} height={20} /></span>
-      <span><strong>clab</strong>{' '}<small>BUILD SPACE</small></span>
+      <span className="lab-brand-mark"><img src="/brand/clab-mark.svg" alt="" width={20} height={20} /></span>
+      <span><strong>clab</strong>{' '}<small>AGENT PLATFORM</small></span>
     </>
   );
 }
@@ -35,7 +35,7 @@ export function PublicFooter() {
   return (
     <BeamWordmarkFooter
       brand={<Link to="/" className="lab-brand"><BrandLockup /></Link>}
-      description="clab Build Space · CatalystLab — private React projects with revisioned autosave and sandboxed live previews."
+      description="clab Agent Platform · CatalystLab — private React projects with revisioned autosave and sandboxed live previews."
       columns={[
         {
           label: 'Explore',
@@ -61,7 +61,7 @@ export function PublicFooter() {
         { label: 'CatalystLab repository on GitHub', href: PROJECT_REPOSITORY, icon: <LabIcon name="github" size={18} />, external: true },
         { label: 'Email CatalystLab support', href: `mailto:${SUPPORT_MAILBOX}`, icon: <LabIcon name="mail" size={18} /> },
       ]}
-      copyright={<>© {new Date().getFullYear()} CatalystLab · clab Build Space</>}
+      copyright={<>© {new Date().getFullYear()} CatalystLab · clab Agent Platform</>}
       footnote="Private projects · Revisioned autosave · Sandboxed live preview"
     />
   );

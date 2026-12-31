@@ -25,12 +25,12 @@ function check(condition, message) {
 }
 
 async function run() {
-  console.log(`[verify-deploy] Checking clab Build Space at ${baseUrl}...`);
+  console.log(`[verify-deploy] Checking clab Agent Platform at ${baseUrl}...`);
 
   const home = await fetch(`${baseUrl}/`, { headers: { 'Accept-Encoding': 'gzip' } });
   const homeHtml = await home.text();
   check(home.status === 200, 'GET / serves the application shell');
-  check(homeHtml.includes('clab — Build Space'), 'Application shell identifies the coding workspace');
+  check(homeHtml.includes('clab — AI Agent Builder & Live Deployment Platform'), 'Application shell identifies the agent platform');
   check((home.headers.get('content-encoding') || '').includes('gzip'), 'GET / is gzip-compressed');
   check((home.headers.get('x-robots-tag') || '').includes('index'), 'Public home is indexable');
   check(homeHtml.includes('id="landing-title"'), 'Public home content is present in raw HTML');
