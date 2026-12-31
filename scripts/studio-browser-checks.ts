@@ -454,6 +454,19 @@ async function browserJourney(
     }
   };
 
+  // Buttons stay disabled while their mutation is in flight. A pointer
+  // click auto-waits for actionability, but keyboard focus+Enter on a
+  // disabled button silently no-ops, so legs acting on async buttons
+  // must wait for the enabled state before `act`.
+  const waitEnabled = async (locator: ReturnType<Page['getByRole']>, name: string) => {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      if (await locator.isEnabled().catch(() => false)) return;
+      await page.waitForTimeout(100);
+    }
+    throw new Error(`${name} never became enabled`);
+  };
+
   const fillText = async (
     locator: ReturnType<Page['getByLabel']>,
     text: string,
@@ -892,6 +905,26 @@ async function browserJourney(
   await page.getByRole('group', { name: 'Confirm publishing' }).waitFor({ timeout: 15000 });
   await act(page.getByRole('button', { name: 'Publish', exact: true }), 'confirm-publish');
   await page.getByText(/Version 1 published/).waitFor({ timeout: 15000 });
+
+  // Plan 08: deployment leg — create a simulated widget plan, approve it,
+  // apply it, and assert the release becomes Active (VERIFY gate: never
+  // Active without its own verification step succeeding).
+  const deployPanel = page.getByRole('region', { name: 'Deployments' });
+  const createPlanButton = deployPanel.getByRole('button', { name: 'Create deployment plan' });
+  await createPlanButton.waitFor({ timeout: 15000 });
+  await waitEnabled(createPlanButton, 'Create deployment plan');
+  await act(createPlanButton, 'deploy-create-plan');
+  const approvePlanButton = deployPanel.getByRole('button', { name: 'Approve plan' });
+  await approvePlanButton.waitFor({ timeout: 15000 });
+  await waitEnabled(approvePlanButton, 'Approve plan');
+  steps.push('deploy-plan-created');
+  await act(approvePlanButton, 'deploy-approve');
+  const applyDeploymentButton = deployPanel.getByRole('button', { name: 'Apply deployment' });
+  await applyDeploymentButton.waitFor({ timeout: 15000 });
+  await waitEnabled(applyDeploymentButton, 'Apply deployment');
+  await act(applyDeploymentButton, 'deploy-apply');
+  await deployPanel.getByText('Active', { exact: true }).waitFor({ timeout: 15000 });
+  steps.push('deploy-active');
 
   // Plan 06: arm the tail expectation before starting the run so the
   // events/stream request is caught whenever the active-run effect fires.

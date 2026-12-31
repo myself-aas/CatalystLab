@@ -342,3 +342,115 @@ export interface EvaluationComparisonSummary {
 }
 
 export interface EvaluationComparisonResponse { ok: boolean; comparison: EvaluationComparisonSummary }
+
+// ---------------------------------------------------------------------------
+// Plan 08 deployment control plane (WS-09 mock core). Mirror of the
+// migration-012 ledger; adapters are deterministic simulations, so every
+// artifact is a descriptor/snippet, never a live install.
+// ---------------------------------------------------------------------------
+
+export type DeploymentTargetKind = 'website_widget' | 'rest_webhook' | 'docker';
+
+export type DeploymentJobState =
+  | 'planned' | 'applying' | 'verifying' | 'active' | 'failed'
+  | 'rolled_back' | 'uninstalled' | 'superseded';
+
+export type DeploymentStepKind = 'preflight' | 'apply' | 'verify' | 'rollback';
+
+export type DeploymentStepState = 'pending' | 'running' | 'succeeded' | 'failed';
+
+export type DeploymentApprovalDecision = 'approved' | 'rejected';
+
+export type DeploymentInstallationState =
+  | 'verifying' | 'active' | 'superseded' | 'failed' | 'rolled_back' | 'uninstalled';
+
+export type DeploymentHealthState = 'unknown' | 'healthy' | 'unhealthy';
+
+export interface DeploymentJobSummary {
+  id: string;
+  agentId: string;
+  version: number;
+  profileVersionId: string | null;
+  targetKind: DeploymentTargetKind;
+  targetConfig: Record<string, unknown>;
+  state: DeploymentJobState;
+  idempotencyKey: string;
+  planHash: string;
+  manifestDigest: string;
+  adapterVersion: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentStepSummary {
+  id: string;
+  jobId: string;
+  stepOrder: number;
+  kind: DeploymentStepKind;
+  state: DeploymentStepState;
+  attempt: number;
+  externalId: string | null;
+  resultDigest: string | null;
+  detail: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentApprovalSummary {
+  id: string;
+  jobId: string;
+  actorId: string;
+  decision: DeploymentApprovalDecision;
+  scopeHash: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface DeploymentInstallationSummary {
+  id: string;
+  jobId: string;
+  agentId: string;
+  targetKind: DeploymentTargetKind;
+  destinationExternalId: string;
+  artifact: string;
+  artifactDigest: string;
+  manifestDigest: string;
+  version: number;
+  state: DeploymentInstallationState;
+  healthState: DeploymentHealthState;
+  lastVerifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentListItem {
+  job: DeploymentJobSummary;
+  installation: DeploymentInstallationSummary | null;
+}
+
+export interface DeploymentDetailPayload {
+  job: DeploymentJobSummary;
+  steps: DeploymentStepSummary[];
+  approvals: DeploymentApprovalSummary[];
+  installation: DeploymentInstallationSummary | null;
+}
+
+export interface DeploymentReconcileReport {
+  jobId: string;
+  installationId: string | null;
+  jobState: DeploymentJobState;
+  installationState: DeploymentInstallationState | null;
+  inSync: boolean;
+  drift: string[];
+}
+
+export interface DeploymentResponse { ok: boolean; deployment: DeploymentJobSummary }
+
+export interface DeploymentListResponse { ok: boolean; deployments: DeploymentListItem[] }
+
+export interface DeploymentDetailResponse { ok: boolean; deployment: DeploymentDetailPayload }
+
+export interface DeploymentApprovalResponse { ok: boolean; approval: DeploymentApprovalSummary }
+
+export interface DeploymentReconcileResponse { ok: boolean; reconcile: DeploymentReconcileReport }

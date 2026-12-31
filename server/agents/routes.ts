@@ -16,6 +16,11 @@ import type {
   EvaluationDatasetsResponse, EvaluationRunResponse, EvaluationResultsResponse,
   KnowledgeSourceResponse, KnowledgeSourcesResponse, MemoriesResponse, MemoryResponse,
   RunDetail, RunSummary,
+  DeploymentApprovalResponse, DeploymentApprovalSummary, DeploymentDetailPayload,
+  DeploymentDetailResponse, DeploymentInstallationSummary, DeploymentJobSummary,
+  DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
+  DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
+  DeploymentTargetKind,
 } from '../../src/agents/apiTypes';
 import {
   archiveAgent, createAgent, getAgent, listAgents, listVersions, publishAgent,
@@ -66,6 +71,14 @@ import {
   getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
 } from './providerAdapters';
 import { secretStoreFromEnv, type SecretStore } from './secrets';
+import {
+  applyDeployment, approveDeployment, getDeployment, listDeployments,
+  planDeployment, reconcileDeployment, rollbackDeployment, uninstallDeployment,
+  type DeploymentApprovalRow, type DeploymentDeps, type DeploymentDetail,
+  type DeploymentInstallationRow, type DeploymentJobRow, type DeploymentOutcome,
+  type DeploymentStepRow, type DeploymentListItem as DeploymentListRow,
+} from './deployments';
+import type { DeploymentAdapter, WebhookProbe } from './deploymentAdapters';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -85,6 +98,12 @@ export interface AgentRouterDependencies {
   secrets?: () => Promise<SecretStore>;
   /** Provider adapter factory; the mock adapter is the only configured one. */
   providerAdapter?: () => ProviderAdapter;
+  /** Deployment adapters (Plan 08); defaults to the three mock adapters. */
+  deploymentAdapters?: Record<DeploymentTargetKind, DeploymentAdapter>;
+  /** Webhook probe for deployment verification (default: simulated-ok, labelled). */
+  deploymentProbe?: WebhookProbe;
+  /** Clock for deployment approval expiry (default: runtime now, else system time). */
+  deploymentNow?: () => Date;
 }
 
 const createBodySchema = z.strictObject({
@@ -108,6 +127,18 @@ const restoreBodySchema = z.strictObject({
 });
 
 const archiveBodySchema = z.strictObject({});
+
+const createDeploymentBodySchema = z.strictObject({
+  targetKind: z.enum(['website_widget', 'rest_webhook', 'docker']),
+  targetConfig: z.record(z.string(), z.unknown()).optional(),
+  version: z.number().int().positive().optional(),
+  profileVersionId: z.string().min(1).max(64).nullable().optional(),
+  idempotencyKey: z.string().min(1).max(128),
+});
+
+const deploymentDecisionBodySchema = z.strictObject({
+  decision: z.enum(['approved', 'rejected']),
+});
 
 const MAX_ACTIVE_RUNS_PER_WORKSPACE = 10;
 
@@ -430,6 +461,83 @@ function pinSummary(row: ProfilePinRow): ProfilePinSummary {
   };
 }
 
+function deploymentJobSummary(row: DeploymentJobRow): DeploymentJobSummary {
+  return {
+    id: row.id,
+    agentId: row.agentId,
+    version: row.version,
+    profileVersionId: row.profileVersionId,
+    targetKind: row.targetKind,
+    targetConfig: row.targetConfig,
+    state: row.state,
+    idempotencyKey: row.idempotencyKey,
+    planHash: row.planHash,
+    manifestDigest: row.manifestDigest,
+    adapterVersion: row.adapterVersion,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function deploymentStepSummary(row: DeploymentStepRow): DeploymentStepSummary {
+  return {
+    id: row.id,
+    jobId: row.jobId,
+    stepOrder: row.stepOrder,
+    kind: row.kind,
+    state: row.state,
+    attempt: row.attempt,
+    externalId: row.externalId,
+    resultDigest: row.resultDigest,
+    detail: row.detail,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function deploymentApprovalSummary(row: DeploymentApprovalRow): DeploymentApprovalSummary {
+  return {
+    id: row.id,
+    jobId: row.jobId,
+    actorId: row.actorId,
+    decision: row.decision,
+    scopeHash: row.scopeHash,
+    expiresAt: row.expiresAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function deploymentInstallationSummary(
+  row: DeploymentInstallationRow,
+): DeploymentInstallationSummary {
+  return {
+    id: row.id,
+    jobId: row.jobId,
+    agentId: row.agentId,
+    targetKind: row.targetKind,
+    destinationExternalId: row.destinationExternalId,
+    artifact: row.artifact,
+    artifactDigest: row.artifactDigest,
+    manifestDigest: row.manifestDigest,
+    version: row.version,
+    state: row.state,
+    healthState: row.healthState,
+    lastVerifiedAt: row.lastVerifiedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function deploymentDetailPayload(detail: DeploymentDetail): DeploymentDetailPayload {
+  return {
+    job: deploymentJobSummary(detail.job),
+    steps: detail.steps.map(deploymentStepSummary),
+    approvals: detail.approvals.map(deploymentApprovalSummary),
+    installation: detail.installation ? deploymentInstallationSummary(detail.installation) : null,
+  };
+}
+
 function errorMessage(outcome: Exclude<Outcome<unknown>, { kind: 'ok' }>): { status: number; error: string } {
   switch (outcome.kind) {
     case 'missing': return { status: 404, error: 'Agent not found.' };
@@ -480,6 +588,37 @@ function sendProfileOutcome<T>(
   }
   const { status, error } = errorMessage(outcome);
   res.status(status).json({ ok: false, error });
+}
+
+/**
+ * Deployment-endpoint outcomes (Plan 08): deployment-accurate copy and
+ * statuses — 404 missing (never reveals cross-tenant existence), 403
+ * viewer mutations, 409 state conflicts with the service reason, 422
+ * preflight/plan invalidity with issues.
+ */
+function sendDeploymentOutcome<T>(
+  res: Response,
+  outcome: DeploymentOutcome<T>,
+  ok: (value: T) => void,
+): void {
+  if (outcome.kind === 'ok') {
+    ok(outcome.value);
+    return;
+  }
+  switch (outcome.kind) {
+    case 'missing':
+      res.status(404).json({ ok: false, error: 'Deployment not found.' });
+      return;
+    case 'forbidden':
+      res.status(403).json({ ok: false, error: 'Your role cannot change deployments for this agent.' });
+      return;
+    case 'conflict':
+      res.status(409).json({ ok: false, error: outcome.reason });
+      return;
+    case 'invalid':
+      res.status(422).json({ ok: false, error: 'Deployment plan is invalid.', issues: outcome.issues });
+      return;
+  }
 }
 
 function badBody(res: Response, error: string): void {
@@ -611,6 +750,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
   const runStreamMaxMs = dependencies.runStreamMaxMs ?? 120_000;
   const secretsFor = dependencies.secrets ?? (async () => secretStoreFromEnv(process.env as Record<string, unknown>));
   const adapterFor = dependencies.providerAdapter ?? (() => getProviderAdapter('mock', process.env as Record<string, unknown>));
+  const deploymentDeps = (): DeploymentDeps => ({
+    adapters: dependencies.deploymentAdapters,
+    probe: dependencies.deploymentProbe,
+    now: dependencies.deploymentNow ?? dependencies.runtime?.now,
+  });
 
   // The kill switch comes before authentication and body handling: with the
   // flag off, every agents path is a plain 404 as if the feature did not exist.
@@ -1607,6 +1751,173 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'agent archive');
+    }
+  });
+
+  // Deployment control plane (Plan 08, WS-09 mock core): plan → approve →
+  // apply (verify-gated) → rollback / uninstall / reconcile. Literal
+  // 'deployments' segment under /:id; actions are POSTs with strict bodies.
+  router.post('/:id/deployments', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createDeploymentBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Deployment plan details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await planDeployment(database(), userId, pathParam(req, 'id'), {
+        targetKind: body.data.targetKind,
+        targetConfig: body.data.targetConfig ?? {},
+        version: body.data.version,
+        profileVersionId: body.data.profileVersionId ?? null,
+        idempotencyKey: body.data.idempotencyKey,
+      }, deploymentDeps()), (row) => {
+        const payload: DeploymentResponse = { ok: true, deployment: deploymentJobSummary(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment plan');
+    }
+  });
+
+  router.get('/:id/deployments', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendDeploymentOutcome(res, await listDeployments(database(), userId, pathParam(req, 'id')), (rows) => {
+        const deployments: DeploymentListItem[] = rows.map((row: DeploymentListRow) => ({
+          job: deploymentJobSummary(row.job),
+          installation: row.installation ? deploymentInstallationSummary(row.installation) : null,
+        }));
+        const payload: DeploymentListResponse = { ok: true, deployments };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment list');
+    }
+  });
+
+  router.get('/:id/deployments/:jobId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendDeploymentOutcome(res, await getDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'),
+      ), (detail) => {
+        const payload: DeploymentDetailResponse = { ok: true, deployment: deploymentDetailPayload(detail) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment load');
+    }
+  });
+
+  router.post('/:id/deployments/:jobId/approve', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = deploymentDecisionBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Approval details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await approveDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'), body.data, deploymentDeps(),
+      ), (row) => {
+        const payload: DeploymentApprovalResponse = { ok: true, approval: deploymentApprovalSummary(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment approve');
+    }
+  });
+
+  router.post('/:id/deployments/:jobId/apply', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Deployment apply details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await applyDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'), deploymentDeps(),
+      ), (detail) => {
+        const payload: DeploymentDetailResponse = { ok: true, deployment: deploymentDetailPayload(detail) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment apply');
+    }
+  });
+
+  router.post('/:id/deployments/:jobId/rollback', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Deployment rollback details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await rollbackDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'), deploymentDeps(),
+      ), (detail) => {
+        const payload: DeploymentDetailResponse = { ok: true, deployment: deploymentDetailPayload(detail) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment rollback');
+    }
+  });
+
+  router.post('/:id/deployments/:jobId/uninstall', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Deployment uninstall details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await uninstallDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'), deploymentDeps(),
+      ), (detail) => {
+        const payload: DeploymentDetailResponse = { ok: true, deployment: deploymentDetailPayload(detail) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment uninstall');
+    }
+  });
+
+  router.post('/:id/deployments/:jobId/reconcile', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Deployment reconcile details are invalid.');
+      return;
+    }
+    try {
+      sendDeploymentOutcome(res, await reconcileDeployment(
+        database(), userId, pathParam(req, 'id'), pathParam(req, 'jobId'), deploymentDeps(),
+      ), (report) => {
+        const summary: DeploymentReconcileReport = {
+          jobId: report.jobId,
+          installationId: report.installationId,
+          jobState: report.jobState,
+          installationState: report.installationState,
+          inSync: report.inSync,
+          drift: report.drift,
+        };
+        const payload: DeploymentReconcileResponse = { ok: true, reconcile: summary };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment reconcile');
     }
   });
 

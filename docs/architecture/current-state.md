@@ -498,3 +498,60 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   workflow (§22.1), server-side action execution, external runtime
   adoption. Rollback: panel mounts only inside the flag-gated studio
   home; unmounting `GenUiPanel` removes the surface, modules inert.
+
+## Plan 08 status (deployment control plane, mock core, 2026-12-31)
+
+- Scope: WS-09 (spec §8 adapter contract, A9/A10 ledger + event
+  catalog, §9 DEPLOY/VERIFY/ROLLBACK gates, A13 DEPLOY-01…04).
+  Decision record: `docs/architecture/deployment-decision.md` (A9
+  adapted to Postgres migration 012 instead of D1; deterministic mock
+  adapters; outbox rows are the audit, no publisher claimed).
+- Ledger (migration 012 + Drizzle mirror): `deployment_jobs`
+  (UNIQUE workspace+idempotency_key, CHECK-constrained states),
+  `deployment_steps` (UNIQUE job+order), `deployment_approvals`
+  (scope_hash = plan_hash, 24h expiry via injected clock),
+  `deployment_installations` (content-derived external ids, one active
+  per agent+target enforced transactionally), `deployment_outbox`
+  (A10 `deployment.*` events written in-tx, unpublished).
+- Adapters (`server/agents/deploymentAdapters.ts`): the §8 contract —
+  describeCapabilities → preflight → plan → apply → verify → rollback →
+  reconcile. Website widget (embed-snippet artifact), REST/webhook
+  (endpoint descriptor; Plan 04 SSRF validator on the URL; injected
+  probe, simulated-ok by default and labelled), Docker (compose
+  descriptor). Apply is pure content derivation; verify independently
+  re-derives the artifact (plus the webhook probe) — no adapter
+  contacts anything external.
+- Service (`server/agents/deployments.ts`): plan binds a published
+  agent version (or optional profile version) + canonical
+  `manifestDigest` + immutable `plan_hash` over kind, adapter version,
+  version/profile, digest, normalized config, and steps; idempotent
+  replay by (workspace, key). Apply gates on the latest approval
+  (approved, unexpired, hash-bound), applies in-tx, verifies outside
+  the tx, then either activates + supersedes the prior release or
+  compensates via an adapter rollback step — nothing activates on
+  unverified apply. Rollback reactivates the prior superseded release;
+  uninstall does not. Reconcile reports desired-vs-observed drift.
+- Surface: routes under `/:id/deployments…` (plan/list/get/
+  approve/apply/rollback/uninstall/reconcile) behind the studio flag +
+  auth with sibling tenant semantics (cross-workspace 404, viewer
+  403), and `DeployPanel` below `ProfilePanel` (target-kind fields,
+  publish guidance, hash/steps/approvals/installation detail,
+  state-gated actions, simulation labelling).
+- Verification: adapter contract suite (24: capabilities, preflight
+  incl. SSRF rejections, deterministic ids, verify re-derivation,
+  reconcile drift, plan-hash binding), service suite (29: idempotent
+  replay, approval/expiry/rejection gates, probe-failure compensation,
+  supersede, rollback reactivation, uninstall, reconcile tamper/missing,
+  cross-tenant + viewer), route suite (7: flag-off 404 pre-auth, 401,
+  strict-body 400, 409/422 mapping, full HTTP lifecycle), panel suite
+  (6); browser leg (widget plan → approve → apply → Active) in CI
+  `frontend-browser`; no local Chromium claimed. Migration applies
+  twice via the test harness. Real external installs explicitly not
+  claimed.
+- Deferred/blocked `[!]`: real staging installs (destination +
+  credentials — the roadmap exit gate's staging leg), GitHub App /
+  GitLab OAuth / React SDK adapters, outbox publisher + retry worker,
+  credential refs for external applies. Rollback: migration 012 is
+  purely additive (no existing table changed) and
+  `AGENT_STUDIO_ENABLED=false` 404s the deployment routes with the rest
+  of the agents API.

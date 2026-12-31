@@ -536,3 +536,134 @@ export const evaluationComparisons = pgTable(
     index('evaluation_comparisons_dataset_created_at_idx').on(table.datasetId, table.createdAt),
   ],
 );
+
+// ---------------------------------------------------------------------------
+// Plan 08 deployment control plane (migration 012). Drizzle mirror of
+// server/db/012_deployments.sql; the SQL file is authoritative (the
+// migrate-db script applies .sql files, never drizzle-generated DDL).
+// ---------------------------------------------------------------------------
+
+export type DeploymentTargetKind = 'website_widget' | 'rest_webhook' | 'docker';
+
+export type DeploymentJobState =
+  | 'planned' | 'applying' | 'verifying' | 'active' | 'failed'
+  | 'rolled_back' | 'uninstalled' | 'superseded';
+
+export type DeploymentStepKind = 'preflight' | 'apply' | 'verify' | 'rollback';
+
+export type DeploymentStepState = 'pending' | 'running' | 'succeeded' | 'failed';
+
+export type DeploymentApprovalDecision = 'approved' | 'rejected';
+
+export type DeploymentInstallationState =
+  | 'verifying' | 'active' | 'superseded' | 'failed' | 'rolled_back' | 'uninstalled';
+
+export type DeploymentHealthState = 'unknown' | 'healthy' | 'unhealthy';
+
+export const deploymentJobs = pgTable(
+  'deployment_jobs',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    version: integer('version').notNull(),
+    profileVersionId: text('profile_version_id').references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    targetKind: text('target_kind').$type<DeploymentTargetKind>().notNull(),
+    targetConfig: jsonb('target_config').$type<Record<string, unknown>>().notNull().default({}),
+    state: text('state').$type<DeploymentJobState>().notNull().default('planned'),
+    idempotencyKey: text('idempotency_key').notNull(),
+    planHash: text('plan_hash').notNull(),
+    manifestDigest: text('manifest_digest').notNull(),
+    adapterVersion: text('adapter_version').notNull(),
+    createdBy: text('created_by').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('deployment_jobs_idempotency_unique').on(table.workspaceId, table.idempotencyKey),
+    index('deployment_jobs_agent_created_at_idx').on(table.agentId, table.createdAt),
+    index('deployment_jobs_workspace_state_idx').on(table.workspaceId, table.state),
+  ],
+);
+
+export const deploymentSteps = pgTable(
+  'deployment_steps',
+  {
+    id: text('id').primaryKey(),
+    jobId: text('job_id').notNull().references(() => deploymentJobs.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    stepOrder: integer('step_order').notNull(),
+    kind: text('kind').$type<DeploymentStepKind>().notNull(),
+    state: text('state').$type<DeploymentStepState>().notNull().default('pending'),
+    attempt: integer('attempt').notNull().default(0),
+    externalId: text('external_id'),
+    resultDigest: text('result_digest'),
+    detail: text('detail'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('deployment_steps_job_order_unique').on(table.jobId, table.stepOrder),
+    index('deployment_steps_job_order_idx').on(table.jobId, table.stepOrder),
+  ],
+);
+
+export const deploymentApprovals = pgTable(
+  'deployment_approvals',
+  {
+    id: text('id').primaryKey(),
+    jobId: text('job_id').notNull().references(() => deploymentJobs.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    actorId: text('actor_id').notNull(),
+    decision: text('decision').$type<DeploymentApprovalDecision>().notNull(),
+    scopeHash: text('scope_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('deployment_approvals_job_created_at_idx').on(table.jobId, table.createdAt),
+  ],
+);
+
+export const deploymentInstallations = pgTable(
+  'deployment_installations',
+  {
+    id: text('id').primaryKey(),
+    jobId: text('job_id').notNull().references(() => deploymentJobs.id, { onDelete: 'restrict' }),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    targetKind: text('target_kind').$type<DeploymentTargetKind>().notNull(),
+    destinationExternalId: text('destination_external_id').notNull(),
+    artifact: text('artifact').notNull(),
+    artifactDigest: text('artifact_digest').notNull(),
+    manifestDigest: text('manifest_digest').notNull(),
+    version: integer('version').notNull(),
+    state: text('state').$type<DeploymentInstallationState>().notNull().default('verifying'),
+    healthState: text('health_state').$type<DeploymentHealthState>().notNull().default('unknown'),
+    lastVerifiedAt: timestamp('last_verified_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('deployment_installations_job_unique').on(table.jobId),
+    index('deployment_installations_agent_target_state_idx')
+      .on(table.workspaceId, table.agentId, table.targetKind, table.state),
+  ],
+);
+
+export const deploymentOutbox = pgTable(
+  'deployment_outbox',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    aggregateId: text('aggregate_id').notNull(),
+    eventType: text('event_type').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('deployment_outbox_aggregate_created_at_idx').on(table.aggregateId, table.createdAt),
+  ],
+);
