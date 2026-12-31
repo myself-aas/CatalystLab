@@ -30,6 +30,14 @@ afterAll(async () => {
 const exec = (sql: string) => testDb.exec(sql);
 
 describe('Plan 04 connections schema (010)', () => {
+  // Self-sufficient prerequisites: never depend on rows from sibling tests
+  // (shared-DB ordering/retry fragility under full-suite load).
+  const ensureConnection = (id: string, workspaceId: string) => exec(
+    `INSERT INTO connections (id, workspace_id, kind, provider, label, created_by)
+     VALUES ('${id}', '${workspaceId}', 'oauth', 'mock', 'Seeded', 'user-1')
+     ON CONFLICT (id) DO NOTHING`,
+  );
+
   it('creates the five connections tables idempotently (double-applied by the harness)', async () => {
     const result = await exec(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('connections', 'oauth_states', 'mcp_servers', 'mcp_tools', 'agent_connection_grants')",
@@ -41,6 +49,10 @@ describe('Plan 04 connections schema (010)', () => {
   });
 
   it('connections.secret_sealed accepts an envelope object and rejects non-objects', async () => {
+    // Reset first so this stays valid regardless of sibling-test execution.
+    await exec("DELETE FROM oauth_states WHERE connection_id = 'conn-seal-ok'");
+    await exec("DELETE FROM agent_connection_grants WHERE connection_id = 'conn-seal-ok'");
+    await exec("DELETE FROM connections WHERE id = 'conn-seal-ok'");
     await exec(
       `INSERT INTO connections (id, workspace_id, kind, provider, label, secret_sealed, created_by)
        VALUES ('conn-seal-ok', 'ws-1', 'oauth', 'mock', 'Mock OAuth', '{"v":1,"kv":1,"iv":"aa","ct":"bb","tag":"cc"}'::jsonb, 'user-1')`,
@@ -60,6 +72,8 @@ describe('Plan 04 connections schema (010)', () => {
   });
 
   it('FKs restrict deletes of referenced workspaces, agents and connections', async () => {
+    await ensureConnection('conn-seal-ok', 'ws-1');
+    await ensureConnection('conn-fk', 'ws-2');
     await exec(
       `INSERT INTO connections (id, workspace_id, kind, provider, label, created_by)
        VALUES ('conn-fk', 'ws-2', 'api_key', 'mock', 'FK target', 'user-1')`,
@@ -89,6 +103,7 @@ describe('Plan 04 connections schema (010)', () => {
   });
 
   it('agent_connection_grants is unique per (agent, connection)', async () => {
+    await ensureConnection('conn-fk', 'ws-2');
     await exec(
       `INSERT INTO agent_connection_grants (id, agent_id, workspace_id, connection_id, created_by)
        VALUES ('grant-1', 'agent-1', 'ws-1', 'conn-fk', 'user-1')`,
@@ -102,6 +117,7 @@ describe('Plan 04 connections schema (010)', () => {
   });
 
   it('oauth_states stores hashed state uniquely with expiry and consumption stamp', async () => {
+    await ensureConnection('conn-seal-ok', 'ws-1');
     const insertState = (id: string) =>
       exec(
         `INSERT INTO oauth_states (id, connection_id, workspace_id, user_id, state_hash, nonce_hash, code_challenge, verifier_hash, redirect_uri, expires_at)
