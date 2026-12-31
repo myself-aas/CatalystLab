@@ -120,7 +120,16 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
     const el = viewportRef.current;
     if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
     const k = Math.max(0.75, Math.min(1, el.clientWidth / bounds.width, el.clientHeight / bounds.height));
-    setView({ k, x: (el.clientWidth - bounds.width * k) / 2, y: (el.clientHeight - bounds.height * k) / 2 });
+    // When the clamped zoom still overflows the viewport, align to the start
+    // edge instead of centering: leading steps stay fully visible at target
+    // size and trailing steps are one pan away, rather than half-clipped.
+    const scaledWidth = bounds.width * k;
+    const scaledHeight = bounds.height * k;
+    setView({
+      k,
+      x: scaledWidth <= el.clientWidth ? (el.clientWidth - scaledWidth) / 2 : 0,
+      y: scaledHeight <= el.clientHeight ? (el.clientHeight - scaledHeight) / 2 : 0,
+    });
   }, [bounds]);
 
   const fittedCount = useRef(-1);
