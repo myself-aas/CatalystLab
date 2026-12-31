@@ -10,10 +10,10 @@ This repository is the existing CatalystLab coding workspace, not an empty proje
 
 | Area | Observed implementation | Evidence |
 |---|---|---|
-| Product | Private React/Vite coding workspace with project editing, isolated previews, revisioned autosave and public marketing/docs routes | `README.md`, `src/pages/LabPage.tsx`, `src/pages/LabWorkspace.tsx`, `server/core/labRoutes.ts` |
-| Runtime | React 19 + Vite 8 host; Express 5 API; Sandpack isolates project code; only React/Vite is supported | `package.json`, `AGENTS.md`, `src/pages/labFrameworks.ts` |
-| Identity | Supabase Auth for email/password and Google; server derives owner from a verified Supabase access token | `src/lib/supabase.ts`, `src/lib/serverAuth.ts`, `server/core/labRoutes.ts` |
-| Workspace persistence | Neon/Postgres through Drizzle; project/revision/legacy-owner tables and migrations | `server/db/index.ts`, `server/db/schema.ts`, `server/db/001_lab_platform.sql`, `server/db/002_lab_project_revisions.sql`, `server/db/003_lab_auth_owner_aliases.sql` |
+| Product | Private React/Vite coding workspace with project editing, isolated previews, revisioned autosave and public marketing/docs routes | `README.md`, `src/pages/WorkspacePage.tsx`, `src/pages/ProjectWorkspace.tsx`, `server/core/workspaceRoutes.ts` |
+| Runtime | React 19 + Vite 8 host; Express 5 API; Sandpack isolates project code; only React/Vite is supported | `package.json`, `AGENTS.md`, `src/pages/workspaceFrameworks.ts` |
+| Identity | Supabase Auth for email/password and Google; server derives owner from a verified Supabase access token | `src/lib/supabase.ts`, `src/lib/serverAuth.ts`, `server/core/workspaceRoutes.ts` |
+| Workspace persistence | Neon/Postgres through Drizzle; project/revision/legacy-owner tables and migrations | `server/db/index.ts`, `server/db/schema.ts`, `server/db/001_lab_platform.sql`, `server/db/002_project_revisions.sql`, `server/db/003_auth_owner_aliases.sql` |
 | Edge | Existing `catalystlab` marketing Worker serves static assets, explicit public/private routes and proxies `/api/*` to `API_ORIGIN`; Phase 1 adds four local edge Worker handlers/configurations. Apex and www are existing marketing Custom Domains, not zone routes; root default remains unchanged | `wrangler.jsonc`, `workers/`, `server/cloudflare-worker.ts`, `server/publicRoutes.ts`, `docs/routing.md` |
 | DNS assumptions in repository | `www.catalystlab.tech` is the canonical origin; `staging.catalystlab.tech` is referenced by workflows/docs; apex-to-`www` redirect is documented as a Cloudflare Redirect Rule | `wrangler.jsonc`, `README.md`, `.github/workflows/deploy.yml` |
 | CI/deploy | `npm run ci` covers the local Phase 1 routing audit, lint, typecheck, tests, build, bundle, Cloudflare dry-runs and dependency checks; GitHub Deploy workflow builds/verifies an artifact but does not deploy | `package.json`, `.github/workflows/ci.yml`, `.github/workflows/deploy.yml` |
