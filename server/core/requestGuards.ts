@@ -55,6 +55,10 @@ export async function requireVerifiedOwner(
 /**
  * Guards shared by workspace routers, in order: private/no-store responses,
  * same-origin checks for writes, JSON-only writes, then the 256kb body parser.
+ * The knowledge-ingest route is the one exception: binary pdf/docx payloads
+ * (base64) legitimately exceed 256kb, so the parser skips that router-relative
+ * path and the route mounts its own 2mb parser instead. The same-origin and
+ * JSON-only checks above still apply to ingest requests.
  */
 export function workspaceGuards(): RequestHandler[] {
   return [
@@ -93,6 +97,12 @@ export function workspaceGuards(): RequestHandler[] {
       }
       next();
     },
-    express.json({ limit: '256kb' }),
+    (req, res, next) => {
+      if (req.method === 'POST' && /^\/knowledge-sources\/[^/]+\/ingest$/.test(req.path)) {
+        next();
+        return;
+      }
+      express.json({ limit: '256kb' })(req, res, next);
+    },
   ];
 }

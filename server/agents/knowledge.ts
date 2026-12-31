@@ -31,13 +31,63 @@ export const DEFAULT_KNOWLEDGE_QUOTAS: KnowledgeQuotas = {
 
 export const MAX_CHUNK_CHARS = 900;
 
-const SUPPORTED_KINDS: readonly string[] = ['text', 'markdown', 'html'];
+const SUPPORTED_KINDS: readonly string[] = ['text', 'markdown', 'html', 'pdf', 'docx'];
 
 /** Thrown when an ingest payload claims an unsupported document kind. */
 export class UnsupportedKnowledgeKindError extends Error {
   constructor(kind: string) {
     super(`Knowledge kind "${kind}" is not supported.`);
     this.name = 'UnsupportedKnowledgeKindError';
+  }
+}
+
+/**
+ * Thrown when a binary (pdf/docx) payload cannot be decoded or parsed.
+ * Carries no parser detail: routes map it to a fixed 422 so internal
+ * parser errors never reach clients.
+ */
+export class KnowledgeExtractionError extends Error {
+  constructor(kind: string) {
+    super(`Knowledge ${kind} document could not be read.`);
+    this.name = 'KnowledgeExtractionError';
+  }
+}
+
+const BASE64_SHAPE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** Strict base64: Buffer.from alone silently ignores invalid characters. */
+function decodeBase64Strict(contentBase64: string, kind: string): Buffer {
+  if (!contentBase64 || contentBase64.length % 4 !== 0 || !BASE64_SHAPE.test(contentBase64)) {
+    throw new KnowledgeExtractionError(kind);
+  }
+  return Buffer.from(contentBase64, 'base64');
+}
+
+/**
+ * Extracts plain text from a decoded pdf/docx payload. Parsers load lazily
+ * (dynamic import) so server start never pays for them. Scanned/image-only
+ * PDFs legitimately extract to "" — callers treat that as ready with zero
+ * chunks; structural failures throw KnowledgeExtractionError.
+ */
+async function extractBinaryText(kind: 'pdf' | 'docx', bytes: Buffer): Promise<string> {
+  try {
+    if (kind === 'docx') {
+      const { extractRawText } = await import('mammoth');
+      const result = await extractRawText({ buffer: bytes });
+      return result.value;
+    }
+    const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
+    const pages: string[] = [];
+    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const content = await page.getTextContent();
+      pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
+    }
+    return pages.join('\n');
+  } catch (caught) {
+    if (caught instanceof KnowledgeExtractionError) throw caught;
+    throw new KnowledgeExtractionError(kind);
   }
 }
 
@@ -231,16 +281,17 @@ export async function getKnowledgeSource(
   return { kind: 'ok', value: toSourceSummary(row) };
 }
 
-export interface IngestInput {
-  kind: KnowledgeKind;
-  text: string;
-}
+/** Text kinds carry their payload inline; binary kinds carry base64. */
+export type IngestInput =
+  | { kind: 'text' | 'markdown' | 'html'; text: string }
+  | { kind: 'pdf' | 'docx'; contentBase64: string };
 
 /**
  * Ingests a document payload into a source: converts HTML→text when the
- * payload kind is html, chunks deterministically, and atomically
- * replaces the source's chunks in one transaction. Quotas are checked
- * before any write; over-quota ⇒ `limit` with nothing stored.
+ * payload kind is html, extracts pdf/docx text from the decoded bytes
+ * (quotas always measure the decoded size), chunks deterministically, and
+ * atomically replaces the source's chunks in one transaction. Quotas are
+ * checked before any write; over-quota ⇒ `limit` with nothing stored.
  */
 export async function ingestSource(
   db: AgentDb, userId: string, workspaceId: string, sourceId: string,
@@ -255,9 +306,18 @@ export async function ingestSource(
   const source = await findSourceRow(db, workspaceId, sourceId);
   if (!source) return { kind: 'missing' };
 
-  const byteSize = Buffer.byteLength(input.text, 'utf8');
-  if (byteSize > quotas.maxSourceBytes) return { kind: 'limit' };
-  const plainText = input.kind === 'html' ? stripHtml(input.text) : input.text;
+  let byteSize: number;
+  let plainText: string;
+  if ('text' in input) {
+    byteSize = Buffer.byteLength(input.text, 'utf8');
+    if (byteSize > quotas.maxSourceBytes) return { kind: 'limit' };
+    plainText = input.kind === 'html' ? stripHtml(input.text) : input.text;
+  } else {
+    const bytes = decodeBase64Strict(input.contentBase64, input.kind);
+    byteSize = bytes.length;
+    if (byteSize > quotas.maxSourceBytes) return { kind: 'limit' };
+    plainText = await extractBinaryText(input.kind, bytes);
+  }
   const chunks = chunkText(plainText);
   if (chunks.length > quotas.maxChunksPerSource) return { kind: 'limit' };
 

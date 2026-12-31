@@ -380,7 +380,7 @@ export const agentConnectionGrants = pgTable(
 // Mirror of 011_knowledge_evaluation.sql (SQL is authoritative).
 // ---------------------------------------------------------------------------
 
-export type KnowledgeKind = 'text' | 'markdown' | 'html';
+export type KnowledgeKind = 'text' | 'markdown' | 'html' | 'pdf' | 'docx';
 export type KnowledgeStatus = 'pending' | 'ready' | 'failed';
 export type EvaluationRunStatus = 'running' | 'completed' | 'failed';
 export type EvaluationCaseStatus = 'passed' | 'failed' | 'error';

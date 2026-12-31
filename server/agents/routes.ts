@@ -1,4 +1,4 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { requireVerifiedOwner, workspaceGuards, type ResolveUser } from '../core/requestGuards';
@@ -57,7 +57,7 @@ import {
 } from './connections';
 import {
   createDbMemoryLoader, createKnowledgeSource, createLexicalRetriever, deleteKnowledgeSource,
-  deleteMemory, getKnowledgeSource, ingestSource, listKnowledgeSources,
+  deleteMemory, getKnowledgeSource, ingestSource, KnowledgeExtractionError, listKnowledgeSources,
   listMemories, putMemory, UnsupportedKnowledgeKindError,
 } from './knowledge';
 import {
@@ -228,17 +228,26 @@ const createGrantBodySchema = z.strictObject({
 // Plan 05 knowledge/memory/evaluation bodies. Strict objects throughout:
 // unknown keys (tenant overrides, kind smuggling) are rejected with 400;
 // per-source byte quotas are then enforced again server-side (429).
-const knowledgeKindSchema = z.enum(['text', 'markdown', 'html']);
+const knowledgeKindSchema = z.enum(['text', 'markdown', 'html', 'pdf', 'docx']);
 
 const createKnowledgeSourceBodySchema = z.strictObject({
   name: z.string().trim().min(1).max(80),
   kind: knowledgeKindSchema,
 });
 
-const ingestKnowledgeBodySchema = z.strictObject({
-  kind: knowledgeKindSchema,
-  text: z.string().min(1).max(4_000_000),
-});
+// Discriminated on kind: text kinds carry `text`; pdf/docx carry base64
+// (decoded size is quota-checked service-side; the 1.5M-char cap here keeps
+// the JSON envelope inside the route's 2mb parser limit).
+const ingestKnowledgeBodySchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.enum(['text', 'markdown', 'html']),
+    text: z.string().min(1).max(4_000_000),
+  }),
+  z.strictObject({
+    kind: z.enum(['pdf', 'docx']),
+    contentBase64: z.string().min(1).max(1_500_000),
+  }),
+]);
 
 const putMemoryBodySchema = z.strictObject({
   key: z.string().regex(/^[A-Za-z0-9_.-]{1,120}$/),
@@ -1423,7 +1432,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
   });
 
-  router.post('/knowledge-sources/:sourceId/ingest', async (req: Request, res: Response) => {
+  // Binary payloads exceed the guards' 256kb JSON cap, so this route mounts
+  // its own 2mb parser (the guards skip this path — see requestGuards).
+  // Auth still runs first inside the handler before any body is trusted.
+  router.post('/knowledge-sources/:sourceId/ingest', express.json({ limit: '2mb' }), async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
     const body = ingestKnowledgeBodySchema.safeParse(req.body);
@@ -1443,6 +1455,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     } catch (error) {
       if (error instanceof UnsupportedKnowledgeKindError) {
         badBody(res, 'That document format is not supported.');
+        return;
+      }
+      if (error instanceof KnowledgeExtractionError) {
+        res.status(422).json({ ok: false, error: 'That document could not be read.' });
         return;
       }
       serverError(res, error, 'knowledge ingest');

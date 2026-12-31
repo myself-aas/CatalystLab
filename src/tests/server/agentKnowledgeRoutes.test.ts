@@ -98,7 +98,9 @@ beforeAll(async () => {
      ('mem-o2', 'ws-2', 'supabase:owner-2', 'owner')`,
   );
   const app = express();
-  app.use(express.json());
+  // No pre-parser: production mounts the router bare and lets its workspace
+  // guards parse (and bound) JSON bodies — the harness mirrors that so
+  // body-size behavior under test is the production behavior.
   app.use('/api/agents', createAgentRouter({
     enabled: () => enabled,
     getDb: () => testDb.db,
@@ -174,7 +176,7 @@ describe('knowledge sources API', () => {
     expect(afterDelete.status).toBe(404);
   });
 
-  it('strict bodies: unknown keys 400, pdf kind 400', async () => {
+  it('strict bodies: unknown keys 400, binary kind without contentBase64 400', async () => {
     const smuggled = await call('/api/agents/knowledge-sources', json({ name: 'X', kind: 'text', workspaceId: 'ws-2' }));
     expect(smuggled.status).toBe(400);
     const created = await bodyOf<SourceBody>(await call('/api/agents/knowledge-sources', json({ name: 'Strict', kind: 'text' })));
@@ -196,6 +198,116 @@ describe('knowledge sources API', () => {
     // workspace viewer of the agent workspace likewise cannot reach it.
     expect((await call(`/api/agents/knowledge-sources/${sourceId}/ingest`, json({ kind: 'text', text: 'x' }), 'viewer-1')).status).toBe(404);
     expect((await call(`/api/agents/knowledge-sources/${sourceId}`, del(), 'viewer-1')).status).toBe(404);
+  });
+});
+
+// --- Slice A fixtures: minimal STORE zip writer + DOCX builder -----------
+const CRC32_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (const byte of buf) c = CRC32_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function storeZip(entries: Array<[string, Buffer]>): Buffer {
+  const chunks: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, data] of entries) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, data);
+    const dir = Buffer.alloc(46);
+    dir.writeUInt32LE(0x02014b50, 0);
+    dir.writeUInt16LE(20, 4);
+    dir.writeUInt16LE(20, 6);
+    dir.writeUInt32LE(crc, 16);
+    dir.writeUInt32LE(data.length, 20);
+    dir.writeUInt32LE(data.length, 24);
+    dir.writeUInt16LE(nameBuf.length, 28);
+    dir.writeUInt32LE(offset, 42);
+    central.push(dir, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, centralBuf, end]);
+}
+function makeDocx(paragraph: string): Buffer {
+  const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${paragraph}</w:t></w:r></w:p></w:body></w:document>`;
+  return storeZip([
+    ['[Content_Types].xml', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>', 'utf8')],
+    ['_rels/.rels', Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>', 'utf8')],
+    ['word/document.xml', Buffer.from(document, 'utf8')],
+  ]);
+}
+
+interface IngestBody { ok: boolean; source?: { id: string; status: string; chunkCount: number; kind?: string }; error?: string }
+
+const PDF_B64 = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCAvRm9udCA8PCAvRjEgNSAwIFIgPj4gPj4gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL0xlbmd0aCA2NiA+PgpzdHJlYW0KQlQgL0YxIDI0IFRmIDcyIDczMCBUZCAoUXVhcnRlcmx5IHN1cHBvcnQgc3VtbWFyeSBmcm9tIFBERi4pIFRqIEVUCmVuZHN0cmVhbQplbmRvYmoKNSAwIG9iago8PCAvVHlwZSAvRm9udCAvU3VidHlwZSAvVHlwZTEgL0Jhc2VGb250IC9IZWx2ZXRpY2EgPj4KZW5kb2JqCnhyZWYKMCA2CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAwOSAwMDAwMCBuIAowMDAwMDAwMDU4IDAwMDAwIG4gCjAwMDAwMDAxMTUgMDAwMDAgbiAKMDAwMDAwMDI0MSAwMDAwMCBuIAowMDAwMDAwMzU3IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNiAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKNDI3CiUlRU9GCg==';
+
+describe('binary knowledge ingestion API (Slice A)', () => {
+  it('create pdf source → ingest base64 PDF → ready without echoing text', async () => {
+    const created = await call('/api/agents/knowledge-sources', json({ name: 'Route PDF', kind: 'pdf' }));
+    expect(created.status).toBe(201);
+    const sourceId = (await bodyOf<SourceBody>(created)).source?.id;
+    if (!sourceId) throw new Error('source id missing');
+    const res = await call(`/api/agents/knowledge-sources/${sourceId}/ingest`, json({ kind: 'pdf', contentBase64: PDF_B64 }));
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain('Quarterly support summary');
+    const body = JSON.parse(text) as IngestBody;
+    expect(body.source?.status).toBe('ready');
+    expect(body.source?.chunkCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('corrupt docx payload is 422 and stores nothing', async () => {
+    const created = await bodyOf<SourceBody>(await call('/api/agents/knowledge-sources', json({ name: 'Route DOCX', kind: 'docx' })));
+    const sourceId = created.source?.id;
+    if (!sourceId) throw new Error('source id missing');
+    const garbage = Buffer.from('definitely not a zip archive', 'utf8').toString('base64');
+    const res = await call(`/api/agents/knowledge-sources/${sourceId}/ingest`, json({ kind: 'docx', contentBase64: garbage }));
+    expect(res.status).toBe(422);
+    const listed = await bodyOf<SourcesBody>(await call('/api/agents/knowledge-sources', get()));
+    expect(listed.sources?.find((s) => s.id === sourceId)?.status).toBe('pending');
+  });
+
+  it('a DOCX whose JSON body exceeds the 256kb guard still ingests', async () => {
+    const created = await bodyOf<SourceBody>(await call('/api/agents/knowledge-sources', json({ name: 'Big DOCX', kind: 'docx' })));
+    const sourceId = created.source?.id;
+    if (!sourceId) throw new Error('source id missing');
+    const big = makeDocx(`Padding sentence for size. `.repeat(9000));
+    const contentBase64 = big.toString('base64');
+    expect(contentBase64.length).toBeGreaterThan(256 * 1024);
+    const res = await call(`/api/agents/knowledge-sources/${sourceId}/ingest`, json({ kind: 'docx', contentBase64 }));
+    expect(res.status).toBe(200);
+    const body = await bodyOf<IngestBody>(res);
+    expect(body.source?.status).toBe('ready');
+    expect(body.source?.chunkCount).toBeGreaterThan(0);
+  });
+
+  it('an ingest body beyond the 2mb route cap is 413', async () => {
+    const created = await bodyOf<SourceBody>(await call('/api/agents/knowledge-sources', json({ name: 'Huge DOCX', kind: 'docx' })));
+    const sourceId = created.source?.id;
+    if (!sourceId) throw new Error('source id missing');
+    const contentBase64 = Buffer.alloc(1_600_000, 97).toString('base64');
+    const res = await call(`/api/agents/knowledge-sources/${sourceId}/ingest`, json({ kind: 'docx', contentBase64 }));
+    expect(res.status).toBe(413);
   });
 });
 
