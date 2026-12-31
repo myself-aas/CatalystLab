@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import { SWRConfig } from 'swr';
@@ -488,5 +488,60 @@ describe('studio command palette and split pane', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
     await waitFor(() => expect(graph.querySelector('.studio-canvas-group-label')?.textContent).toBe('Search knowledge base'));
+  });
+});
+
+describe('studio themes', () => {
+  function editorRoot(): HTMLElement {
+    const root = document.querySelector('.studio-editor');
+    if (!root) throw new Error('studio editor root missing');
+    return root as HTMLElement;
+  }
+
+  it('defaults to system (light in this environment) and persists Dark without touching the manifest', async () => {
+    renderEditor();
+    const themeSelect = await screen.findByLabelText('Studio theme');
+    expect((themeSelect as HTMLSelectElement).value).toBe('system');
+    expect(editorRoot()).toHaveAttribute('data-studio-theme', 'light');
+
+    fireEvent.change(themeSelect, { target: { value: 'dark' } });
+    await waitFor(() => expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark'));
+    expect(editorRoot()).toHaveClass('dark');
+    expect(window.localStorage.getItem('clab.studioTheme:owner-a')).toBe('dark');
+    expect(server.putCalls).toHaveLength(0);
+  });
+
+  it('restores the persisted theme preference on reload', async () => {
+    window.localStorage.setItem('clab.studioTheme:owner-a', 'dark');
+    renderEditor();
+    const themeSelect = await screen.findByLabelText('Studio theme');
+    expect((themeSelect as HTMLSelectElement).value).toBe('dark');
+    expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark');
+  });
+
+  it('system mode follows prefers-color-scheme changes', async () => {
+    const listeners: ((event: MediaQueryListEvent) => void)[] = [];
+    const mql = {
+      matches: false,
+      media: '(prefers-color-scheme: dark)',
+      onchange: null,
+      addEventListener: (_type: string, callback: (event: MediaQueryListEvent) => void) => { listeners.push(callback); },
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as unknown as MediaQueryList;
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => (query.includes('prefers-color-scheme') ? mql : original(query));
+    try {
+      renderEditor();
+      await screen.findByLabelText('Studio theme');
+      expect(editorRoot()).toHaveAttribute('data-studio-theme', 'light');
+      (mql as { matches: boolean }).matches = true;
+      act(() => { listeners.forEach((listener) => listener({ matches: true } as MediaQueryListEvent)); });
+      await waitFor(() => expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark'));
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

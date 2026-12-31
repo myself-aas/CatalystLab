@@ -1295,3 +1295,50 @@
   fill: currentColor;
   opacity: 0.75;
 }
+
+/* Studio themes (Plan 02 Task 8, docs/architecture/studio-theme-decision.md).
+   Dark remaps the semantic roles the studio already uses onto bench/mist
+   pairs; no feature-level color literals. The chatcn graph additionally
+   receives the .dark class on the editor root (see AgentEditor). */
+
+.studio-theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-ink-soft);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.studio-theme-control select {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: 700 0.78rem var(--font-sans);
+}
+
+.studio-editor[data-studio-theme="dark"] {
+  --color-paper: var(--color-bench-deep);
+  --color-paper-deep: var(--color-bench);
+  --color-card: var(--color-bench-raise);
+  --color-ink: var(--color-mist);
+  --color-ink-soft: var(--color-mist);
+  --color-ink-mute: var(--color-mist-dim);
+  --color-line: rgb(180 188 192 / 0.28);
+  --color-line-strong: rgb(180 188 192 / 0.55);
+  --color-signal: var(--color-amber);
+  --color-signal-deep: var(--color-amber);
+  --color-signal-soft: var(--color-bench);
+  --color-amber-deep: var(--color-amber);
+  --color-amber-paper: var(--color-amber);
+  --color-amber-soft: var(--color-bench);
+  --color-warn: var(--color-warn-bench);
+  --color-fail: var(--color-fail-bench);
+  --color-fail-soft: var(--color-bench-raise);
+  --color-shadow-ink-10: rgb(0 0 0 / 0.35);
+  --color-shadow-ink-13: rgb(0 0 0 / 0.4);
+  --color-shadow-ink-24: rgb(0 0 0 / 0.5);
+}

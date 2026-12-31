@@ -28,6 +28,27 @@ const STUDIO_VIEWS: readonly { id: StudioView; label: string }[] = [
 ];
 const PANEL_LABELS: Record<StudioPanel, string> = { outline: 'Outline', inspector: 'Inspector', run: 'Run' };
 const NARROW_STUDIO_QUERY = '(max-width: 900px)';
+type StudioThemeMode = 'system' | 'light' | 'dark';
+
+function useSystemDark() {
+  const [dark, setDark] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setDark(query.matches);
+    update();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
+    }
+    query.addListener?.(update);
+    return () => query.removeListener?.(update);
+  }, []);
+  return dark;
+}
 const INSPECTOR_MIN_WIDTH = 240;
 const INSPECTOR_MAX_WIDTH = 560;
 const INSPECTOR_DEFAULT_WIDTH = 340;
@@ -98,6 +119,25 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
       // Storage may be unavailable (private mode); the width simply does not persist.
     }
   }, [inspectorWidth, owner]);
+
+  const systemDark = useSystemDark();
+  const [themeMode, setThemeMode] = useState<StudioThemeMode>(() => {
+    if (typeof window === 'undefined') return 'system';
+    try {
+      const stored = window.localStorage.getItem(`clab.studioTheme:${owner}`);
+      return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+    } catch {
+      return 'system';
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(`clab.studioTheme:${owner}`, themeMode);
+    } catch {
+      // Storage may be unavailable (private mode); the choice simply does not persist.
+    }
+  }, [themeMode, owner]);
+  const effectiveTheme = themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
 
   // Ctrl/Cmd+K opens the command palette from anywhere in the editor except
   // while typing in a field (where the shortcut stays the browser's).
@@ -278,11 +318,23 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   );
 
   return (
-    <div className="studio-editor">
+    <div className={effectiveTheme === 'dark' ? 'studio-editor dark' : 'studio-editor'} data-studio-theme={effectiveTheme}>
       <div className="studio-editor-toolbar">
         <Link className="studio-back-link" to="/studio">Back to agents</Link>
         <h2 className="studio-agent-title">{draft.manifest.name || agent.name}</h2>
         <span className="studio-save-status" role="status" aria-label="Save status">{saveText}</span>
+        <label className="studio-theme-control">
+          Theme
+          <select
+            aria-label="Studio theme"
+            value={themeMode}
+            onChange={(event) => setThemeMode(event.target.value as StudioThemeMode)}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
         <div className="studio-toolbar-actions">
           <button ref={commandsButtonRef} type="button" onClick={() => setPaletteOpen(true)}>Commands</button>
           <button type="button" onClick={draft.undo} disabled={!draft.canUndo}>Undo</button>
