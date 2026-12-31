@@ -4,7 +4,7 @@ import type { User } from '@supabase/auth-js';
 import { SWRConfig } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
-import type { AgentDetail } from '../../agents/apiTypes';
+import type { AgentDetail, AgentProfileSummary, ProfileVersionSummary } from '../../agents/apiTypes';
 import type { AgentManifest } from '../../agents/manifest';
 import type { RunDetail } from '../../agents/apiTypes';
 import { WorkspaceApiError, workspaceFetcher, workspaceMutation } from '../../pages/workspaceApi';
@@ -38,6 +38,8 @@ function makeRun(overrides: Partial<RunDetail> = {}): RunDetail {
     id: 'run-1',
     agentId: 'agent-1',
     version: null,
+    profileVersionId: null,
+    manifestDigest: null,
     mode: 'simulation',
     status: 'succeeded',
     errorCode: null,
@@ -73,7 +75,9 @@ interface Server {
   runs: Map<string, RunDetail>;
   runOrder: string[];
   ops: string[];
-  startCalls: { input: Record<string, string> }[];
+  startCalls: { input: Record<string, string>; profileVersionId?: string }[];
+  profiles: AgentProfileSummary[];
+  profileVersions: ProfileVersionSummary[];
   decisionCalls: { approvalId: string; decision: string }[];
   failPuts: boolean;
   decisionGate: Promise<void> | null;
@@ -104,7 +108,14 @@ function makeDetail(manifest: AgentManifest): AgentDetail {
 
 let server: Server;
 
-function installServer(manifest: AgentManifest, runs: RunDetail[]) {
+const SEEDED_VERSION_ID = 'pv-1';
+const SEEDED_DIGEST = 'a'.repeat(64);
+
+function installServer(
+  manifest: AgentManifest,
+  runs: RunDetail[],
+  options: { withProfileVersion?: boolean } = {},
+) {
   server = {
     detail: makeDetail(manifest),
     versions: [{ version: 2, manifest: structuredClone(manifest), publishedAt: '2026-12-29T00:00:00.000Z' }],
@@ -112,6 +123,26 @@ function installServer(manifest: AgentManifest, runs: RunDetail[]) {
     runOrder: runs.map((run) => run.id),
     ops: [],
     startCalls: [],
+    profiles: options.withProfileVersion ? [{
+      id: 'profile-1',
+      agentId: 'agent-1',
+      name: 'Booking flow',
+      description: '',
+      latestVersionId: SEEDED_VERSION_ID,
+      createdAt: '2026-12-30T01:30:00.000Z',
+    }] : [],
+    profileVersions: options.withProfileVersion ? [{
+      id: SEEDED_VERSION_ID,
+      profileId: 'profile-1',
+      version: 1,
+      workerType: 'in-process-simulation',
+      modelProvider: 'deterministic',
+      modelId: 'deterministic',
+      agentVersion: 2,
+      manifestDigest: SEEDED_DIGEST,
+      configSha256: 'b'.repeat(64),
+      createdAt: '2026-12-30T02:00:00.000Z',
+    }] : [],
     decisionCalls: [],
     failPuts: false,
     decisionGate: null,
@@ -123,6 +154,9 @@ function installServer(manifest: AgentManifest, runs: RunDetail[]) {
     if (url === '/api/agents/capabilities') return { ok: true, mode: 'simulation' };
     if (url === '/api/agents/agent-1') return { ok: true, agent: server.detail };
     if (url === '/api/agents/agent-1/versions') return { ok: true, versions: server.versions };
+    if (url === '/api/agents/agent-1/profiles') return { ok: true, profiles: server.profiles };
+    if (/^\/api\/agents\/agent-1\/profiles\/[^/]+\/versions$/.test(url)) return { ok: true, versions: server.profileVersions };
+    if (/^\/api\/agents\/agent-1\/profiles\/[^/]+\/pins$/.test(url)) return { ok: true, pins: [] };
     if (url === '/api/agents/agent-1/runs') {
       return {
         ok: true,
@@ -152,10 +186,14 @@ function installServer(manifest: AgentManifest, runs: RunDetail[]) {
       return { ok: true, agent: server.detail };
     }
     if (method === 'POST' && url === '/api/agents/agent-1/runs') {
-      const payload = body as { input: Record<string, string> };
+      const payload = body as { input: Record<string, string>; profileVersionId?: string };
       server.ops.push('POST runs');
       server.startCalls.push(payload);
-      const run = makeRun({ id: `run-new-${server.startCalls.length}` });
+      const run = makeRun({
+        id: `run-new-${server.startCalls.length}`,
+        profileVersionId: payload.profileVersionId ?? null,
+        manifestDigest: payload.profileVersionId ? SEEDED_DIGEST : null,
+      });
       server.runs.set(run.id, run);
       server.runOrder.unshift(run.id);
       return { ok: true, run: structuredClone(run) };
@@ -464,5 +502,32 @@ describe('approval card', () => {
     releaseDecision();
     await waitFor(() => expect(server.decisionCalls).toEqual([{ approvalId: 'ap-9', decision: 'approved' }]));
     expect(await within(panel).findByText('Booked: BOOKING-1001')).toBeInTheDocument();
+  });
+});
+
+describe('run panel profile pinning', () => {
+  it('shows no profile-version select when no profile versions exist', async () => {
+    renderEditor();
+    expect(await screen.findByText('Simulation: no model or live service is connected.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Profile version')).not.toBeInTheDocument();
+  });
+
+  it('sends the chosen profileVersionId when starting a pinned run', async () => {
+    installServer(supportManifest(), [], { withProfileVersion: true });
+    renderEditor();
+    const select = await screen.findByLabelText('Profile version');
+    fireEvent.change(select, { target: { value: SEEDED_VERSION_ID } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    await waitFor(() => expect(server.startCalls).toHaveLength(1));
+    expect(server.startCalls[0]).toMatchObject({ profileVersionId: SEEDED_VERSION_ID });
+  });
+
+  it('omits profileVersionId from the body when the default option is chosen', async () => {
+    installServer(supportManifest(), [], { withProfileVersion: true });
+    renderEditor();
+    await screen.findByLabelText('Profile version');
+    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    await waitFor(() => expect(server.startCalls).toHaveLength(1));
+    expect(server.startCalls[0]).toEqual({ input: { question: 'How do I reset my password?' } });
   });
 });

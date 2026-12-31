@@ -432,6 +432,54 @@ async function browserJourney(
     .locator('.studio-node-label', { hasText: 'Approval' })
     .waitFor({ timeout: 20000 });
   steps.push('conversation-approval-visible');
+
+  // Plan 03b (master annex A3): publish, create a profile, snapshot the
+  // published version, pin it as release, then start a pinned run.
+  await act(page.getByRole('button', { name: 'Publish version' }), 'profile-leg-open-publish');
+  await page.getByRole('group', { name: 'Confirm publishing' }).waitFor({ timeout: 15000 });
+  await act(page.getByRole('button', { name: 'Publish', exact: true }), 'profile-leg-publish');
+  await page.getByText(/Version 1 published/).waitFor({ timeout: 15000 });
+
+  const profiles = page.getByRole('region', { name: 'Profiles', exact: true });
+  await profiles.waitFor({ timeout: 20000 });
+  await fillText(
+    profiles.getByLabel('New profile name', { exact: true }),
+    'Booking flow',
+    'profile-create-name',
+  );
+  await act(profiles.getByRole('button', { name: 'Create profile' }), 'profile-create');
+  await profiles.getByText('Booking flow', { exact: true }).first().waitFor({ timeout: 20000 });
+
+  const snapshotButton = profiles.getByRole('button', { name: 'Snapshot Booking flow' });
+  await snapshotButton.waitFor({ timeout: 20000 });
+  await act(snapshotButton, 'profile-snapshot');
+  await profiles.locator('.studio-version-list li').first().waitFor({ timeout: 20000 });
+  assert.match(
+    await profiles.locator('.studio-version-list li').first().innerText(),
+    /v1 · agent v1/,
+    'profile version 1 binds published agent version 1',
+  );
+  steps.push('profile-version-visible');
+
+  await profiles.getByLabel('Pin purpose', { exact: true }).selectOption('release');
+  await act(profiles.getByRole('button', { name: 'Pin version' }), 'profile-pin-release');
+  await profiles.getByText(/release · v1/).waitFor({ timeout: 20000 });
+
+  const pinnedRunRegion = page.getByRole('region', { name: 'Run', exact: true });
+  const profileVersionSelect = pinnedRunRegion.getByLabel('Profile version', { exact: true });
+  await profileVersionSelect.waitFor({ timeout: 20000 });
+  await profileVersionSelect.selectOption({ index: 1 });
+  steps.push('profile-run-select-version');
+  await act(page.getByRole('button', { name: 'Start run' }), 'profile-pinned-run-start');
+  await page.getByRole('status', { name: /run status/i })
+    .filter({ hasText: 'Waiting for approval' }).waitFor({ timeout: 25000 });
+  steps.push('profile-pinned-run-waiting');
+  assert.match(
+    await profiles.locator('.studio-version-list li').first().innerText(),
+    /digest [0-9a-f]{12}…/,
+    'profile version row still shows its digest after the pinned run',
+  );
+
   await act(page.getByRole('link', { name: 'Back to agents' }), 'prompt-leg-back-to-list');
   await page.waitForURL(/\/studio$/, { timeout: 20000 });
 

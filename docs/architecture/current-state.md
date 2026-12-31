@@ -192,3 +192,42 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   no studio entry point — compile included; capabilities-driven panels
   disappear with it. Agents created from compiled drafts are ordinary
   drafts and are unaffected.
+
+## Plan 03b status (immutable execution profiles slice, 2026-12-31)
+
+- Delivered: master annex A3 on the shipped foundation — mutable
+  `AgentProfile` identities, immutable `AgentProfileVersion` snapshots
+  (model, `in-process-simulation` worker label, published agent version +
+  manifest SHA-256 over canonical JSON + grant snapshot, config SHA-256),
+  `ProfilePin` records (development/release/rollback/recovery), soft
+  delete, and runs that pin an exact profile version + digest for replay.
+  Migration `009_execution_profiles.sql` is additive and idempotent;
+  version immutability is enforced by the shared
+  `reject_immutable_change()` trigger, and snapshot numbering is
+  transactional (profile-row lock, max+1 under the unique constraint).
+  Authority and deferrals are recorded in
+  `docs/architecture/execution-profiles-decision.md` (MP-3).
+- API (behind `AGENT_STUDIO_ENABLED` + auth, cross-workspace 404):
+  `POST/GET /:id/profiles`, `PUT/DELETE /:id/profiles/:profileId`,
+  `POST/GET …/versions`, `POST/GET …/pins`, `DELETE …/pins/:pinId`, and
+  optional `profileVersionId` on `POST /:id/runs` (validated against the
+  agent; unknown/foreign ids 404). Studio gains a Profiles panel
+  (create/snapshot/pin/unpin/rename/soft-delete) and a profile-version
+  select in the Run panel that sends no pin field when unchosen. No
+  manifest schema change; runs remain `Simulation`.
+- Verification: PROFILE-01…04 server suites (`agentProfiles`,
+  `agentProfileRoutes`: rename leaves hashes untouched, v2 without
+  mutating v1, pinned-run digest equality, cross-tenant 404), profiles
+  panel + run-select unit tests, `tsc`/ESLint/`check:colors` 0/0, bundle
+  budgets satisfied. The browser journey gained a profile leg
+  (publish → create → snapshot → pin release → pinned run waits for
+  approval → digest still visible) executing in CI `frontend-browser`
+  (pointer/keyboard/forced-colors); no local Chromium in this sandbox.
+- Deferred (recorded, not dropped): `execution_runs.profile_version_id`
+  `NOT NULL` tightening (needs a backfill migration once every run can
+  pin), MCP/skill pin content (Plans 04/05 — pin sets stored empty),
+  vN-vs-vN+1 compare UI and pinned-run badges. Worker label stays
+  `in-process-simulation` until the Plan 03 runtime remainder lands.
+- Rollback: unset `AGENT_STUDIO_ENABLED` hides the endpoints and panels;
+  profile rows remain for audit. No existing table is altered beyond two
+  additive nullable run columns.

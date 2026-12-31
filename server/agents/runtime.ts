@@ -53,6 +53,8 @@ export async function startRun(
     manifest: AgentManifest;
     startedBy: string;
     input: Record<string, string>;
+    profileVersionId?: string | null;
+    manifestDigest?: string | null;
   },
 ): Promise<string> {
   const trigger = input.manifest.workflow.nodes.find((node) => node.kind === 'trigger');
@@ -72,6 +74,8 @@ export async function startRun(
     state,
     startedBy: input.startedBy,
     startedAt: (deps.now ?? defaultNow)(),
+    profileVersionId: input.profileVersionId ?? null,
+    manifestDigest: input.manifestDigest ?? null,
   });
   return runId;
 }

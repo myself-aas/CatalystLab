@@ -3,7 +3,10 @@ import useSWR, { useSWRConfig } from 'swr';
 import { ConfirmationCard } from '../../components/ui/chatcn/confirmation-card';
 import { RunStatus, type RunStatusValue } from '../../components/ui/chatcn/run-status';
 import { Trace, TraceStep, type TraceStatus } from '../../components/ui/chatcn/trace';
-import type { RunDetail, RunErrorCode, RunStatus as AgentRunStatus, RunSummary } from '../../agents/apiTypes';
+import type {
+  AgentProfileSummary, ProfileListResponse, ProfileVersionsResponse, ProfileVersionSummary,
+  RunDetail, RunErrorCode, RunStatus as AgentRunStatus, RunSummary,
+} from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
@@ -111,6 +114,30 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
   const { data: runsData } = useSWR<RunsResponse>(runsKey, ([url]) => workspaceFetcher<RunsResponse>(url));
   const runs = runsData?.runs ?? [];
 
+  // Optional profile-version pin (master annex A3): every published profile
+  // version across the agent's profiles, flattened into one select.
+  const profilesKey = [`/api/agents/${encodeURIComponent(agentId)}/profiles`, owner] as const;
+  const { data: profilesData } = useSWR<ProfileListResponse>(profilesKey, ([url]) => workspaceFetcher<ProfileListResponse>(url));
+  const [pinOptions, setPinOptions] = useState<{ profile: AgentProfileSummary; version: ProfileVersionSummary }[]>([]);
+  const [pinnedVersionId, setPinnedVersionId] = useState('');
+  useEffect(() => {
+    const profiles = profilesData?.profiles ?? [];
+    if (profiles.length === 0) {
+      setPinOptions([]);
+      return;
+    }
+    let live = true;
+    void Promise.all(profiles.map(async (profile) => {
+      const response = await workspaceFetcher<ProfileVersionsResponse>(
+        `/api/agents/${encodeURIComponent(agentId)}/profiles/${encodeURIComponent(profile.id)}/versions`,
+      );
+      return response.versions.map((version) => ({ profile, version }));
+    }))
+      .then((perProfile) => { if (live) setPinOptions(perProfile.flat()); })
+      .catch(() => { if (live) setPinOptions([]); });
+    return () => { live = false; };
+  }, [profilesData, agentId]);
+
   // Land on the most recent run once the list loads.
   useEffect(() => {
     if (runId || runs.length === 0) return;
@@ -129,7 +156,10 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
       }
       const input: Record<string, string> = {};
       for (const key of inputKeys) input[key] = values[key] ?? '';
-      const response = await workspaceMutation<RunResponse>(`/api/agents/${encodeURIComponent(agentId)}/runs`, 'POST', { input });
+      const response = await workspaceMutation<RunResponse>(`/api/agents/${encodeURIComponent(agentId)}/runs`, 'POST', {
+        input,
+        ...(pinnedVersionId ? { profileVersionId: pinnedVersionId } : {}),
+      });
       onRunIdChange(response.run.id);
       await mutate(runKey(response.run.id), { ok: true, run: response.run }, { revalidate: false });
       void mutate(runsKey);
@@ -192,6 +222,23 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
             />
           </div>
         ))}
+        {pinOptions.length > 0 && (
+          <div className="studio-field">
+            <label htmlFor="studio-run-profile-version">Profile version</label>
+            <select
+              id="studio-run-profile-version"
+              value={pinnedVersionId}
+              onChange={(event) => setPinnedVersionId(event.target.value)}
+            >
+              <option value="">No profile pin</option>
+              {pinOptions.map(({ profile, version }) => (
+                <option key={version.id} value={version.id}>
+                  {profile.name} v{version.version}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <button type="button" id="studio-start-run-button" className="studio-run-start" disabled={busy} onClick={() => void startRun()}>
           {busy ? 'Starting…' : 'Start run'}
         </button>

@@ -37,11 +37,13 @@ replacement is recorded here rather than silently applied:
   Forward acceptance language is the master plan §9 testing matrix + A13 IDs
   (mapping at the end of this checklist). Migrating the register itself is a
   future owner decision, not part of the replacement.
-- **Decision MP-3 — A3 profiles are new scope.** Immutable execution
-  profiles (AgentProfile/AgentProfileVersion pinning) go beyond the shipped
-  immutable `AgentVersion`. Sequencing proposal: schema + ADR before
-  Plan 05 (evaluation comparisons depend on pinned versions), UI under
-  WS-05/A11. Not started.
+- **Decision MP-3 — A3 profiles are new scope. Shipped in Plan 03b.**
+  Immutable execution profiles (AgentProfile/AgentProfileVersion pinning)
+  go beyond the shipped immutable `AgentVersion`. ADR:
+  `docs/architecture/execution-profiles-decision.md`; plan:
+  `docs/superpowers/plans/2026-12-31-agent-platform-03b-execution-profiles.md`.
+  Deferred by ADR ruling: `NOT NULL` tightening of run pins and
+  MCP/skill pin content (Plans 04/05).
 - **Decision MP-4 — commerce protocols stay sandbox-only.** A5/A8 pilots
   (ACP/UCP/AP2/x402/MPP) are disabled-by-default, mock-only, and gated on
   legal/processor review per A8. The replacement authorizes no live wallet,
@@ -110,9 +112,11 @@ replacement is recorded here rather than silently applied:
   typed ports, undo/redo, autosave + conflict handling, keyboard graph
   editing (Plans 01–02; journey-verified).
 - [x] Deterministic prompt compiler + proposal review (Plan 03 slice).
-- [ ] A3/A11 Profiles UI: profile list, immutable version timeline,
-  vN-vs-vN+1 compare, pinned-run badges, profile selector in composer and
-  Test/Deploy flows.
+- [x] A3/A11 Profiles UI (Plan 03b): profile list, immutable version
+  timeline with digests, snapshot/pin/unpin/rename/soft-delete, profile
+  selector in the Run panel. Remaining: vN-vs-vN+1 compare, pinned-run
+  badges in run history, profile selector in composer and Test/Deploy
+  flows.
 - [ ] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
   landing, if adopted (Appendix 3/5 detail).
 
@@ -204,9 +208,14 @@ replacement is recorded here rather than silently applied:
 
 - [ ] A2: per-domain authority ADR finalized (MP-5 verify items above);
   outbox for cross-store consistency where WS-09 lands.
-- [ ] A3: AgentProfile/AgentProfileVersion/ProfilePin schema + lifecycle
-  (immutable versions, pinned runs, replay without `latest`, soft delete)
-  + PROFILE-01…04 tests. Highest-priority annex; design ADR first (MP-3).
+- [x] A3: AgentProfile/AgentProfileVersion/ProfilePin schema + lifecycle
+  shipped in Plan 03b (migration 009, ADR
+  `execution-profiles-decision.md`): immutable DB-enforced versions,
+  pinned runs recording version + manifest digest, soft delete,
+  PROFILE-01…04 tests (`agentProfiles`, `agentProfileRoutes` suites;
+  browser leg `profile-*` steps). Deferred: `profile_version_id NOT NULL`
+  tightening (needs backfill; ADR ruling 6) and MCP/skill pin content
+  (Plans 04/05).
 - [ ] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
   after MCP, skills-discovery index behind flag (draft v0.2.0), WebMCP
   experimental only; robots/sitemap basics already shipped, OpenAPI/
@@ -241,3 +250,4 @@ replacement is recorded here rather than silently applied:
 | PRIVACY | partial | Redaction/no-secret logging tests shipped; analytics minimization with WS-10 |
 | CI | done | Lint/type/unit/E2E/security gates fail build (`npm run ci`) |
 | PERF | partial | Budgets enforced; reference-laptop fps [!] |
+| PROFILE | done | PROFILE-01…04 in `agentProfiles`/`agentProfileRoutes` suites; profile lifecycle + pinned-run browser leg (`scripts/studio-browser-checks.ts`, CI frontend-browser) |
