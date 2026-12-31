@@ -8,15 +8,18 @@ import { NodeInspector } from './NodeInspector';
 import { OutlineEditor, newNodeForKind, primaryPort } from './OutlineEditor';
 import type { NodeKind } from '../../agents/manifest';
 import { ConversationPanel } from './ConversationPanel';
-import { RunPanel } from './RunPanel';
+
 import { DependencyView, MindMapView, TreeView } from './StudioViews';
 import { StudioCommandPalette, type StudioCommand } from './StudioCommandPalette';
 import { useAgentDraft } from './useAgentDraft';
 import { VersionPanel } from './VersionPanel';
 import { ProfilePanel } from './ProfilePanel';
-import { DeployPanel } from './DeployPanel';
 
 const GraphView = lazy(() => import('./GraphView').then((module) => ({ default: module.GraphView })));
+// Lazy like GraphView: keeps the studio route chunk inside its bundle
+// budget (Plan 08; the budget script counts static imports only).
+const DeployPanel = lazy(() => import('./DeployPanel').then((module) => ({ default: module.DeployPanel })));
+const RunPanel = lazy(() => import('./RunPanel').then((module) => ({ default: module.RunPanel })));
 
 interface RunDetailResponse { ok: boolean; run: RunDetail }
 
@@ -313,14 +316,18 @@ export function AgentEditor({
   );
   const inspectorPanel = <NodeInspector draft={draft} />;
   const runPanel = (
-    <RunPanel draft={draft} agentId={agent.id} owner={owner} run={run} runId={runId} onRunIdChange={setRunId} />
+    <Suspense fallback={null}>
+      <RunPanel draft={draft} agentId={agent.id} owner={owner} run={run} runId={runId} onRunIdChange={setRunId} />
+    </Suspense>
   );
   const belowPanels = (
     <>
       <IssueList draft={draft} />
       <VersionPanel draft={draft} agentId={agent.id} owner={owner} />
       <ProfilePanel draft={draft} agentId={agent.id} owner={owner} />
-      <DeployPanel agentId={agent.id} owner={owner} />
+      <Suspense fallback={null}>
+        <DeployPanel agentId={agent.id} owner={owner} />
+      </Suspense>
     </>
   );
 
