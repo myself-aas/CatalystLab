@@ -603,3 +603,41 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   pinning. Rollback: migration 013 is purely additive and
   `AGENT_STUDIO_ENABLED=false` 404s the observability routes with the
   rest of the agents API.
+
+## Plan 10 status (A4 JWT JWKS hardening, 2026-12-31)
+
+- Decision: verify locally, pin everything. `verifySupabaseAccessToken`
+  (`src/lib/serverAuth.ts`) no longer calls Supabase Auth per request;
+  it verifies the JWT against the project's published JWKS using
+  `jose` (`createRemoteJWKSet` + `jwtVerify`): issuer pinned to
+  `<origin>/auth/v1`, audience pinned to `authenticated`, algorithms
+  pinned to ES256/RS256 (HS256/none confusion rejected), JWKS cached
+  10 minutes with kid-miss refetch cooldown (30s) and 5s fetch timeout.
+  Every failure path — unconfigured, unreachable JWKS, unknown kid,
+  expired, wrong iss/aud, bad signature — returns null (fail closed).
+- Semantics preserved from the getUser era: config gates unchanged
+  (validated project origin via `supabaseProjectUrl`, public key
+  required via `isPublicSupabaseKey` with secret/service-role keys
+  rejected, token-equal-to-public-key rejected, token length bounds);
+  `sub` claim is the uid, `is_anonymous: true` claims are rejected,
+  `email` claim passes through when a string. Sole caller
+  `requireVerifiedOwner` unchanged. Live project JWKS confirmed to
+  publish an ES256 P-256 key (fetched 2026-12-31).
+- Topology note: spec A4 says "in Workers"; the agents API currently
+  mounts in the Express server (`server/app.ts`) while the Workers
+  entry serves public routes only. `jose` runs identically in both
+  runtimes, so verification is Workers-compatible when the topology
+  changes; no deployment change was made here.
+- Verification: `supabaseServerAuth` suite rewritten around real ES256
+  signing against a stubbed JWKS (valid accept; expired, wrong-issuer,
+  wrong-audience, tampered-payload, other-key, HS256-confusion,
+  alg-none, anonymous, empty-subject, and key-as-bearer rejects; JWKS
+  HTTP-500 and network-throw fail-closed; no-config performs zero
+  fetches; Vite-env fallback config still works);
+  `supabaseJwksContract` suite proves only the public JWKS endpoint is
+  fetched (no apikey/authorization headers, never `/auth/v1/user`),
+  JWKS is fetched once across verifications, and unknown-kid tokens
+  are rejected. Full CI + production `verify:deploy` green.
+- Rollback: revert of the `serverAuth.ts` change restores getUser
+  verification; `jose` becomes an unused dependency (removable in the
+  same revert). No schema or env changes.

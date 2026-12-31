@@ -1,10 +1,19 @@
-import { GoTrueClient } from '@supabase/auth-js';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { isPublicSupabaseKey, supabaseProjectUrl } from './supabaseShared';
 import { logger } from '../../server/core/logger';
 
 export interface SupabaseIdentity { uid: string; email: string | null }
 
-let cached: { url: string; key: string; client: GoTrueClient } | null = null;
+/**
+ * A4: access tokens are verified locally against the project's published
+ * JWKS with pinned issuer/audience/algorithms — no per-request call to
+ * Supabase Auth, and no trust in client-supplied claims. Verification
+ * fails closed whenever it cannot be established.
+ */
+const EXPECTED_AUDIENCE = 'authenticated';
+const ALLOWED_ALGORITHMS = ['ES256', 'RS256'] as const;
+
+let cached: { url: string; jwks: ReturnType<typeof createRemoteJWKSet> } | null = null;
 
 function serverConfig(): { url: string; key: string } | null {
   const url = supabaseProjectUrl(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL);
@@ -12,23 +21,34 @@ function serverConfig(): { url: string; key: string } | null {
   return url && key && isPublicSupabaseKey(key) ? { url, key } : null;
 }
 
-/** Verifies a bearer token with Supabase Auth; never trusts a JWT payload from the browser. */
+function remoteJwks(url: string): ReturnType<typeof createRemoteJWKSet> {
+  if (!cached || cached.url !== url) {
+    cached = {
+      url,
+      jwks: createRemoteJWKSet(new URL(`${url}/auth/v1/.well-known/jwks.json`), {
+        cacheMaxAge: 600_000,
+        timeoutDuration: 5_000,
+        cooldownDuration: 30_000,
+      }),
+    };
+  }
+  return cached.jwks;
+}
+
+/** Verifies a Supabase access token locally via JWKS; never trusts a JWT payload from the browser. */
 export async function verifySupabaseAccessToken(rawToken: unknown): Promise<SupabaseIdentity | null> {
   if (typeof rawToken !== 'string' || rawToken.length === 0 || rawToken.length > 4096) return null;
   const config = serverConfig();
   if (!config || rawToken === config.key) return null;
   try {
-    if (!cached || cached.url !== config.url || cached.key !== config.key) {
-      const client = new GoTrueClient({
-        url: `${config.url}/auth/v1`, headers: { apikey: config.key, Authorization: `Bearer ${config.key}` },
-        storageKey: `sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`,
-        autoRefreshToken: false, persistSession: false, detectSessionInUrl: false,
-      });
-      cached = { ...config, client };
-    }
-    const { data, error } = await cached.client.getUser(rawToken);
-    if (error || !data.user || typeof data.user.id !== 'string' || !data.user.id || data.user.is_anonymous) return null;
-    return { uid: data.user.id, email: typeof data.user.email === 'string' ? data.user.email : null };
+    const { payload } = await jwtVerify(rawToken, remoteJwks(config.url), {
+      issuer: `${config.url}/auth/v1`,
+      audience: EXPECTED_AUDIENCE,
+      algorithms: [...ALLOWED_ALGORITHMS],
+    });
+    if (typeof payload.sub !== 'string' || !payload.sub) return null;
+    if (payload.is_anonymous === true) return null;
+    return { uid: payload.sub, email: typeof payload.email === 'string' ? payload.email : null };
   } catch (error) {
     logger.warn({ error }, '[supabase] access token verification failed');
     return null;
@@ -37,3 +57,5 @@ export async function verifySupabaseAccessToken(rawToken: unknown): Promise<Supa
 
 /** New project owners are namespaced so provider identifiers can never collide. */
 export function supabaseOwnerId(uid: string): string { return `supabase:${uid}`; }
+
+
