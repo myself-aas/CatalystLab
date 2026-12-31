@@ -192,7 +192,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
             />
           </div>
         ))}
-        <button type="button" className="studio-run-start" disabled={busy} onClick={() => void startRun()}>
+        <button type="button" id="studio-start-run-button" className="studio-run-start" disabled={busy} onClick={() => void startRun()}>
           {busy ? 'Starting…' : 'Start run'}
         </button>
       </div>

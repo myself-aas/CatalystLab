@@ -16,6 +16,7 @@ import {
   type PlacedCanvasNode,
 } from './studioCanvasModel';
 import { KIND_LABELS } from './OutlineEditor';
+import { mindMapBranches } from './studioProjections';
 import type { AgentDraft } from './useAgentDraft';
 
 interface ViewTransform { x: number; y: number; k: number }
@@ -56,6 +57,26 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
   const states = useMemo(() => runNodeStates(manifest, run), [manifest, run]);
   const bounds = useMemo(() => canvasContentBounds(placed), [placed]);
   const placedById = useMemo(() => new Map(placed.map((entry) => [entry.node.id, entry])), [placed]);
+
+  const [showGroups, setShowGroups] = useState(false);
+  // Visual grouping surface (Plan 02 Task 7): one outline per mind-map
+  // branch. Grouping is view-only — schema v1 has no group field, so nothing
+  // here is written into the manifest.
+  const groups = useMemo(() => {
+    if (!showGroups) return [];
+    return mindMapBranches(manifest).branches.flatMap((branch) => {
+      const entries = branch.nodeIds
+        .map((id) => placedById.get(id))
+        .filter((entry): entry is PlacedCanvasNode => entry !== undefined);
+      if (entries.length === 0) return [];
+      const pad = 12;
+      const left = Math.min(...entries.map((entry) => entry.x)) - pad;
+      const top = Math.min(...entries.map((entry) => entry.y)) - pad;
+      const right = Math.max(...entries.map((entry) => entry.x + CANVAS_NODE_WIDTH)) + pad;
+      const bottom = Math.max(...entries.map((entry) => entry.y + CANVAS_NODE_HEIGHT)) + pad;
+      return [{ id: branch.id, title: branch.title, left, top, width: right - left, height: bottom - top }];
+    });
+  }, [manifest, placedById, showGroups]);
 
   const [view, setView] = useState<ViewTransform>({ x: 0, y: 0, k: 1 });
   const [snapOn, setSnapOn] = useState(true);
@@ -321,6 +342,20 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
     );
   }
 
+  function recenterMinimap(clientX: number, clientY: number, currentTarget: HTMLElement) {
+    const el = viewportRef.current;
+    const rect = currentTarget.getBoundingClientRect();
+    if (!el || rect.width <= 0 || el.clientWidth <= 0) return;
+    const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
+    const pointX = clamp01((clientX - rect.left) / rect.width) * bounds.width;
+    const pointY = clamp01((clientY - rect.top) / rect.height) * bounds.height;
+    setView((current) => ({
+      k: current.k,
+      x: el.clientWidth / 2 - pointX * current.k,
+      y: el.clientHeight / 2 - pointY * current.k,
+    }));
+  }
+
   function focusNode(id: string) {
     setFocusId(id);
     nodeRefs.current.get(id)?.focus({ preventScroll: true });
@@ -418,6 +453,13 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
         >
           Snap
         </button>
+        <button
+          type="button"
+          aria-pressed={showGroups}
+          onClick={() => setShowGroups((current) => !current)}
+        >
+          Groups
+        </button>
       </div>
       <div
         ref={viewportRef}
@@ -457,6 +499,16 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
               );
             })()}
           </svg>
+          {groups.map((group) => (
+            <div
+              key={group.id}
+              className="studio-canvas-group"
+              style={{ left: group.left, top: group.top, width: group.width, height: group.height }}
+              aria-hidden="true"
+            >
+              <span className="studio-canvas-group-label">{group.title}</span>
+            </div>
+          ))}
           {edges.filter((edge) => edge.label).map((edge) => (
             <span
               key={`label-${edge.key}`}
@@ -549,6 +601,32 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
             );
           })}
         </div>
+        <button
+          type="button"
+          className="studio-canvas-minimap"
+          aria-label="Recenter canvas from minimap"
+          onPointerDown={(event) => recenterMinimap(event.clientX, event.clientY, event.currentTarget)}
+          onClick={(event) => recenterMinimap(event.clientX, event.clientY, event.currentTarget)}
+        >
+          <svg
+            viewBox={`0 0 ${bounds.width} ${bounds.height}`}
+            className="studio-canvas-minimap-svg"
+            aria-hidden="true"
+            focusable="false"
+          >
+            {placed.map((entry) => (
+              <rect
+                key={entry.node.id}
+                data-minimap-node={entry.node.id}
+                x={entry.x}
+                y={entry.y}
+                width={CANVAS_NODE_WIDTH}
+                height={CANVAS_NODE_HEIGHT}
+                rx={12}
+              />
+            ))}
+          </svg>
+        </button>
       </div>
       <p className="studio-canvas-status" role="status">{notice}</p>
     </div>

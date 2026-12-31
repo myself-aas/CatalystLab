@@ -449,3 +449,44 @@ describe('studio views', () => {
     await waitFor(() => expect(outlineRow('no-ticket')).toHaveAttribute('aria-pressed', 'true'));
   });
 });
+
+describe('studio command palette and split pane', () => {
+  it('runs a command by keyboard: search, Enter adds and selects the step', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Commands' }));
+    const input = await screen.findByLabelText('Search commands');
+    fireEvent.change(input, { target: { value: 'add model' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(document.getElementById('studio-node-row-llm-1')).toBeTruthy());
+    expect(screen.queryByLabelText('Search commands')).toBeNull();
+  });
+
+  it('opens with Ctrl+K', async () => {
+    renderEditor();
+    await screen.findByRole('button', { name: 'Commands' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(await screen.findByLabelText('Search commands')).toBeInTheDocument();
+  });
+
+  it('resizes the inspector with the separator keyboard path', async () => {
+    renderEditor();
+    const separator = await screen.findByRole('separator', { name: 'Resize inspector panel' });
+    expect(separator).toHaveAttribute('aria-valuenow', '340');
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator).toHaveAttribute('aria-valuenow', '356');
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator).toHaveAttribute('aria-valuenow', '340');
+  });
+
+  it('canvas groups toggle outlines branches and the minimap shows every node', async () => {
+    renderEditor();
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    expect(graph.querySelector('.studio-canvas-group-label')).toBeNull();
+    expect(within(graph).getByRole('button', { name: 'Recenter canvas from minimap' })).toBeInTheDocument();
+    expect(graph.querySelectorAll('[data-minimap-node]')).toHaveLength(7);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    await waitFor(() => expect(graph.querySelector('.studio-canvas-group-label')?.textContent).toBe('Search knowledge base'));
+  });
+});
