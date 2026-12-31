@@ -746,6 +746,18 @@ what is actually unblockable from code:
   after each render. Evidence: image-only PDF fixture ingested with
   both OCR lines in chunks; blank scan stays ready/0 (`agentKnowledge`
   suites, 45/45).
+- **Follow-on slices shipped (post-inventory remainder):** WS-01 tenant
+  probe (`tenantIsolationMatrix.test.ts`: 20 surfaces cross-workspace
+  404 + 401s; migrations carry 0 RLS enables/policies over 39 tables —
+  app-layer tenancy; DB RLS rides the staging leg), A7 trust-boundary
+  probe (`trustBoundaryProbe.test.ts`: SSRF validator code matrix incl.
+  encoded-IP/IPv6/zone-id forms, OTLP derivation stability, alert
+  firing/dedup), §7/A11 header split (public 72px; authenticated
+  64px/56px; studio drawer min 264px; no discrete 72px rail element —
+  deviation recorded), WS-12 200% zoom + RTL passes in
+  `frontend-browser-audit.mjs` (evidence: CI Chromium job). Approval
+  route observation: body-schema validation precedes ownership check
+  (400 before 404; no exposure).
 - **Pentest-adjacent evidence:** `npm audit` = 0 vulnerabilities at
   every severity (2026-12-31, with the OCR dependencies installed).
   Self-assessment only — the independent pentest + retest gate remains
