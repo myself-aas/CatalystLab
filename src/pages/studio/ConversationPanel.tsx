@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CompileResult, CompileResponse } from '../../agents/apiTypes';
+import type { CompileResult } from '../../agents/apiTypes';
 import { diffManifests, type ManifestChange } from '../../agents/diff';
 import type { AgentManifest } from '../../agents/manifest';
 import { applyOp, type ManifestOp } from '../../agents/ops';
-import { workspaceMutation } from '../workspaceApi';
+import { streamCompile } from './streamClient';
 import { CompilerQuestions } from './CompilerQuestions';
 import type { AgentDraft } from './useAgentDraft';
 
@@ -76,7 +76,13 @@ export function ConversationPanel({ draft, onClose }: { draft: AgentDraft; onClo
   const [baseAtSubmit, setBaseAtSubmit] = useState<AgentManifest | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [segments, setSegments] = useState<string[]>([]);
   const previewRef = useRef<HTMLDivElement>(null);
+  const controllerRef = useRef<AbortController | null>(null);
+  const lastRequestRef = useRef<{ prompt: string; answers: Record<string, string> } | null>(null);
+
+  // Abandon any in-flight stream when the panel unmounts.
+  useEffect(() => () => controllerRef.current?.abort(), []);
   const focusInputOnMount = useCallback((element: HTMLTextAreaElement | null) => {
     element?.focus();
   }, []);
@@ -89,25 +95,56 @@ export function ConversationPanel({ draft, onClose }: { draft: AgentDraft; onClo
     ? draft.manifest.workflow.nodes.find((node) => node.id === draft.selectedId)
     : undefined;
 
-  async function submit(withAnswers: Record<string, string>) {
+  // Streams the compile (Plan 06): segments accumulate as polite status text
+  // in the live region; only the terminal `result` event feeds the preview —
+  // segments never change the draft and focus never leaves the prompt while
+  // streaming. Cancel aborts the fetch; Retry replays the last request.
+  async function submit(withAnswers: Record<string, string>, requestPrompt: string = prompt) {
+    const controller = new AbortController();
+    controllerRef.current = controller;
     setBusy(true);
     setError('');
     setResult(null);
+    setSegments([]);
     const base = structuredClone(draft.manifest);
     setBaseAtSubmit(base);
+    lastRequestRef.current = { prompt: requestPrompt, answers: withAnswers };
     try {
-      const response = await workspaceMutation<CompileResponse>('/api/agents/compile', 'POST', {
-        prompt,
-        base,
-        ...(Object.keys(withAnswers).length > 0 ? { answers: withAnswers } : {}),
-        ...(draft.selectedId ? { selectionNodeId: draft.selectedId } : {}),
-      });
-      setResult(response.result);
+      await streamCompile(
+        {
+          prompt: requestPrompt,
+          base,
+          ...(Object.keys(withAnswers).length > 0 ? { answers: withAnswers } : {}),
+          ...(draft.selectedId ? { selectionNodeId: draft.selectedId } : {}),
+        },
+        {
+          onEvent: (event) => {
+            if (event.type === 'segment') {
+              setSegments((current) => [...current, event.text]);
+            } else if (event.type === 'result') {
+              setResult(event.result);
+            }
+          },
+        },
+        controller.signal,
+      );
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The change could not be compiled.');
+      if (!controller.signal.aborted) {
+        setError(caught instanceof Error ? caught.message : 'The change could not be compiled.');
+      }
     } finally {
+      if (controllerRef.current === controller) controllerRef.current = null;
       setBusy(false);
     }
+  }
+
+  function cancelStream() {
+    controllerRef.current?.abort();
+  }
+
+  function retryStream() {
+    const last = lastRequestRef.current;
+    if (last) void submit(last.answers, last.prompt);
   }
 
   function applyProposal() {
@@ -170,9 +207,29 @@ export function ConversationPanel({ draft, onClose }: { draft: AgentDraft; onClo
         <button type="submit" disabled={busy || prompt.trim() === ''}>
           {busy ? 'Proposing…' : 'Propose change'}
         </button>
+        {busy && (
+          <button type="button" className="studio-conversation-cancel" onClick={cancelStream}>
+            Cancel
+          </button>
+        )}
       </form>
 
-      {error && <p className="studio-field-error" role="alert">{error}</p>}
+      {busy && segments.length > 0 && (
+        <div className="studio-conversation-stream" role="status" aria-live="polite" aria-label="Compiler progress">
+          {segments.map((text, index) => (
+            <p key={index}>{text}</p>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <>
+          <p className="studio-field-error" role="alert">{error}</p>
+          <button type="button" className="studio-conversation-retry" onClick={retryStream}>
+            Retry
+          </button>
+        </>
+      )}
 
       {result && (
         <div className="studio-conversation-result">

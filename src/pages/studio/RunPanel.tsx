@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import { ConfirmationCard } from '../../components/ui/chatcn/confirmation-card';
 import { RunStatus, type RunStatusValue } from '../../components/ui/chatcn/run-status';
@@ -11,10 +11,13 @@ import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import { KIND_LABELS } from './OutlineEditor';
+import { streamRunEvents } from './streamClient';
 import type { AgentDraft } from './useAgentDraft';
 
 interface RunsResponse { ok: boolean; runs: RunSummary[] }
 interface RunResponse { ok: boolean; run: RunDetail }
+
+const TERMINAL_RUN_STATUSES: ReadonlySet<AgentRunStatus> = new Set(['succeeded', 'failed', 'cancelled']);
 
 const RUN_STATUS_UI: Record<AgentRunStatus, { value: RunStatusValue; label: string }> = {
   queued: { value: 'idle', label: 'Queued' },
@@ -89,8 +92,10 @@ interface RunPanelProps {
 /**
  * Simulation controls and results. Starting a run flushes the autosave first
  * (a failed save means no run starts against a stale draft). The detail poll
- * lives in AgentEditor; this panel owns the input form, approvals, results,
- * and the recent-runs list. Run output renders as plain text, always.
+ * lives in AgentEditor; while the selected run is active, a live event tail
+ * (Plan 06) appends streamed events to the cached detail between polls.
+ * This panel owns the input form, approvals, results, and the recent-runs
+ * list. Run output renders as plain text, always.
  */
 export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: RunPanelProps) {
   const { mutate } = useSWRConfig();
@@ -144,6 +149,46 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
     const latest = runs.reduce((best, entry) => (entry.startedAt > best.startedAt ? entry : best));
     onRunIdChange(latest.id);
   }, [runId, runs, onRunIdChange]);
+
+  // Live event tail (Plan 06): while the selected run is active, streamed
+  // events append to the cached detail (seq-deduped, append-only) so the
+  // trace updates between the parent's polls; `complete` revalidates the
+  // detail (final status/output) and the runs list. The boolean dep keeps
+  // status flips queued→running→waiting from restarting the tail; run/agent
+  // switches and terminal runs abort it.
+  const hasActiveRun = run !== null && !TERMINAL_RUN_STATUSES.has(run.status);
+  const tailStartedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!runId || !hasActiveRun) return;
+    if (tailStartedForRef.current === runId) return;
+    tailStartedForRef.current = runId;
+    const controller = new AbortController();
+    let live = true;
+    const detailKey = [`/api/agents/${encodeURIComponent(agentId)}/runs/${encodeURIComponent(runId)}`, owner] as const;
+    streamRunEvents(agentId, runId, {
+      onEvent: (event) => {
+        if (!live || event.type !== 'event') return;
+        const row = event.event as unknown as RunDetail['events'][number];
+        void mutate(detailKey, (current: RunResponse | undefined) => {
+          if (!current) return current;
+          if (current.run.events.some((existing) => existing.seq === row.seq)) return current;
+          return { ...current, run: { ...current.run, events: [...current.run.events, row] } };
+        }, { revalidate: false });
+      },
+    }, controller.signal)
+      .then((status) => {
+        if (!live || !status) return;
+        void mutate(detailKey);
+        void mutate(runsKey);
+      })
+      .catch(() => undefined); // Tail failure: the poll remains the fallback.
+    return () => {
+      live = false;
+      controller.abort();
+      if (tailStartedForRef.current === runId) tailStartedForRef.current = null;
+    };
+    // runsKey is rebuilt per render; its inputs (agentId, owner) are deps.
+  }, [agentId, hasActiveRun, mutate, owner, runId]);
 
   async function startRun() {
     setBusy(true);
