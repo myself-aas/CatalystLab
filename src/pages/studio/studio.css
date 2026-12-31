@@ -1865,3 +1865,120 @@
   font-size: 0.85rem;
   font-weight: 700;
 }
+
+/* Plan 04 connections panel */
+.studio-connections {
+  margin-top: 2.5rem;
+}
+
+.studio-connections-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem 1rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.studio-connections-form .studio-field {
+  min-width: 12rem;
+  margin-bottom: 0;
+}
+
+.studio-connections button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  cursor: pointer;
+  font: 700 0.72rem var(--font-sans);
+}
+
+.studio-connections button:hover:not(:disabled) {
+  border-color: var(--color-line-strong);
+  background: var(--color-mist);
+}
+
+.studio-connections button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.studio-connections button:focus-visible {
+  outline: 2px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.studio-connections-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-connection-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.6rem 1.5rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-connection-name {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.studio-connection-meta {
+  margin: 0.3rem 0 0;
+  color: var(--color-ink-mute);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.studio-connection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.studio-mcp-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-ink-soft);
+  font-size: 0.82rem;
+}
+
+.studio-mcp-tools button {
+  min-height: 2rem;
+  padding: 0.2rem 0.55rem;
+}
+
+.studio-grant-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-ink);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.studio-grant-toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--color-signal);
+}

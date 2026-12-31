@@ -29,19 +29,19 @@ import {
 import type {
   AgentProfileSummary, ConnectionResponse, ConnectionSummary, ConnectionsResponse, GrantResponse,
   GrantsResponse, McpDiscoveryResponse, McpServerResponse, McpServerUrlSummary, McpServersResponse,
-  McpToolResponse, McpToolUrlSummary, OAuthBeginResponse, PinResponse, PinsResponse,
+  McpToolResponse, McpToolsResponse, McpToolUrlSummary, OAuthBeginResponse, PinResponse, PinsResponse,
   ProfileListResponse, ProfilePinSummary, ProfileResponse, ProfileVersionResponse,
   ProfileVersionsResponse, ProfileVersionSummary,
 } from '../../src/agents/apiTypes';
 import {
   beginOAuthConnect, completeOAuthCallback, createConnection, createGrant, discoverMcpServer,
-  disconnectConnection, getConnection, listConnections, listGrants, listMcpServers,
+  disconnectConnection, getConnection, listConnections, listGrants, listMcpServers, listMcpTools,
   mcpPinResolver, OAuthError, reacceptMcpTool, registerMcpServer, revokeGrant,
   type GrantSummary,
 } from './connections';
 import { OutboundUrlError } from './outboundUrl';
 import {
-  getProviderAdapter, ProviderNotConfiguredError, type ProviderAdapter,
+  getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
 } from './providerAdapters';
 import { secretStoreFromEnv, type SecretStore } from './secrets';
 import type { AgentDb } from './db';
@@ -129,6 +129,11 @@ const oauthCallbackBodySchema = z.strictObject({
   code: z.string().trim().min(1).max(4096),
   state: z.string().trim().min(1).max(4096),
   redirectUri: z.string().trim().min(1).max(2048),
+});
+
+/** Mock-only bridge: turns a mock authorize URL into code+state for the demo panel. */
+const oauthMockRedirectBodySchema = z.strictObject({
+  authorizeUrl: z.string().trim().min(1).max(4096),
 });
 
 const registerMcpBodySchema = z.strictObject({
@@ -672,6 +677,45 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
   });
 
+  // Mock-only bridge for the demo panel: resolves a mock authorize URL to
+  // the code+state the mock provider would redirect back with. Refuses
+  // non-mock providers and non-mock adapters (fail closed, never simulated
+  // as live).
+  router.post('/connections/:id/oauth/mock-redirect', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = oauthMockRedirectBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Mock redirect details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'oauth mock redirect');
+      const loaded = await getConnection(db, userId, workspaceId, pathParam(req, 'id'));
+      if (loaded.kind !== 'ok') {
+        sendConnectionOutcome(res, loaded, () => undefined);
+        return;
+      }
+      const adapter = adapterFor() as ProviderAdapter & {
+        simulateRedirect?: (authorizeUrl: string) => { code: string; state: string };
+      };
+      if (loaded.value.provider !== 'mock' || typeof adapter.simulateRedirect !== 'function') {
+        res.status(503).json({ ok: false, error: 'This provider is not configured.' });
+        return;
+      }
+      const { code, state } = adapter.simulateRedirect(body.data.authorizeUrl);
+      res.json({ ok: true, code, state });
+    } catch (error) {
+      if (error instanceof ProviderCallbackError) {
+        res.status(400).json({ ok: false, error: 'Mock redirect could not be resolved.', code: 'adapter' });
+        return;
+      }
+      serverError(res, error, 'oauth mock redirect');
+    }
+  });
+
   router.post('/connections/:id/disconnect', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
@@ -734,6 +778,22 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         return;
       }
       serverError(res, error, 'mcp server register');
+    }
+  });
+
+  router.get('/mcp-servers/:id/tools', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'mcp tool list');
+      sendConnectionOutcome(res, await listMcpTools(db, userId, workspaceId, pathParam(req, 'id')), (rows) => {
+        const payload: McpToolsResponse = { ok: true, tools: rows.map(toMcpToolUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'mcp tool list');
     }
   });
 

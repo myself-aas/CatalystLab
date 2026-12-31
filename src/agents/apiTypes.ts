@@ -226,3 +226,4 @@ export interface GrantSummary {
 
 export interface GrantsResponse { ok: boolean; grants: GrantSummary[] }
 export interface GrantResponse { ok: boolean; grant: GrantSummary }
+export interface McpToolsResponse { ok: boolean; tools: McpToolUrlSummary[] }

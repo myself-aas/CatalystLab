@@ -165,6 +165,34 @@ describe('connection lifecycle routes', () => {
     expect(afterJson.connection).toMatchObject({ status: 'disconnected', hasSecret: false });
   });
 
+  it('mock-redirect bridge returns code+state for the panel connect flow', async () => {
+    const created = await createConnection('Mock Redirect Conn', { kind: 'oauth' });
+    const connectionId = created.body.connection?.id;
+    if (!connectionId) throw new Error('setup failed');
+    const begun = await call(`/api/agents/connections/${connectionId}/oauth/begin`, json({ redirectUri: 'https://mock.invalid/callback' }));
+    const { authorizeUrl } = await begun.json() as { authorizeUrl: string };
+    const bridged = await call(`/api/agents/connections/${connectionId}/oauth/mock-redirect`, json({ authorizeUrl }));
+    expect(bridged.status).toBe(200);
+    const bridgedJson = await bridged.json() as { ok: boolean; code: string; state: string };
+    expect(bridgedJson.code).toBeTruthy();
+    expect(bridgedJson.state).toBeTruthy();
+    const completed = await call(`/api/agents/connections/${connectionId}/oauth/callback`, json({
+      code: bridgedJson.code, state: bridgedJson.state, redirectUri: 'https://mock.invalid/callback',
+    }));
+    expect(completed.status).toBe(200);
+  });
+
+  it('mock-redirect refuses non-mock providers (503) and unknown ids (404)', async () => {
+    const created = await createConnection('Live-ish Conn', { kind: 'oauth', provider: 'acme' });
+    const connectionId = created.body.connection?.id;
+    if (!connectionId) throw new Error('setup failed');
+    const refused = await call(`/api/agents/connections/${connectionId}/oauth/mock-redirect`, json({
+      authorizeUrl: 'https://mock.invalid/authorize?state=x',
+    }));
+    expect(refused.status).toBe(503);
+    expect((await call('/api/agents/connections/nope-id/oauth/mock-redirect', json({ authorizeUrl: 'https://mock.invalid/authorize?state=x' }))).status).toBe(404);
+  });
+
   it('begin on a non-OAuth connection is a 400', async () => {
     const created = await createConnection('Begin ApiKey');
     const begun = await call(`/api/agents/connections/${created.body.connection?.id}/oauth/begin`, json({
@@ -209,6 +237,14 @@ describe('MCP server routes', () => {
     const searchTool = driftedJson.tools.find((t) => t.name === 'search');
     expect(searchTool?.status).toBe('quarantined');
     if (!searchTool) throw new Error('search tool missing');
+
+    // Tool listing endpoint (panel reads tools without re-discovering).
+    const listed = await call(`/api/agents/mcp-servers/${serverId}/tools`);
+    expect(listed.status).toBe(200);
+    const listedJson = await listed.json() as { ok: boolean; tools: { name: string; status: string }[] };
+    expect(listedJson.tools).toHaveLength(2);
+    expect(listedJson.tools.find((t) => t.name === 'search')?.status).toBe('quarantined');
+    expect((await call('/api/agents/mcp-servers/nope-server/tools')).status).toBe(404);
 
     const reaccepted = await call(`/api/agents/mcp-servers/${serverId}/tools/${searchTool.id}/reaccept`, json({}));
     expect(reaccepted.status).toBe(200);
