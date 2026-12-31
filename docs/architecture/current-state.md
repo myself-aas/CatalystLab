@@ -555,3 +555,51 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   purely additive (no existing table changed) and
   `AGENT_STUDIO_ENABLED=false` 404s the deployment routes with the rest
   of the agents API.
+
+## Plan 09 status (observability & governance, mock core, 2026-12-31)
+
+- Decision: `docs/architecture/observability-decision.md` — derivation
+  over pipelines. Plans 01–08 ledgers are the telemetry source; Plan 09
+  adds one table (`alert_occurrences`, migration 013) and no collector.
+- Service (`server/agents/observability.ts`): per-run trace derivation
+  into OTLP/JSON shape (root/event/tool/approval spans, deterministic
+  content-derived ids, allowlist attributes, deep redaction of
+  secret-shaped keys/values); windowed RED/USE metrics computed on read
+  (error rate with sampled counts, p50/p95 over finished runs, tool
+  failure rate, tokens/run, stuck/queued/approval saturation proxies,
+  deployment success, latest eval pass rate — empty windows report
+  sampled 0); six threshold alert rules persisting occurrences with
+  evidence (dedupe open, auto-resolve, editor+ acknowledge); audit
+  view; retention purge of leaf detail rows only (summaries survive);
+  export bundle (versions, runs, deployments, evaluations, redacted
+  audit tail — connections/secrets never queried); owner-only
+  typed-confirmation erasure (FK-ordered operational purge + archive;
+  immutable snapshots survive; knowledge sources are workspace-scoped
+  and untouched).
+- Surface: routes under `/:id/observability…` (metrics, traces, audit,
+  alerts list/evaluate/ack, retention purge, export, erase) with
+  sibling tenant semantics; `ObservabilityPanel` lazy-mounted below
+  Deployments. `docs/operations/observability.md` carries the SLO
+  registry (Appendix 9 gates marked proposed/unmeasured) and eight
+  runbooks under `docs/operations/runbooks/`.
+- Verification: trace suite (6: derivation, parentage, determinism,
+  redaction corpus, cross-tenant), service suite (15: window math,
+  each alert rule firing on its synthetic incident and silent when
+  healthy, ack/resolve lifecycle, purge/export/erasure FK safety),
+  route suite (6: kill-switch pre-auth 404, 401, strict-body 400,
+  viewer 403, cross-tenant 404, erasure 422/403/200 lifecycle), panel
+  suite (5); browser leg (metrics visible → evaluate alerts) in CI
+  `frontend-browser`; no local Chromium claimed. Migration 013
+  double-applies via the harness.
+- Staging-leg attempt: Supabase database branching on the connected
+  project was denied — "Branching is supported only on the Pro plan or
+  above" (`entitlement_required`, 2026-12-31). Default branch untouched;
+  migrations 001–013 remain PGlite-harness-verified only.
+- Deferred/blocked `[!]`: OTLP collector delivery + sampling, alert
+  notification routing, scheduled retention sweeps, workspace-wide
+  aggregation, organization-admin UI, billing meters. A4 JWKS hardening
+  (spec A4) is code-only WS-08/11 scope queued as the next slice —
+  today's fail-closed `getUser()` verification has no issuer/audience
+  pinning. Rollback: migration 013 is purely additive and
+  `AGENT_STUDIO_ENABLED=false` 404s the observability routes with the
+  rest of the agents API.
