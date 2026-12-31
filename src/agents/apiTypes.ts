@@ -158,3 +158,72 @@ export interface CompileResponse {
   ok: boolean;
   result: CompileResult;
 }
+
+// ---------------------------------------------------------------------------
+// Plan 04: connections, MCP servers and per-agent grants. Wire shapes only —
+// secrets never leave the server (`hasSecret` is the strongest signal sent).
+// ---------------------------------------------------------------------------
+
+export type ConnectionKind = 'oauth' | 'api_key' | 'mcp';
+export type ConnectionStatus = 'pending' | 'connected' | 'disconnected' | 'error';
+
+export interface ConnectionSummary {
+  id: string;
+  kind: ConnectionKind;
+  provider: string;
+  label: string;
+  status: ConnectionStatus;
+  scopes: string[];
+  externalAccount: string | null;
+  hasSecret: boolean;
+  createdAt: string;
+}
+
+export interface ConnectionsResponse { ok: boolean; connections: ConnectionSummary[] }
+export interface ConnectionResponse { ok: boolean; connection: ConnectionSummary }
+export interface OAuthBeginResponse { ok: boolean; authorizeUrl: string }
+export interface OAuthCallbackErrorResponse { ok: boolean; error: string; code: string }
+
+export type McpTransport = 'http' | 'stdio';
+export type McpServerStatus = 'pending' | 'trusted' | 'disabled';
+export type McpToolStatus = 'active' | 'quarantined' | 'disabled';
+
+export interface McpServerUrlSummary {
+  id: string;
+  name: string;
+  endpoint: string;
+  transport: McpTransport;
+  status: McpServerStatus;
+  createdAt: string;
+}
+
+export interface McpToolUrlSummary {
+  id: string;
+  serverId: string;
+  name: string;
+  description: string;
+  schemaHash: string;
+  status: McpToolStatus;
+}
+
+export interface McpServersResponse { ok: boolean; servers: McpServerUrlSummary[] }
+export interface McpServerResponse { ok: boolean; server: McpServerUrlSummary }
+export interface McpDiscoveryResponse {
+  ok: boolean;
+  server: McpServerUrlSummary;
+  tools: McpToolUrlSummary[];
+  quarantined: number;
+}
+export interface McpToolResponse { ok: boolean; tool: McpToolUrlSummary }
+
+export interface GrantSummary {
+  id: string;
+  agentId: string;
+  connectionId: string;
+  toolIds: string[] | null;
+  createdAt: string;
+}
+
+export interface GrantsResponse { ok: boolean; grants: GrantSummary[] }
+export interface GrantResponse { ok: boolean; grant: GrantSummary }
+export interface McpToolsResponse { ok: boolean; tools: McpToolUrlSummary[] }

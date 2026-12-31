@@ -29,6 +29,9 @@ import express from 'express';
 import helmet from 'helmet';
 import type { AgentDb } from '../server/agents/db';
 import { createAgentRouter } from '../server/agents/routes';
+import { createMockProviderAdapter } from '../server/agents/providerAdapters';
+import { createSecretStore } from '../server/agents/secrets';
+import { keyringFromEntries } from '../src/crypto/keys';
 import { publicConfigScript } from '../src/lib/supabaseShared';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -140,10 +143,19 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     }));
   });
   app.get('/favicon.ico', (_req, res) => { res.status(204).end(); });
+  // Script-local test credentials + mock provider (same harness-only pattern
+  // as resolveUser): the connections leg needs sealed-secret storage and the
+  // deterministic mock OAuth adapter. No production bypass is introduced.
+  const auditSecrets = createSecretStore(
+    await keyringFromEntries({ 1: Buffer.from(new Uint8Array(32).fill(7)).toString('base64') }, 1),
+  );
+  const auditAdapter = createMockProviderAdapter();
   app.use('/api/agents', createAgentRouter({
     resolveUser: async () => AUDIT_USER_ID,
     getDb: () => db,
     enabled: () => enabled,
+    secrets: async () => auditSecrets,
+    providerAdapter: () => auditAdapter,
   }));
   app.use(express.static(clientRoot, { index: false }));
   app.use((req, res, next) => {
@@ -513,6 +525,44 @@ async function browserJourney(
     );
     steps.push('composer-draft-restored');
   }
+
+  // Plan 04 connections leg (pointer + keyboard variants via act/fillText):
+  // add a mock OAuth connection on studio home, connect it through the mock
+  // provider bridge, then disconnect. Labels are variant-scoped because both
+  // journeys share one harness database.
+  const connectionsRegion = page.getByRole('region', { name: 'Connections', exact: true });
+  await connectionsRegion.waitFor({ timeout: 20000 });
+  // Run-unique suffix: pointer/keyboard/forced-colors journeys share one
+  // harness DB, and forced-colors reuses the pointer variant label.
+  const connLabel = `Browser Mock OAuth ${variant}-${Date.now().toString(36)}`;
+  const connRow = connectionsRegion
+    .locator('li')
+    .filter({ has: page.getByText(connLabel, { exact: true }) });
+  await fillText(
+    connectionsRegion.getByLabel('Connection label', { exact: true }),
+    connLabel,
+    'connections-label',
+  );
+  await act(
+    connectionsRegion.getByRole('button', { name: 'Add connection', exact: true }),
+    'connections-add',
+  );
+  await connRow.waitFor({ timeout: 20000 });
+  steps.push('connections-added');
+  await connRow.getByText('Pending', { exact: true }).waitFor({ timeout: 20000 });
+  steps.push('connections-pending');
+  await act(
+    connRow.getByRole('button', { name: `Connect ${connLabel}`, exact: true }),
+    'connections-connect',
+  );
+  await connRow.getByText('Connected', { exact: true }).waitFor({ timeout: 20000 });
+  steps.push('connections-connected');
+  await act(
+    connRow.getByRole('button', { name: `Disconnect ${connLabel}`, exact: true }),
+    'connections-disconnect',
+  );
+  await connRow.getByText('Disconnected', { exact: true }).waitFor({ timeout: 20000 });
+  steps.push('connections-disconnected');
 
   // WS-04 marketplace leg: debounced search, preview sheet, Esc close, clear.
   const templatesRegion = page.getByRole('region', { name: 'Agent templates', exact: true });

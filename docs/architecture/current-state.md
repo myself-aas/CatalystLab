@@ -298,3 +298,56 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   verification, cost disclosure beyond scopes. Rollback: registry and
   marketplace UI are additive; `AGENT_STUDIO_ENABLED=false` removes
   the surface as before.
+
+## Plan 04 status (connections + MCP pin content, mock core, 2026-12-31)
+
+- Scope: WS-08 executable core only. Live OAuth/MCP against real
+  providers is **not** claimed anywhere; every non-mock provider path
+  fails closed (`ProviderNotConfigured`). ADR:
+  `docs/architecture/connections-decision.md`.
+- Registry + sealing: migration `010_connections.sql` (additive,
+  idempotent) adds `connections`, `oauth_states`, `mcp_servers` (+
+  `connection_id` backing link), `mcp_tools`, `agent_connection_grants`.
+  Secrets seal via the existing `src/crypto` envelope bound per row;
+  without a keyring every write/open throws `SecretsUnavailableError`
+  (no plaintext fallback). API exposes only `hasSecret: boolean`;
+  audit rows carry ids/status only (asserted in suites).
+- OAuth: PKCE S256 against the deterministic mock adapter; state/nonce
+  stored hashed, single-use (CAS-consume before exchange), 10-minute
+  expiry, exact `redirect_uri` match, replay/expired/mismatch rejected
+  with coded 400s; disconnect revokes via the adapter once and wipes
+  the sealed secret.
+- SSRF: `validateOutboundUrl` — https-only, no embedded credentials or
+  fragments, rejects localhost/trailing-dot/zone-id hosts and
+  private/loopback/link-local/CGNAT/documentation/reserved literal IPs
+  including decimal/hex/octal/short inet_aton forms and IPv6 loopback/
+  ULA/link-local. DNS-resolution pinning is deferred (no API host /
+  resolver control) and ledgered, not claimed.
+- MCP gateway: discovery stores canonical-JSON SHA-256 `schema_hash`
+  per tool; a changed hash quarantines the tool (grants/pins suspend
+  at resolve) until an explicit editor re-accept; cross-workspace ids
+  are 404 (MCP-01).
+- Grants + pins: per-agent grants deny by default; resolution yields
+  pins only for connected connections + trusted servers + active
+  tools (allowlist respected). Profile snapshots inject the resolver:
+  granted agents snapshot real `mcpPins [{serverId, toolId,
+  schemaHash}]`; the default (unwired) resolver preserves Plan 03b
+  empty pins and digests bit-for-bit. Historical versions are never
+  rewritten on disconnect.
+- API + panel: routes under the existing `AGENT_STUDIO_ENABLED` flag +
+  auth (flag-off 404 before auth, 401 unauthenticated, 403 viewer,
+  404 cross-tenant, strict bodies rejecting secret-shaped keys).
+  `ConnectionsPanel` mounts on studio home with honest mock labelling,
+  write-only secret input, MCP tool hashes/quarantine badges and
+  grant toggles; its Connect flow uses a mock-only
+  `oauth/mock-redirect` bridge (refuses non-mock providers/adapters).
+- Verification: `agentConnections`, `mcpGateway` (SSRF/replay/drift),
+  `agentConnectionRoutes` (AUTH matrix, no-secret bodies),
+  `agentProfiles` pin-content digest invariance, `connectionsPanel`
+  UI suites; browser leg (add mock connection → connect → disconnect,
+  pointer + keyboard) in `studio-browser-checks.ts` runs in CI
+  `frontend-browser`; no local Chromium claimed.
+- Deferred/blocked `[!]`: live provider OAuth/MCP (registrations +
+  API host), token refresh, DNS pinning, A4 JWT hardening. Rollback:
+  `AGENT_STUDIO_ENABLED=false` hides all endpoints (404) and the panel
+  degrades to empty/error states; sealed rows stay inert in Postgres.

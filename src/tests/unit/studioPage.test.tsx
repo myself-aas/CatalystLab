@@ -154,7 +154,7 @@ describe('agent list', () => {
     renderStudio();
     expect(await screen.findByRole('link', { name: 'Support triage' })).toHaveAttribute('href', '/studio/agent-1');
     expect(screen.getByText('Version 2')).toBeInTheDocument();
-    expect(screen.getByText('Weekend bot')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Weekend bot' })).toHaveAttribute('href', '/studio/agent-2');
     expect(screen.getByText('Draft')).toBeInTheDocument();
   });
 

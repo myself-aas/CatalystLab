@@ -4,7 +4,7 @@ import type { AgentManifest } from '../../src/agents/manifest';
 import type { AgentDb } from './db';
 import {
   agentProfiles, agentProfileVersions, agentVersions, agents, auditEvents, memberships, profilePins,
-  type ProfileConfigSnapshot, type ProfileGrantSnapshot, type ProfilePinPurpose,
+  type McpPin, type ProfileConfigSnapshot, type ProfileGrantSnapshot, type ProfilePinPurpose,
 } from '../db/agentSchema';
 import type { Outcome, Role } from './repository';
 
@@ -45,6 +45,17 @@ export type ProfileGrant = ProfileGrantSnapshot;
 
 export type ProfileConfig = ProfileConfigSnapshot;
 
+/**
+ * Resolves the MCP pins to snapshot for an agent at version-creation
+ * time. Injected so the Plan 03b default (empty pins) keeps working
+ * unchanged; routes wire the real grant-based resolver (Plan 04).
+ */
+export type McpPinResolver = (
+  db: AgentDb, workspaceId: string, agentId: string,
+) => Promise<McpPin[]>;
+
+const emptyMcpPins: McpPinResolver = async () => [];
+
 const MAX_ACTIVE_PROFILES_PER_AGENT = 20;
 export const PROFILE_WORKER_TYPE = 'in-process-simulation';
 
@@ -70,7 +81,9 @@ export function profileConfigDigest(config: ProfileConfig): string {
   return sha256(canonicalStringify(config));
 }
 
-export function buildProfileConfig(manifest: AgentManifest, agentVersion: number): ProfileConfig {
+export function buildProfileConfig(
+  manifest: AgentManifest, agentVersion: number, mcpPins: McpPin[] = [],
+): ProfileConfig {
   return {
     workerType: PROFILE_WORKER_TYPE,
     model: { provider: manifest.model.provider, modelId: manifest.model.modelId },
@@ -78,7 +91,7 @@ export function buildProfileConfig(manifest: AgentManifest, agentVersion: number
     grants: manifest.tools
       .map((t) => ({ toolId: t.toolId, scopes: [...t.scopes] }))
       .sort((a, b) => (a.toolId < b.toolId ? -1 : a.toolId > b.toolId ? 1 : 0)),
-    mcpPins: [],
+    mcpPins,
     skillPins: [],
   };
 }
@@ -245,6 +258,7 @@ export async function softDeleteProfile(
  */
 export async function snapshotProfileVersion(
   db: AgentDb, userId: string, agentId: string, profileId: string,
+  resolveMcpPins: McpPinResolver = emptyMcpPins,
 ): Promise<Outcome<ProfileVersionRow>> {
   try {
     return await db.transaction(async (tx) => {
@@ -266,7 +280,8 @@ export async function snapshotProfileVersion(
         .where(and(eq(agentVersions.agentId, agentId), eq(agentVersions.version, access.latestVersion)))
         .limit(1);
       if (!published) return { kind: 'invalid', issues: [] } as Outcome<ProfileVersionRow>;
-      const config = buildProfileConfig(published.manifest, access.latestVersion);
+      const mcpPins = await resolveMcpPins(tx, access.workspaceId, agentId);
+      const config = buildProfileConfig(published.manifest, access.latestVersion, mcpPins);
       const [maxRow] = await tx.select({ value: max(agentProfileVersions.version) })
         .from(agentProfileVersions)
         .where(eq(agentProfileVersions.profileId, profileId));

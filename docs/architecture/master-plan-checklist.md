@@ -151,14 +151,33 @@ replacement is recorded here rather than silently applied:
 
 ## WS-08 SaaS and MCP connect-once
 
-- [ ] Provider registry, OAuth grants (PKCE S256, exact-match redirects,
+- [x] Provider registry, OAuth grants (PKCE S256, exact-match redirects,
   state/nonce), encrypted credential references only, refresh/revoke,
-  disconnect cascade (A4; Plan 04).
-- [ ] MCP gateway: discovery, tool schema hashes + drift quarantine,
+  disconnect cascade (A4; Plan 04) — **mock core shipped**: sealed-only
+  credential references (fail-closed `SecretsUnavailableError`, ADR
+  `connections-decision.md`), PKCE S256 mock OAuth with single-use hashed
+  state/nonce + replay rejection, revoke-on-disconnect. Evidence:
+  `agentConnections.test.ts`, `mcpGateway.test.ts` (replay/revoke),
+  `agentConnectionRoutes.test.ts`. Live remainder `[!]` blocked on provider
+  registrations + API host (live adapter fails closed
+  `ProviderNotConfigured`); DNS-resolution pinning deferred (no resolver
+  control; literal/name SSRF checks are the tested contract).
+- [x] MCP gateway: discovery, tool schema hashes + drift quarantine,
   tenant-scoped reuse, per-agent capability grants, SSRF defenses
-  (MCP-01…04 tests).
+  (MCP-01…04 tests) — **mock core shipped**: canonical-JSON SHA-256
+  `schema_hash`, drift ⇒ `quarantined` until editor re-accept, grants deny
+  by default and resolve only connected/trusted/active tools, profile
+  snapshots carry real `mcpPins` (no grant ⇒ Plan 03b empty-pin digests
+  unchanged). Evidence: `mcpGateway.test.ts` (drift/SSRF),
+  `agentConnections.test.ts` (grants/pins), `agentProfiles.test.ts`
+  (pin-content), `connectionsPanel.test.tsx`, browser leg in
+  `scripts/studio-browser-checks.ts` (CI `frontend-browser`).
 - [ ] JWT verification hardening per A4 (fixed issuer/audience, JWKS
-  caching, fail-closed) + AUTH-01…04 negative tests formalized.
+  caching, fail-closed) — AUTH-01…04 negative tests formalized for the
+  connections API surface (Plan 04: flag-off 404 before auth, 401
+  unauthenticated, 403 viewer, 404 cross-tenant, strict bodies reject
+  secret-shaped keys; `agentConnectionRoutes.test.ts`); JWT hardening
+  itself remains.
 
 ## WS-09 Deployment orchestration
 
@@ -244,13 +263,13 @@ replacement is recorded here rather than silently applied:
 
 | ID | Status | Evidence pointer |
 | --- | --- | --- |
-| AUTH | partial | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); formal AUTH-0x matrix todo (WS-08) |
+| AUTH | partial | Supabase Auth + verified-owner guards shipped; composer 401 handoff + explicit resume shipped (WS-03); AUTH-01…04 negative matrix shipped for connections API (Plan 04); A4 JWT hardening remains (WS-08) |
 | IDEMP | partial | Revision-checked draft saves + run idempotency + composer single-flight/double-submit test shipped (WS-03); server idempotency keys deferred |
 | OFFLINE | partial | Editor + composer local draft persistence shipped; composer draft survives navigation in browser leg (WS-03); full offline reconciliation journey todo |
 | CONFLICT | done | Revision conflict surfaced, never silent overwrite (studio journey + suites) |
 | SCHEMA | todo | WS-07 generative UI not built |
 | PERM | done | Rejected approval causes no side effect (journey + runtime suites) |
-| MCP | todo | WS-08 not built |
+| MCP | partial | Mock gateway shipped (Plan 04): discovery, canonical schema hashes, drift quarantine, tenant reuse, per-agent grants, SSRF validator (MCP-01…04 suites); live MCP blocked [!] on provider registrations/host |
 | TENANT | done | Cross-tenant 404 across agents API (server suites) |
 | DEPLOY / VERIFY | todo | WS-09 not built |
 | ROLLBACK | partial | Flag-off rollback rehearsal (FA-03); deployment rollback with WS-09 |

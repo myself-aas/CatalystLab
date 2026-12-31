@@ -11,6 +11,12 @@ import {
   renameProfile, resolveProfileVersionForAgent, snapshotProfileVersion, softDeleteProfile,
 } from '../../../server/agents/profiles';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { keyringFromEntries } from '../../crypto/keys';
+import { createSecretStore } from '../../../server/agents/secrets';
+import { createMockProviderAdapter } from '../../../server/agents/providerAdapters';
+import {
+  createConnection, createGrant, disconnectConnection, discoverMcpServer, mcpPinResolver, registerMcpServer,
+} from '../../../server/agents/connections';
 
 function ok<T>(outcome: Outcome<T>): T {
   if (outcome.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(outcome)}`);
@@ -260,5 +266,58 @@ describe('execution profile repository', () => {
     expect(await resolveProfileVersionForAgent(db, agent.id, v1.id)).toEqual({ id: v1.id, manifestDigest: v1.manifestDigest });
     expect(await resolveProfileVersionForAgent(db, otherAgent.id, v1.id)).toBeNull();
     expect(await resolveProfileVersionForAgent(db, agent.id, 'pv-nope')).toBeNull();
+  });
+});
+
+describe('profile MCP pin content (Plan 04)', () => {
+  it('snapshots carry mcpPins only from active grants; digests track pins; history stays immutable', async () => {
+    const { db } = testDb;
+    const agent = ok(await createAgent(db, 'supabase:a', template('support-triage')));
+    await publishAgent(db, 'supabase:a', agent.id, 1);
+    const profile = ok(await createProfile(db, 'supabase:a', agent.id, { name: 'Pinned flow', description: '' }));
+
+    const v1 = ok(await snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id));
+    const configOf = async (versionId: string) => {
+      const found = await rows(db, sql`SELECT config::text AS c, config_sha256 FROM agent_profile_versions WHERE id = ${versionId}`);
+      return { text: String(found[0].c), sha: String(found[0].config_sha256) };
+    };
+    expect((await configOf(v1.id)).text).toContain('"mcpPins": []');
+
+    // Wire a connected MCP connection + discovered tool + grant.
+    const secrets = createSecretStore(
+      await keyringFromEntries({ 1: Buffer.from(new Uint8Array(32).fill(3)).toString('base64') }, 1),
+    );
+    const connection = ok(await createConnection(db, secrets, 'supabase:a', agent.workspaceId, {
+      kind: 'mcp', provider: 'mock', label: 'Pin MCP',
+    }));
+    await db.execute(sql`UPDATE connections SET status = 'connected' WHERE id = ${connection.id}`);
+    const adapter = createMockProviderAdapter();
+    adapter.declareTools([
+      { name: 'search', description: 'Search', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    ]);
+    const server = ok(await registerMcpServer(db, 'supabase:a', agent.workspaceId, {
+      name: 'Pin server', endpoint: 'https://pin.example.com/mcp', connectionId: connection.id,
+    }));
+    ok(await discoverMcpServer(db, adapter, 'supabase:a', agent.workspaceId, server.id));
+    ok(await createGrant(db, 'supabase:a', agent.workspaceId, agent.id, { connectionId: connection.id }));
+
+    const v2 = ok(await snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id, mcpPinResolver()));
+    expect(v2.configSha256).not.toBe(v1.configSha256);
+    const config2 = await configOf(v2.id);
+    expect(config2.text).toContain('"schemaHash"');
+    expect(config2.text).not.toContain('"mcpPins": []');
+    expect(config2.sha).toBe(v2.configSha256);
+
+    // Unwired (default) resolver: empty pins, identical digest to v1.
+    const v3 = ok(await snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id));
+    expect(v3.configSha256).toBe(v1.configSha256);
+
+    // Disconnect suspends pins for new snapshots; v2 history is untouched.
+    ok(await disconnectConnection(db, 'supabase:a', agent.workspaceId, connection.id));
+    const v4 = ok(await snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id, mcpPinResolver()));
+    expect(v4.configSha256).toBe(v1.configSha256);
+    const config2After = await configOf(v2.id);
+    expect(config2After.text).toContain('"schemaHash"');
+    expect(config2After.sha).toBe(v2.configSha256);
   });
 });
