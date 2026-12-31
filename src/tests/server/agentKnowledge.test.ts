@@ -265,3 +265,147 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
     for (const row of audits) expect(String(row.d)).not.toContain(marker);
   });
 });
+
+import { AGENT_TEMPLATES } from '../../agents/templates';
+import type { AgentManifest } from '../../agents/manifest';
+import { stubModel } from '../../../server/agents/models';
+import { mockTools } from '../../../server/agents/tools';
+import { advanceRun, startRun, type RuntimeDeps } from '../../../server/agents/runtime';
+import { getRunRecord } from '../../../server/agents/runRepository';
+import { createLexicalRetriever, RETRIEVAL_HIT_LIMIT } from '../../../server/agents/knowledge';
+
+const RETRIEVAL_QUOTAS: KnowledgeQuotas = {
+  maxSourceBytes: 100000,
+  maxChunksPerSource: 50,
+  maxSourcesPerWorkspace: 50,
+  maxWorkspaceBytes: 1000000,
+};
+
+function retrievalManifest(sourceId: string): AgentManifest {
+  const base = AGENT_TEMPLATES.find((t) => t.id === 'device-telemetry');
+  if (!base) throw new Error('template missing');
+  const manifest = structuredClone(base.manifest) as AgentManifest;
+  manifest.workflow = {
+    nodes: [
+      { id: 'start', kind: 'trigger', label: 'Start', config: { inputKeys: ['question'] } },
+      { id: 'lookup', kind: 'retrieval', label: 'Lookup', config: { sourceId, query: '{{question}}', outputKey: 'hits' } },
+      { id: 'done', kind: 'output', label: 'Done', config: { text: 'HITS:{{hits}}' } },
+    ],
+    edges: [
+      { id: 'e1', from: 'start', fromPort: 'next', to: 'lookup' },
+      { id: 'e2', from: 'lookup', fromPort: 'next', to: 'done' },
+    ],
+  };
+  manifest.knowledge = { sourceIds: [] };
+  return manifest;
+}
+
+function runtimeDeps(overrides: Partial<RuntimeDeps> = {}): RuntimeDeps {
+  return {
+    db: testDb.db,
+    model: stubModel,
+    tools: mockTools,
+    sleep: async () => {},
+    retriever: createLexicalRetriever(testDb.db),
+    ...overrides,
+  };
+}
+
+async function runRetrieval(
+  manifest: AgentManifest, input: Record<string, string>, deps: RuntimeDeps,
+  workspaceId = 'ws-1', agentId = 'agent-1',
+) {
+  const runId = await startRun(deps, {
+    workspaceId, agentId, version: null, manifest, startedBy: 'owner-1', input,
+  });
+  const status = await advanceRun(deps, runId);
+  const record = await getRunRecord(testDb.db, runId);
+  if (!record) throw new Error('run missing');
+  return { runId, status, record };
+}
+
+describe('lexical retrieval + runtime node (Plan 05 Task 3)', () => {
+  it('ranks by capped term frequency with chunk-index tie-break', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Ranking', kind: 'text' }));
+    const filler = 'filler '.repeat(80);
+    const document = [
+      `password password password reset ${filler}`, // score 4 for "password reset"
+      `password reset reset ${filler}`, // score 3
+      `billing invoices payments ${filler}`, // score 0 — excluded
+    ].join('\n\n');
+    const ingested = ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: document }, RETRIEVAL_QUOTAS));
+    expect(ingested.chunkCount).toBe(3);
+
+    const retriever = createLexicalRetriever(db);
+    const hits = await retriever.retrieve({ workspaceId: 'ws-1', sourceId: source.id, query: 'Password RESET', limit: RETRIEVAL_HIT_LIMIT });
+    if (!hits) throw new Error('expected hits');
+    expect(hits).toHaveLength(2);
+    expect(hits[0]).toMatchObject({ chunkIndex: 0, score: 4 });
+    expect(hits[1]).toMatchObject({ chunkIndex: 1, score: 3 });
+
+    const none = await retriever.retrieve({ workspaceId: 'ws-1', sourceId: source.id, query: 'zzzqqq', limit: RETRIEVAL_HIT_LIMIT });
+    expect(none).toEqual([]);
+    const limited = await retriever.retrieve({ workspaceId: 'ws-1', sourceId: source.id, query: 'password', limit: 1 });
+    expect(limited).toHaveLength(1);
+  });
+
+  it('retrieval node writes citations into state and the run succeeds', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Runtime docs', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, {
+      kind: 'text',
+      text: 'Passwords reset in account settings under security.',
+    }, RETRIEVAL_QUOTAS));
+    const { status, record } = await runRetrieval(
+      retrievalManifest(source.id), { question: 'password reset' }, runtimeDeps(),
+    );
+    expect(status).toBe('succeeded');
+    expect(record.state.hits).toContain(`[${source.id}:0]`);
+    expect(record.state.hits).toContain('Passwords reset in account settings');
+    expect(record.output).toContain(`[${source.id}:0]`);
+  });
+
+  it('retrieval node fails closed: foreign source, deleted source, unwired retriever', async () => {
+    const { db } = testDb;
+    // Foreign: source lives in ws-2, run executes in ws-1.
+    const foreign = ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Foreign', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-2', 'ws-2', foreign.id, { kind: 'text', text: 'password reset foreign' }, RETRIEVAL_QUOTAS));
+    const foreignRun = await runRetrieval(
+      retrievalManifest(foreign.id), { question: 'password reset' }, runtimeDeps(),
+    );
+    expect(foreignRun.status).toBe('failed');
+    expect(foreignRun.record.errorMessage).toContain('Retrieval');
+
+    // Deleted source.
+    const doomed = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Doomed', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', doomed.id, { kind: 'text', text: 'password reset doomed' }, RETRIEVAL_QUOTAS));
+    ok(await deleteKnowledgeSource(db, 'owner-1', 'ws-1', doomed.id));
+    const deletedRun = await runRetrieval(
+      retrievalManifest(doomed.id), { question: 'password reset' }, runtimeDeps(),
+    );
+    expect(deletedRun.status).toBe('failed');
+
+    // Unwired retriever — never a silent empty success.
+    const ok1 = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Wired target', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', ok1.id, { kind: 'text', text: 'password reset wired' }, RETRIEVAL_QUOTAS));
+    const unwired = runtimeDeps({ retriever: undefined });
+    const unwiredRun = await runRetrieval(
+      retrievalManifest(ok1.id), { question: 'password reset' }, unwired,
+    );
+    expect(unwiredRun.status).toBe('failed');
+    expect(unwiredRun.record.errorMessage).toContain('Retrieval');
+  });
+
+  it('no matching terms yields an empty result and the run still succeeds', async () => {
+    const { db } = testDb;
+    const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Empty hits', kind: 'text' }));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: 'completely different content' }, RETRIEVAL_QUOTAS));
+    const { status, record } = await runRetrieval(
+      retrievalManifest(source.id), { question: 'zzzqqq nomatch' }, runtimeDeps(),
+    );
+    expect(status).toBe('succeeded');
+    expect(record.state.hits).toBe('');
+    expect(record.output).toBe('HITS:');
+  });
+});

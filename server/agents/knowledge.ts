@@ -319,3 +319,81 @@ export async function deleteKnowledgeSource(
   });
   return { kind: 'ok', value: toSourceSummary(row) };
 }
+
+// ---------------------------------------------------------------------------
+// Lexical retrieval (Task 3). Behind the Retriever port so an embeddings
+// implementation can replace it later without touching the runtime.
+// ---------------------------------------------------------------------------
+
+export interface RetrievalHit {
+  sourceId: string;
+  chunkIndex: number;
+  text: string;
+  score: number;
+}
+
+export interface Retriever {
+  /**
+   * Returns ranked hits, an empty array for "source exists, no matches",
+   * or null when the source is missing/foreign/deleted (fail-closed).
+   */
+  retrieve(input: {
+    workspaceId: string;
+    sourceId: string;
+    query: string;
+    limit: number;
+  }): Promise<RetrievalHit[] | null>;
+}
+
+export const RETRIEVAL_HIT_LIMIT = 3;
+const MAX_TERM_OCCURRENCES = 3;
+
+function tokenizeTerms(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter((term) => term.length > 0);
+}
+
+function lexicalScore(chunkText: string, terms: readonly string[]): number {
+  if (terms.length === 0) return 0;
+  const counts = new Map<string, number>();
+  for (const token of tokenizeTerms(chunkText)) {
+    counts.set(token, (counts.get(token) ?? 0) + 1);
+  }
+  let score = 0;
+  for (const term of terms) {
+    score += Math.min(counts.get(term) ?? 0, MAX_TERM_OCCURRENCES);
+  }
+  return score;
+}
+
+/** The wired v1 retriever: tenant-scoped lexical ranking over stored chunks. */
+export function createLexicalRetriever(db: AgentDb): Retriever {
+  return {
+    async retrieve({ workspaceId, sourceId, query, limit }) {
+      const [source] = await db.select({ id: knowledgeSources.id }).from(knowledgeSources)
+        .where(and(
+          eq(knowledgeSources.id, sourceId),
+          eq(knowledgeSources.workspaceId, workspaceId),
+          isNull(knowledgeSources.deletedAt),
+        ))
+        .limit(1);
+      if (!source) return null;
+      const terms = [...new Set(tokenizeTerms(query))];
+      if (terms.length === 0) return [];
+      const chunks = await db.select().from(knowledgeChunks)
+        .where(and(
+          eq(knowledgeChunks.sourceId, sourceId),
+          eq(knowledgeChunks.workspaceId, workspaceId),
+        ));
+      return chunks
+        .map((chunk) => ({
+          sourceId,
+          chunkIndex: chunk.chunkIndex,
+          text: chunk.text,
+          score: lexicalScore(chunk.text, terms),
+        }))
+        .filter((hit) => hit.score > 0)
+        .sort((a, b) => b.score - a.score || a.chunkIndex - b.chunkIndex)
+        .slice(0, Math.max(0, limit));
+    },
+  };
+}
