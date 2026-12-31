@@ -146,6 +146,7 @@ export async function createRunRecord(
     startedAt: Date;
     profileVersionId?: string | null;
     manifestDigest?: string | null;
+    idempotencyKey?: string | null;
   },
 ): Promise<void> {
   await db.insert(executionRuns).values({
@@ -164,7 +165,26 @@ export async function createRunRecord(
     startedAt: input.startedAt,
     profileVersionId: input.profileVersionId ?? null,
     manifestDigest: input.manifestDigest ?? null,
+    idempotencyKey: input.idempotencyKey ?? null,
   });
+}
+
+/**
+ * Finds the run a (workspace, idempotency key) pair already created
+ * (Slice B). Keys are scoped per workspace; callers compare agentId to
+ * distinguish a replay (same agent) from a conflict (different agent).
+ */
+export async function findRunByIdempotencyKey(
+  db: AgentDb, workspaceId: string, idempotencyKey: string,
+): Promise<{ id: string; agentId: string } | null> {
+  const [row] = await db.select({ id: executionRuns.id, agentId: executionRuns.agentId })
+    .from(executionRuns)
+    .where(and(
+      eq(executionRuns.workspaceId, workspaceId),
+      eq(executionRuns.idempotencyKey, idempotencyKey),
+    ))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function getRunRecord(db: AgentDb, runId: string): Promise<RunRecord | null> {

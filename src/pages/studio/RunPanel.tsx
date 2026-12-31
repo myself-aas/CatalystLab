@@ -204,6 +204,9 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
       const response = await workspaceMutation<RunResponse>(`/api/agents/${encodeURIComponent(agentId)}/runs`, 'POST', {
         input,
         ...(pinnedVersionId ? { profileVersionId: pinnedVersionId } : {}),
+        // Fresh key per click: a double-submit or retried request replays
+        // the original run server-side instead of starting a second one.
+        idempotencyKey: crypto.randomUUID(),
       });
       onRunIdChange(response.run.id);
       await mutate(runKey(response.run.id), { ok: true, run: response.run }, { revalidate: false });

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import type { AgentManifest } from '../../src/agents/manifest';
 
@@ -111,6 +112,9 @@ export const executionRuns = pgTable(
     leaseUntil: timestamp('lease_until', { withTimezone: true }),
     profileVersionId: text('profile_version_id').references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
     manifestDigest: text('manifest_digest'),
+    // Slice B: client-supplied idempotency key for run creation; NULL for
+    // unkeyed starts. Server-internal — never serialized into run payloads.
+    idempotencyKey: text('idempotency_key'),
     startedBy: text('started_by').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
@@ -118,6 +122,9 @@ export const executionRuns = pgTable(
   (table) => [
     index('execution_runs_workspace_status_idx').on(table.workspaceId, table.status),
     index('execution_runs_agent_started_at_idx').on(table.agentId, table.startedAt),
+    uniqueIndex('execution_runs_workspace_idempotency_key_idx')
+      .on(table.workspaceId, table.idempotencyKey)
+      .where(sql`idempotency_key is not null`),
   ],
 );
 

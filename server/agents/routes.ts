@@ -33,7 +33,7 @@ import { stubModel } from './models';
 import { mockTools } from './tools';
 import { advanceRun, cancelRun, decideApproval, startRun, type RuntimeDeps } from './runtime';
 import {
-  countActiveRuns, findPendingApprovalForRun, getApprovalById, getRunRecord,
+  countActiveRuns, findPendingApprovalForRun, findRunByIdempotencyKey, getApprovalById, getRunRecord,
   getVersionManifest, insertRunAudit, listRunEvents, listRunsForAgent,
   type ApprovalRecord, type RunEvent, type RunRecord,
 } from './runRepository';
@@ -164,6 +164,9 @@ const createRunBodySchema = z.strictObject({
   input: z.record(z.string(), z.string().max(2000)),
   version: z.number().int().positive().optional(),
   profileVersionId: z.string().min(1).max(64).optional(),
+  // Slice B: optional client idempotency key — a retry with the same key
+  // replays the original run instead of starting a second one.
+  idempotencyKey: z.string().min(1).max(128).optional(),
 });
 
 const decisionBodySchema = z.strictObject({
@@ -2324,6 +2327,23 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         res.status(403).json({ ok: false, error: 'Your role cannot run this agent.' });
         return;
       }
+      // Slice B idempotency fast path: a keyed retry replays the original
+      // run (200) without re-validating the manifest or starting a second
+      // run. The authoritative check repeats inside the advisory-locked
+      // transaction below, so concurrent retries still create exactly one.
+      const idempotencyKey = body.data.idempotencyKey ?? null;
+      if (idempotencyKey) {
+        const existing = await findRunByIdempotencyKey(dbh, agent.workspaceId, idempotencyKey);
+        if (existing && existing.agentId !== agentId) {
+          res.status(409).json({ ok: false, error: 'That idempotency key was already used for a different request.' });
+          return;
+        }
+        if (existing) {
+          const run = await loadRunDetail(dbh, existing.id);
+          res.status(200).json({ ok: true, run });
+          return;
+        }
+      }
       let manifest = agent.manifest;
       let version: number | null = null;
       if (body.data.version !== undefined) {
@@ -2365,6 +2385,11 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       // transaction, so parallel starts cannot overshoot the limit.
       const started = await dbh.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${agent.workspaceId}))`);
+        if (idempotencyKey) {
+          const existing = await findRunByIdempotencyKey(tx, agent.workspaceId, idempotencyKey);
+          if (existing?.agentId === agentId) return { kind: 'replay' as const, runId: existing.id };
+          if (existing) return { kind: 'conflict' as const };
+        }
         const active = await countActiveRuns(tx, agent.workspaceId);
         if (active >= MAX_ACTIVE_RUNS_PER_WORKSPACE) return { kind: 'limit' as const };
         const runId = await startRun(runtimeFor(tx), {
@@ -2376,6 +2401,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
           input: body.data.input,
           profileVersionId: profilePin?.id ?? null,
           manifestDigest: profilePin?.manifestDigest ?? null,
+          idempotencyKey,
         });
         await insertRunAudit(tx, {
           workspaceId: agent.workspaceId,
@@ -2390,10 +2416,14 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         res.status(429).json({ ok: false, error: 'This workspace has reached its active run limit.' });
         return;
       }
+      if (started.kind === 'conflict') {
+        res.status(409).json({ ok: false, error: 'That idempotency key was already used for a different request.' });
+        return;
+      }
       // The stub finishes in milliseconds, so the run advances inside the request.
       await advanceRun(runtimeFor(dbh), started.runId);
       const run = await loadRunDetail(dbh, started.runId);
-      res.status(201).json({ ok: true, run });
+      res.status(started.kind === 'replay' ? 200 : 201).json({ ok: true, run });
     } catch (error) {
       serverError(res, error, 'run start');
     }
