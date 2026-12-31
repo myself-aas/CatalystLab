@@ -599,7 +599,7 @@ async function browserJourney(
             .map((r) => ({ name: r.name.split('/').pop(), size: r.decodedBodySize, transfer: r.transferSize })),
           regions: document.querySelectorAll('[aria-label="Generated interface preview"]').length,
           rect: rect ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null,
-          bodyTextStart: (document.body?.innerText ?? '').replace(/\s+/g, ' ').slice(0, 200),
+          bodyTextStart: (document.body?.innerText ?? '').replace(/\\s+/g, ' ').slice(0, 200),
         };
       }),
       new Promise((_resolve, reject) => setTimeout(() => reject(new Error('probe-timeout-10s')), 10_000)),
@@ -1189,7 +1189,7 @@ async function runBrowserVariant(
     await page.addInitScript(`
       (() => {
         const describe = (style) => {
-          const text = (style.textContent || '').replace(/\s+/g, ' ').slice(0, 160);
+          const text = (style.textContent || '').replace(/\\s+/g, ' ').slice(0, 160);
           const cls = typeof style.className === 'string' ? style.className : '';
           console.log('__STYLE_ADDED__ ns=' + style.namespaceURI + ' tag=' + style.tagName + ' id=' + style.id + ' class=' + cls + ' :: ' + text);
         };
@@ -1214,7 +1214,7 @@ async function runBrowserVariant(
         Document.prototype.createElement = function (tagName, options) {
           const element = original.call(this, tagName, options);
           if (typeof tagName === 'string' && tagName.toLowerCase() === 'style') {
-            const stack = ((new Error()).stack || '').split('\n').slice(2, 6).join(' <- ');
+            const stack = ((new Error()).stack || '').split('\\n').slice(2, 6).join(' <- ');
             console.log('__STYLE_CREATED__ ' + stack);
           }
           return element;
@@ -1278,7 +1278,7 @@ async function runBrowserVariant(
       const styleInfo = await Promise.race([
         page.evaluate(() => {
           const heads = [...document.querySelectorAll('style')].slice(0, 5)
-            .map((s) => (s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
+            .map((s) => (s.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 80));
           // Depth-1 only (Material hosts live in the document tree): a
           // recursive shadow walk busy-looped this page on WebKit and
           // hung context.close() — the race above cannot cancel page JS.
@@ -1289,7 +1289,7 @@ async function runBrowserVariant(
             if (!sr) return;
             sr.querySelectorAll('style').forEach((s) => {
               shadowStyles += 1;
-              if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\s+/g, ' ').slice(0, 80));
+              if (shadowHeads.length < 3) shadowHeads.push((s.textContent ?? '').replace(/\\s+/g, ' ').slice(0, 80));
             });
           });
           return { heads, shadowStyles, shadowHeads };
@@ -1299,7 +1299,7 @@ async function runBrowserVariant(
       const consoleHead = recorder.consoleErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const pageErrorsHead = recorder.pageErrors.slice(0, 3).join(' ; ').slice(0, 300);
       const failedAssetsHead = recorder.failedAssets.slice(0, 6).join(' ; ').slice(0, 400);
-      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styleCreations=[${styleCreationsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\s+/g, ' ')}`;
+      diagnostic = ` | url=${page.url()} console=[${consoleHead}] pageErrors=[${pageErrorsHead}] failedAssets=[${failedAssetsHead}] styleCreations=[${styleCreationsHead}] styles=${JSON.stringify(styleInfo)} html=${html.replace(/\\s+/g, ' ')}`;
     } catch {
       // Page availability is best-effort in a failure already being reported.
     }
@@ -1437,7 +1437,7 @@ async function main() {
 // to the same crash evidence synchronously before exiting.
 function crashEvidence(kind: string, error: unknown): never {
   const message = error instanceof Error ? error.message : String(error);
-  const stack = error instanceof Error && error.stack ? error.stack.split('\n').slice(0, 6).join('\n') : message;
+  const stack = error instanceof Error && error.stack ? error.stack.split('\\n').slice(0, 6).join('\n') : message;
   console.error(`[audit ${kind}]`, error);
   try {
     mkdirSync(output, { recursive: true });
@@ -1462,7 +1462,7 @@ try {
   // annotation — never a silent death with neither (observed on the
   // WebKit CI job: exit 1, no annotations, no artifact).
   const message = error instanceof Error ? error.message : String(error);
-  const stack = error instanceof Error && error.stack ? error.stack.split('\n').slice(0, 6).join('\n') : message;
+  const stack = error instanceof Error && error.stack ? error.stack.split('\\n').slice(0, 6).join('\n') : message;
   try {
     await mkdir(output, { recursive: true });
     await writeFile(
