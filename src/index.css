@@ -4,41 +4,113 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
+  /* Sunny Beach brand palette (palette.txt) — single source of truth.
+     Core tokens alias the brand tokens; derived shades are documented mixes. */
+  --color-brand-charcoal: #264653;
+  --color-brand-verdigris: #2A9D8F;
+  --color-brand-sun: #E9C46A;
+  --color-brand-sand: #F4A261;
+  --color-brand-peach: #E76F51;
   --color-paper: #FAFAF8;
   --color-paper-deep: #F1F1EE;
   --color-card: #FFFFFF;
-  --color-brand-tile-tl: #264653;
-  --color-brand-tile-tr: #2a9d8f;
-  --color-brand-tile-bl: #f4a261;
-  --color-brand-tile-br: #e76f51;
-  --color-brand-cross: #e9c46a;
+  --color-white: #FFFFFF;
+  --color-black: #000000;
   --color-ink: #101828;
   --color-ink-soft: #344054;
   --color-ink-mute: #667085;
   --color-line: #E4E4E0;
   --color-line-strong: #C9C9C4;
-  --color-bench: #0C1222;
-  --color-bench-deep: #080D1A;
-  --color-bench-raise: #151D33;
-  --color-bench-line: rgba(226, 232, 255, 0.10);
-  --color-mist: #E8ECF5;
-  --color-mist-dim: #9AA4BD;
-  --color-amber: #F5B301;
-  --color-amber-deep: #8A6300;
-  --color-amber-paper: #895700;
+  --color-bench: var(--color-brand-charcoal);
+  --color-bench-deep: #1A3038;
+  --color-bench-raise: #405C68;
+  --color-bench-line: color-mix(in srgb, var(--color-brand-sun) 18%, transparent);
+  --color-mist: color-mix(in srgb, var(--color-brand-sun) 22%, #ffffff);
+  --color-mist-dim: #B4BCC0;
+  --color-amber: var(--color-brand-sun);
+  --color-amber-hover: #EDCF85;
+  --color-amber-deep: #AD533D;
+  --color-amber-paper: #865935;
+  --color-amber-soft: color-mix(in srgb, var(--color-brand-sun) 20%, #ffffff);
   --color-landing-muted: #62695F;
   --color-landing-art-light: #AEB6AD;
-  --color-landing-art-accent: #8F4D30;
-  --color-signal: #2563EB;
-  --color-signal-deep: #1D4ED8;
-  --color-warn: #B54708;
-  --color-warn-bench: #FFB86B;
-  --color-fail: #B42318;
-  --color-fail-bench: #FFB4AB;
-  --color-on-amber: #1A1300;
-  --color-signal-soft: #EAF0FE;
-  --color-capability-violet: #6941C6;
-  --color-capability-teal: #0E9384;
+  --color-landing-art-accent: var(--color-amber-deep);
+  --color-signal: var(--color-brand-verdigris);
+  --color-signal-deep: #1D6E64;
+  --color-signal-soft: color-mix(in srgb, var(--color-brand-verdigris) 12%, #ffffff);
+  --color-warn: var(--color-amber-paper);
+  --color-warn-bench: var(--color-brand-sand);
+  --color-fail: var(--color-amber-deep);
+  --color-fail-bench: #F2B09F;
+  --color-fail-soft: color-mix(in srgb, var(--color-brand-peach) 12%, #ffffff);
+  --color-on-amber: var(--color-brand-charcoal);
+  --color-capability-violet: var(--color-brand-peach);
+  --color-capability-teal: var(--color-brand-verdigris);
+  --color-status-ok: #62C696;
+  --color-outline-warn: rgb(199 123 55 / 0.65);
+  --color-shadow-ink-04: rgb(38 70 83 / 0.04);
+  --color-shadow-ink-13: rgb(38 70 83 / 0.13);
+  --color-shadow-ink-05: rgb(38 70 83 / 0.05);
+  --color-shadow-ink-08: rgb(38 70 83 / 0.08);
+  --color-shadow-ink-10: rgb(38 70 83 / 0.10);
+  --color-shadow-ink-12: rgb(38 70 83 / 0.12);
+  --color-shadow-ink-16: rgb(38 70 83 / 0.16);
+  --color-shadow-ink-18: rgb(38 70 83 / 0.18);
+  --color-shadow-ink-24: rgb(38 70 83 / 0.24);
+  --color-shadow-ink-30: rgb(38 70 83 / 0.30);
+  --color-shadow-ink-35: rgb(38 70 83 / 0.35);
+  --color-art-01: #9AA4BD;
+  --color-art-02: #818CA7;
+  --color-art-03: #3C2026;
+  --color-art-04: #CFAA5E;
+  --color-art-05: #20231F;
+  --color-art-06: #E4E5DE;
+  --color-art-07: #C77B37;
+  --color-art-08: #676D65;
+  --color-art-09: #545A52;
+  --color-art-10: #AEB6AD;
+  --color-art-11: #68736B;
+  --color-art-12: #737A70;
+  --color-art-13: #C57969;
+  --color-art-14: #D0A968;
+  --color-art-15: #BBC4B9;
+  --color-art-16: #D4A66B;
+  --color-art-17: #C99CBD;
+  --color-art-18: #E9E9DC;
+  --color-art-19: #C9844D;
+  --color-art-20: #BD7540;
+  --color-art-21: #8C978E;
+  --color-art-22: #D5AD6C;
+  --color-art-23: #E2E4DC;
+  --color-art-24: #9D7952;
+  --color-art-25: #C6C9BD;
+  --color-art-26: #E9E4DA;
+  --color-art-27: #DCE7E1;
+  --color-art-28: #EEE1D7;
+  --color-art-29: #D28C7D;
+  --color-art-30: #D4B56D;
+  --color-art-31: #F1EFE7;
+  --color-art-32: #BB9C79;
+  --color-art-33: #D8C8B2;
+  --color-art-34: #777E6A;
+  --color-art-35: #D6A65E;
+  --color-art-36: #EEE0C5;
+  --color-art-37: #B8B39D;
+  --color-art-38: #9AA69A;
+  --color-art-39: #E4DED1;
+  --color-art-40: #B87D63;
+  --color-art-41: #F6F8F5;
+  --color-art-42: #E5EBE5;
+  --color-art-43: #D8E9DC;
+  --color-art-44: #A8C7B1;
+  --color-art-45: #709984;
+  --color-art-46: #EEE9DC;
+  --color-art-47: #406456;
+  --color-art-48: #29483C;
+  --color-art-49: #F2E5C8;
+  --color-art-50: #493A2B35;
+  --color-art-51: #6D745F;
+  --color-art-52: #8E765B;
   --radius-card: 1rem;
   --radius-chip: 999px;
 }
@@ -52,7 +124,7 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-::selection { background: var(--color-amber); color: #1A1300; }
+::selection { background: var(--color-amber); color: var(--color-on-amber); }
 :focus-visible {
   outline: 3px solid var(--color-signal);
   outline-offset: 2px;
@@ -94,14 +166,14 @@ body {
 }
 .btn:active { transform: scale(0.97); }
 .btn--amber { background: var(--color-amber); color: var(--color-on-amber); border-color: var(--color-amber-deep); }
-.btn--amber:hover { background: #FFC832; }
-.btn--ink { background: var(--color-ink); color: white; }
+.btn--amber:hover { background: var(--color-amber-hover); }
+.btn--ink { background: var(--color-ink); color: var(--color-white); }
 .btn--ghost { background: transparent; color: var(--color-ink); border-color: var(--color-line-strong); }
 .btn--sm { height: 2.25rem; padding: 0 0.9rem; font-size: 0.8125rem; }
 .btn--block { width: 100%; justify-content: center; }
-.card { background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); }
+.card { background: var(--color-card); border: 1px solid var(--color-line); border-radius: var(--radius-card); box-shadow: 0 1px 2px var(--color-shadow-ink-05); }
 .card--hover { transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease; }
-.card--hover:hover { transform: translateY(-3px); border-color: var(--color-line-strong); box-shadow: 0 16px 40px -18px rgba(16, 24, 40, 0.35); }
+.card--hover:hover { transform: translateY(-3px); border-color: var(--color-line-strong); box-shadow: 0 16px 40px -18px var(--color-shadow-ink-35); }
 .chip {
   display: inline-flex;
   align-items: center;
@@ -355,10 +427,10 @@ body {
     opacity: 0;}}
   @keyframes chatcn-scroll-fade {
   from {
-    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+    mask-image: linear-gradient(to bottom, transparent, var(--color-black) 24px);
     mask-position: 0 -24px;}
   to {
-    mask-image: linear-gradient(to bottom, transparent, #000 24px);
+    mask-image: linear-gradient(to bottom, transparent, var(--color-black) 24px);
     mask-position: 0 0;}}}
 
 @custom-variant dark (&:is(.dark *));

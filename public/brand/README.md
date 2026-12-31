@@ -24,8 +24,8 @@ same keyframes once and settles.
 | Tuscan Sun | `#e9c46a` | Centre cross |
 | White | `#ffffff` | Mark background |
 
-`src/index.css` carries these as `--color-brand-tile-*` / `--color-brand-cross`
-tokens for in-app surfaces.
+`src/index.css` carries these as `--color-brand-*` tokens (the single
+source of truth; core theme tokens alias them).
 
 ## Files
 
