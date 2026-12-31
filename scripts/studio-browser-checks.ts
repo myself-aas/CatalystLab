@@ -407,10 +407,8 @@ async function browserJourney(
   await act(page.getByRole('button', { name: 'Build draft from description' }), 'prompt-build-draft');
   const promptPreview = page.getByRole('region', { name: 'Compiled draft preview', exact: true });
   await promptPreview.waitFor({ timeout: 20000 });
-  assert.ok(
-    await promptPreview.getByText('Hotel booking').isVisible(),
-    'prompt preview names the hotel-booking template',
-  );
+  await promptPreview.getByRole('heading', { name: 'Hotel booking', exact: true })
+    .waitFor({ timeout: 20000 });
   await act(
     page.getByRole('button', { name: 'Create agent from this description' }),
     'prompt-create-agent',
