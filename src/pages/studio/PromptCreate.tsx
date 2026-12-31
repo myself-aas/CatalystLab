@@ -38,6 +38,10 @@ export function PromptCreatePanel() {
   const [attachmentIssues, setAttachmentIssues] = useState<string[]>([]);
   const [announcement, setAnnouncement] = useState('');
   const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [canceled, setCanceled] = useState(false);
+  const attemptRef = useRef(0);
+  const busyRef = useRef(false);
+  const creatingRef = useRef(false);
   const resultRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -71,7 +75,13 @@ export function PromptCreatePanel() {
   }
 
   async function submit(withAnswers: Record<string, string>) {
+    // Single-flight (CMP-05): a second submit while planning — however it
+    // is triggered — never starts a second compile request.
+    if (busyRef.current) return;
+    const attempt = ++attemptRef.current;
+    busyRef.current = true;
     setBusy(true);
+    setCanceled(false);
     setError('');
     setResult(null);
     try {
@@ -79,16 +89,32 @@ export function PromptCreatePanel() {
         prompt,
         ...(Object.keys(withAnswers).length > 0 ? { answers: withAnswers } : {}),
       });
+      if (attemptRef.current !== attempt) return; // canceled in flight: discard silently
       setResult(response.result);
     } catch (caught) {
+      if (attemptRef.current !== attempt) return;
       setError(caught instanceof Error ? caught.message : 'The description could not be compiled.');
     } finally {
-      setBusy(false);
+      if (attemptRef.current === attempt) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
   }
 
+  function cancelBuild() {
+    // CMP-10: compile is stateless, so discarding the in-flight attempt
+    // means nothing was created. Say exactly that — never claim a server
+    // job was stopped.
+    attemptRef.current += 1;
+    busyRef.current = false;
+    setBusy(false);
+    setCanceled(true);
+  }
+
   async function createAgent() {
-    if (!result || result.mode !== 'create') return;
+    if (!result || result.mode !== 'create' || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     setError('');
     try {
@@ -99,6 +125,7 @@ export function PromptCreatePanel() {
       navigate(`/studio/${encodeURIComponent(response.agent.id)}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Agent could not be created.');
+      creatingRef.current = false;
       setCreating(false);
     }
   }
@@ -167,7 +194,7 @@ export function PromptCreatePanel() {
             placeholder="Describe the AI agent you want to build..."
             aria-describedby={validation.issues.length > 0 && (submitAttempted || prompt !== '') ? 'studio-prompt-issues' : undefined}
             aria-invalid={submitAttempted && !validation.meaningful}
-            onChange={(event) => { setPrompt(event.target.value); setSubmitAttempted(false); }}
+            onChange={(event) => { setPrompt(event.target.value); setSubmitAttempted(false); setCanceled(false); }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                 event.preventDefault();
@@ -254,6 +281,9 @@ export function PromptCreatePanel() {
         <button type="submit" disabled={busy || !validation.meaningful}>
           {busy ? 'Building…' : 'Create agent'}
         </button>
+        {busy && (
+          <button type="button" onClick={cancelBuild}>Cancel creation</button>
+        )}
         <p className="studio-panel-note">Tip: Ctrl+Enter (or Cmd+Enter) submits. Enter adds a new line.</p>
       </form>
 
@@ -279,6 +309,12 @@ export function PromptCreatePanel() {
         ))}
       </div>
       {announcement && <p className="studio-panel-note" role="status">{announcement}</p>}
+
+      {canceled && !busy && (
+        <p className="studio-panel-note" role="status">
+          Creation canceled. No agent was created from the canceled description — your text is kept above.
+        </p>
+      )}
 
       {error && (
         <p className="studio-field-error" role="alert">{error}</p>
@@ -316,6 +352,12 @@ export function PromptCreatePanel() {
               </div>
               <h3 className="type-heading-3">{result.manifest.name}</h3>
               {result.manifest.description && <p>{result.manifest.description}</p>}
+              <p className="studio-panel-note">
+                Your preferences — Model: {COMPOSER_MODELS.find((model) => model.id === modelPreference)?.label ?? modelPreference}
+                {' · '}Capabilities: {capabilities.length > 0
+                  ? capabilities.map((id) => CAPABILITY_OPTIONS.find((option) => option.id === id)?.label ?? id).join(', ')
+                  : 'None chosen'}
+              </p>
               <ol className="studio-prompt-steps">
                 {result.manifest.workflow.nodes.map((node) => (
                   <li key={node.id}>{node.label}</li>

@@ -144,3 +144,107 @@ describe('WS-03 composer surface', () => {
     expect(compileCalls).toEqual([]);
   });
 });
+
+describe('WS-03 submission lifecycle', () => {
+  function hangNextCompile(): (value: unknown) => void {
+    let release: (value: unknown) => void = () => undefined;
+    const gate = new Promise<unknown>((resolve) => { release = resolve; });
+    mutation.mockImplementationOnce((async (url: string, method: string, body?: unknown) => {
+      if (method === 'POST' && url === '/api/agents/compile') {
+        compileCalls.push(body as CompileRequest);
+        return gate;
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+    return release;
+  }
+
+  async function typeHotelPrompt(region: HTMLElement) {
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), {
+      target: { value: 'Create an agent that searches hotels for a city and books one for a guest' },
+    });
+  }
+
+  it('CMP-05: repeated submit attempts during planning fire exactly one compile request', async () => {
+    const release = hangNextCompile();
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeHotelPrompt(region);
+    const input = within(region).getByLabelText('Describe the agent you want');
+    const createButton = within(region).getByRole('button', { name: 'Create agent' });
+    fireEvent.click(createButton);
+    fireEvent.click(createButton);
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(compileCalls).toHaveLength(1));
+    release({
+      ok: true,
+      result: deterministicCompiler.compile({ prompt: 'Create an agent that searches hotels for a city and books one for a guest' }),
+    });
+    expect(await within(region).findByRole('region', { name: 'Compiled draft preview' })).toBeInTheDocument();
+    expect(compileCalls).toHaveLength(1);
+  });
+
+  it('CMP-10: cancel during planning discards the late result and claims no agent was created', async () => {
+    const release = hangNextCompile();
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeHotelPrompt(region);
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+    await waitFor(() => expect(compileCalls).toHaveLength(1));
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Cancel creation' }));
+    expect(await within(region).findByText(/canceled/i)).toBeInTheDocument();
+    expect(within(region).getByText(/No agent was created/i)).toBeInTheDocument();
+
+    release({
+      ok: true,
+      result: deterministicCompiler.compile({ prompt: 'Create an agent that searches hotels for a city and books one for a guest' }),
+    });
+    // Give the late resolution a chance to (incorrectly) render.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(within(region).queryByRole('region', { name: 'Compiled draft preview' })).not.toBeInTheDocument();
+    const input = within(region).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    expect(input.value).toContain('searches hotels');
+  });
+
+  it('CMP-08: the review shows the chosen model and capability preferences', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeHotelPrompt(region);
+    fireEvent.click(within(region).getByLabelText(/Knowledge search/));
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+    const preview = await within(region).findByRole('region', { name: 'Compiled draft preview' });
+    expect(within(preview).getByText(/Deterministic simulator/)).toBeInTheDocument();
+    expect(within(preview).getByText(/Knowledge search/)).toBeInTheDocument();
+    // No cancel affordance once the proposal is under review.
+    expect(within(region).queryByRole('button', { name: 'Cancel creation' })).not.toBeInTheDocument();
+  });
+
+  it('creating from review posts exactly once even on double click', async () => {
+    let resolveCreate: (value: unknown) => void = () => undefined;
+    const gate = new Promise<unknown>((resolve) => { resolveCreate = resolve; });
+    let createCalls = 0;
+    mutation.mockImplementation((async (url: string, method: string, body?: unknown) => {
+      if (method === 'POST' && url === '/api/agents/compile') {
+        compileCalls.push(body as CompileRequest);
+        return { ok: true, result: deterministicCompiler.compile(body as CompileRequest) };
+      }
+      if (method === 'POST' && url === '/api/agents') {
+        createCalls += 1;
+        return gate;
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeHotelPrompt(region);
+    fireEvent.click(within(region).getByRole('button', { name: 'Create agent' }));
+    const preview = await within(region).findByRole('region', { name: 'Compiled draft preview' });
+    const createButton = within(preview).getByRole('button', { name: 'Create agent from this description' });
+    fireEvent.click(createButton);
+    fireEvent.click(createButton);
+    await waitFor(() => expect(createCalls).toBe(1));
+    resolveCreate({ ok: true, agent: { id: 'agent-created' } });
+  });
+});
