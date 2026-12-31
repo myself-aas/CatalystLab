@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { drizzle } from 'drizzle-orm/pglite';
 import express from 'express';
 import helmet from 'helmet';
@@ -158,6 +158,25 @@ async function startHarness(db: AgentDb, enabled: boolean): Promise<Harness> {
     secrets: async () => auditSecrets,
     providerAdapter: () => auditAdapter,
   }));
+  // The Supabase chunk is replaced with the audit stub at serve time,
+  // identified by content. Route interception proved engine-fragile:
+  // WebKit HTTPS-upgrades route.fetch() re-requests (EPROTO against this
+  // plain-HTTP server), never resolves dynamically-imported chunks
+  // fulfilled through interception, and never executes continued module
+  // scripts — server-side replacement has none of those failure modes.
+  app.use('/assets', async (req, res, next) => {
+    if (req.method !== 'GET' || !req.path.endsWith('.js')) return next();
+    const filePath = path.join(clientRoot, 'assets', req.path);
+    if (!filePath.startsWith(clientRoot + path.sep)) return next();
+    let body: string;
+    try {
+      body = await readFile(filePath, 'utf8');
+    } catch {
+      return next();
+    }
+    if (!body.includes('onAuthStateChange')) return next();
+    res.type('application/javascript').send(SUPABASE_STUB);
+  });
   app.use(express.static(clientRoot, { index: false }));
   app.use((req, res, next) => {
     if (req.method !== 'GET') return next();
@@ -437,44 +456,8 @@ function attachRecorder(page: Page): Recorder {
   return recorder;
 }
 
-async function stubSupabaseChunk(context: BrowserContext): Promise<void> {
-  await context.route('**/*.js', async (route) => {
-    try {
-      const url = route.request().url();
-      if (!url.includes('/assets/')) {
-        await route.continue();
-        return;
-      }
-      // Read from disk only to IDENTIFY the Supabase chunk; fulfill just
-      // that one (it loads with the entry graph, which fulfill handles on
-      // every engine). Everything else continues to the harness server:
-      // route.fetch() re-requests are HTTPS-upgraded by WebKit (EPROTO
-      // against the plain-HTTP harness), and WebKit never resolves
-      // dynamic import()s fulfilled through interception — the studio
-      // chunk hung on its Suspense fallback (probe-verified).
-      const pathname = new URL(url).pathname;
-      const filePath = path.join(clientRoot, pathname);
-      if (!filePath.startsWith(clientRoot + path.sep)) {
-        await route.continue();
-        return;
-      }
-      let body: string;
-      try {
-        body = await readFile(filePath, 'utf8');
-      } catch {
-        await route.continue();
-        return;
-      }
-      if (body.includes('onAuthStateChange')) {
-        await route.fulfill({ status: 200, contentType: 'application/javascript', body: SUPABASE_STUB });
-        return;
-      }
-      await route.continue();
-    } catch {
-      // Page may have closed mid-navigation; a dead route needs no answer.
-    }
-  });
-}
+// The Supabase-chunk stub is served by the harness itself (see
+// startHarness) — route interception is not used anywhere in this audit.
 
 type Variant = 'pointer' | 'keyboard';
 
@@ -1133,7 +1116,6 @@ async function runBrowserVariant(
     ...(forcedColors ? { forcedColors: 'active' as const } : {}),
   });
   try {
-    await stubSupabaseChunk(context);
     const page = await context.newPage();
     const recorder = attachRecorder(page);
     report.consoleErrors = recorder.consoleErrors;
