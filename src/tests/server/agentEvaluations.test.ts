@@ -259,6 +259,7 @@ describe('evaluation runs (Plan 05 Task 5)', () => {
 
   it('empty dataset completes with null pass rate; mismatches are missing; viewer forbidden', async () => {
     const { db } = testDb;
+    await seedProfileVersion('pv-basic', llmManifest('A: '));
     const empty = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-1', { name: 'Empty' }));
     const run = ok(await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
       agentId: 'agent-1', datasetId: empty.id, profileVersionId: 'pv-basic',

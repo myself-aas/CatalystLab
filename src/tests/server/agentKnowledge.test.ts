@@ -10,7 +10,13 @@ beforeAll(async () => {
   testDb = await createAgentTestDb();
   await testDb.exec("INSERT INTO organizations (id, name) VALUES ('org-1', 'Org One')");
   await testDb.exec(
-    "INSERT INTO workspaces (id, organization_id, name) VALUES ('ws-1', 'org-1', 'Workspace 1'), ('ws-2', 'org-1', 'Workspace 2')",
+    "INSERT INTO workspaces (id, organization_id, name) VALUES ('ws-1', 'org-1', 'Workspace 1'), ('ws-2', 'org-1', 'Workspace 2'), ('ws-3', 'org-1', 'Workspace 3')",
+  );
+  await testDb.exec(
+    `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
+     ('mem-k-owner', 'ws-1', 'owner-1', 'owner'), ('mem-k-viewer', 'ws-1', 'viewer-1', 'viewer'),
+     ('mem-k-owner2', 'ws-2', 'owner-2', 'owner'), ('mem-k-owner3', 'ws-3', 'owner-3', 'owner')
+     ON CONFLICT (workspace_id, user_id) DO NOTHING`,
   );
   await testDb.exec(
     "INSERT INTO agents (id, workspace_id, name, draft) VALUES ('agent-1', 'ws-1', 'Agent One', '{}'::jsonb)",
@@ -69,7 +75,7 @@ describe('Plan 05 knowledge/evaluation schema (011)', () => {
   it('agent memories are unique per (workspace, agent, key)', async () => {
     const insert = (id: string) => exec(
       `INSERT INTO agent_memories (id, workspace_id, agent_id, key, value, created_by)
-       VALUES ('${id}', 'ws-1', 'agent-1', 'tone', 'formal', 'user-1')`,
+       VALUES ('${id}', 'ws-1', 'agent-1', 'schema-tone', 'formal', 'user-1')`,
     );
     await insert('mem-1');
     await expect(insert('mem-2')).rejects.toThrow();
@@ -106,6 +112,23 @@ describe('Plan 05 knowledge/evaluation schema (011)', () => {
   });
 
   it('evaluation comparisons require a known verdict', async () => {
+    // Self-sufficient seeds (the suite shuffles test order): profile,
+    // profile version, and dataset rows the comparison references.
+    await exec(
+      `INSERT INTO agent_profiles (id, agent_id, workspace_id, name, description, created_by)
+       VALUES ('profile-1', 'agent-1', 'ws-1', 'Eval profile', '', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await exec(
+      `INSERT INTO agent_profile_versions (id, profile_id, workspace_id, version, worker_type, model_provider, model_id, agent_version, manifest, manifest_digest, grants, config, config_sha256, created_by)
+       VALUES ('pv-1', 'profile-1', 'ws-1', 1, 'in-process-simulation', 'deterministic', 'deterministic', 1, '{}'::jsonb, 'digest-1', '[]'::jsonb, '{}'::jsonb, 'config-1', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
+    );
+    await exec(
+      `INSERT INTO evaluation_datasets (id, workspace_id, agent_id, name, created_by)
+       VALUES ('ds-1', 'ws-1', 'agent-1', 'Smoke', 'user-1')
+       ON CONFLICT (id) DO NOTHING`,
+    );
     await expect(exec(
       `INSERT INTO evaluation_comparisons (id, workspace_id, dataset_id, baseline_profile_version_id, candidate_profile_version_id, criteria_version, metrics, verdict, created_by)
        VALUES ('ec-bad', 'ws-1', 'ds-1', 'pv-1', 'pv-1', 'v1', '{}'::jsonb, 'great', 'user-1')`,
@@ -139,14 +162,6 @@ const SMALL_QUOTAS: KnowledgeQuotas = {
 };
 
 describe('knowledge ingestion (Plan 05 Task 2)', () => {
-  beforeAll(async () => {
-    await exec(
-      `INSERT INTO memberships (id, workspace_id, user_id, role) VALUES
-       ('mem-k-owner', 'ws-1', 'owner-1', 'owner'), ('mem-k-viewer', 'ws-1', 'viewer-1', 'viewer'),
-       ('mem-k-owner2', 'ws-2', 'owner-2', 'owner')
-       ON CONFLICT (workspace_id, user_id) DO NOTHING`,
-    );
-  });
 
   it('chunking is deterministic and respects the hard cap', () => {
     const text = `${'alpha '.repeat(160)}\n\n${'beta '.repeat(160)}`;
@@ -188,7 +203,7 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
     ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, {
       kind: 'html',
       text: '<html><head><style>.x{}</style></head><body><h1>Title</h1><script>evil()</script><p>Hello &amp; goodbye</p></body></html>',
-    }, SMALL_QUOTAS));
+    }, { ...SMALL_QUOTAS, maxWorkspaceBytes: 10_000_000 }));
     const chunks = await rows(db, sql`SELECT text FROM knowledge_chunks WHERE source_id = ${source.id}`);
     const joined = chunks.map((c) => String(c.text)).join('\n');
     expect(joined).toContain('Title');
@@ -212,8 +227,9 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
     const afterBytes = await rows(db, sql`SELECT status, chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
     expect(afterBytes[0]).toMatchObject({ status: 'pending', chunk_count: 0 });
 
-    const manyParagraphs = Array.from({ length: 9 }, (_, i) => `para-${i} ${'x'.repeat(30)}`).join('\n\n');
-    const tooManyChunks = await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: manyParagraphs }, SMALL_QUOTAS);
+    const manyParagraphs = Array.from({ length: 9 }, (_, i) => `para-${i} ${'x'.repeat(593)}`).join('\n\n');
+    const chunkQuotas: KnowledgeQuotas = { ...SMALL_QUOTAS, maxSourceBytes: 100000, maxWorkspaceBytes: 10_000_000 };
+    const tooManyChunks = await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: manyParagraphs }, chunkQuotas);
     expect(tooManyChunks.kind).toBe('limit');
     const afterChunks = await rows(db, sql`SELECT chunk_count FROM knowledge_sources WHERE id = ${source.id}`);
     expect(afterChunks[0].chunk_count).toBe(0);
@@ -221,24 +237,23 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
 
   it('quotas: workspace source count and total bytes', async () => {
     const { db } = testDb;
-    const first = ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'One', kind: 'text' }));
-    ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Two', kind: 'text' }));
-    ok(await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Three', kind: 'text' }));
-    const fourth = await createKnowledgeSource(db, 'owner-2', 'ws-2', { name: 'Four', kind: 'text' }, SMALL_QUOTAS);
+    // Isolated workspace (ws-3): other tests also create ws-2 sources, and
+    // the suite shuffles test order — counts must start from zero here.
+    const first = ok(await createKnowledgeSource(db, 'owner-3', 'ws-3', { name: 'One', kind: 'text' }));
+    ok(await createKnowledgeSource(db, 'owner-3', 'ws-3', { name: 'Two', kind: 'text' }));
+    ok(await createKnowledgeSource(db, 'owner-3', 'ws-3', { name: 'Three', kind: 'text' }));
+    const fourth = await createKnowledgeSource(db, 'owner-3', 'ws-3', { name: 'Four', kind: 'text' }, SMALL_QUOTAS);
     expect(fourth.kind).toBe('limit');
 
-    // Workspace bytes: ws-2 SMALL_QUOTAS maxWorkspaceBytes=500; one 190-byte
-    // ingest fits, a second 190-byte source ingest... sources capped at 3,
-    // so add 190 to first, then re-ingest another with 320>remaining? Use
-    // per-source 200 cap: first ingest 190 ok; second source 190 ok (380);
-    // third: 190 would make 570 > 500 → limit.
-    ok(await ingestSource(db, 'owner-2', 'ws-2', first.id, { kind: 'text', text: 'a'.repeat(190) }, SMALL_QUOTAS));
-    const listed = ok(await listKnowledgeSources(db, 'owner-2', 'ws-2'));
+    // Workspace bytes (SMALL_QUOTAS maxWorkspaceBytes=500, per-source 200):
+    // two 190-byte ingests fit (380); a third would make 570 > 500 → limit.
+    ok(await ingestSource(db, 'owner-3', 'ws-3', first.id, { kind: 'text', text: 'a'.repeat(190) }, SMALL_QUOTAS));
+    const listed = ok(await listKnowledgeSources(db, 'owner-3', 'ws-3'));
     const second = listed.find((s) => s.name === 'Two');
     const third = listed.find((s) => s.name === 'Three');
     if (!second || !third) throw new Error('seed sources missing');
-    ok(await ingestSource(db, 'owner-2', 'ws-2', second.id, { kind: 'text', text: 'b'.repeat(190) }, SMALL_QUOTAS));
-    const over = await ingestSource(db, 'owner-2', 'ws-2', third.id, { kind: 'text', text: 'c'.repeat(190) }, SMALL_QUOTAS);
+    ok(await ingestSource(db, 'owner-3', 'ws-3', second.id, { kind: 'text', text: 'b'.repeat(190) }, SMALL_QUOTAS));
+    const over = await ingestSource(db, 'owner-3', 'ws-3', third.id, { kind: 'text', text: 'c'.repeat(190) }, SMALL_QUOTAS);
     expect(over.kind).toBe('limit');
   });
 
@@ -259,7 +274,7 @@ describe('knowledge ingestion (Plan 05 Task 2)', () => {
     const { db } = testDb;
     const marker = 'UNIQUE-MARKER-XYZZY-98765';
     const source = ok(await createKnowledgeSource(db, 'owner-1', 'ws-1', { name: 'Audited', kind: 'text' }));
-    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: `marker ${marker} here` }, SMALL_QUOTAS));
+    ok(await ingestSource(db, 'owner-1', 'ws-1', source.id, { kind: 'text', text: `marker ${marker} here` }, { ...SMALL_QUOTAS, maxWorkspaceBytes: 10_000_000 }));
     const audits = await rows(db, sql`SELECT detail::text AS d FROM audit_events WHERE workspace_id = 'ws-1' AND action LIKE 'knowledge.%'`);
     expect(audits.length).toBeGreaterThan(0);
     for (const row of audits) expect(String(row.d)).not.toContain(marker);
