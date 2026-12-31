@@ -64,10 +64,75 @@ function decodeBase64Strict(contentBase64: string, kind: string): Buffer {
 }
 
 /**
+ * Scanned-PDF OCR fallback bounds: pages beyond the cap contribute no
+ * text (honest truncation — the cap keeps a pathological upload from
+ * turning one ingest into unbounded CPU), rendered at 2x for legibility.
+ */
+const OCR_MAX_PAGES = 20;
+const OCR_SCALE = 2;
+
+interface OcrCanvas {
+  width: number;
+  height: number;
+  getContext(kind: '2d'): unknown;
+  toBuffer(format: 'image/png'): Buffer;
+}
+
+interface OcrCanvasFactory {
+  create(width: number, height: number): OcrCanvas;
+  reset(canvas: OcrCanvas, width: number, height: number): void;
+  destroy(canvas: OcrCanvas): void;
+}
+
+/**
+ * Best-effort OCR of a rendered PDF document (scanned/image-only pages).
+ * The tesseract worker is created per call and always terminated — ingest
+ * is a rare path, and a leaked worker would pin the server process. Any
+ * failure propagates to the caller, which falls back to the (empty)
+ * embedded-text result rather than failing the ingest.
+ */
+async function ocrPdfDocument(
+  doc: { numPages: number; getPage(pageNumber: number): Promise<{
+    getViewport(options: { scale: number }): { width: number; height: number };
+    render(params: Record<string, unknown>): { promise: Promise<void> };
+  }> },
+  // The render canvas is created by the caller, never via the pdfjs
+  // canvas factory: pdfjs resets factory-created canvases after each
+  // render, which would clear the page before it can be encoded.
+  createRenderCanvas: (width: number, height: number) => OcrCanvas,
+): Promise<string> {
+  const { createWorker } = await import('tesseract.js');
+  const eng = (await import('@tesseract.js-data/eng')).default;
+  // cacheMethod 'none': always load the bundled traineddata from
+  // langPath and never write a cache file into the process cwd.
+  const worker = await createWorker('eng', 1, { langPath: eng.langPath, gzip: eng.gzip, cacheMethod: 'none' });
+  try {
+    const pages: string[] = [];
+    const pageCount = Math.min(doc.numPages, OCR_MAX_PAGES);
+    for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+      const page = await doc.getPage(pageNumber);
+      const viewport = page.getViewport({ scale: OCR_SCALE });
+      const canvas = createRenderCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      const png = canvas.toBuffer('image/png');
+
+      const { data } = await worker.recognize(png);
+      pages.push(data.text);
+    }
+    return pages.join('\n');
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/**
  * Extracts plain text from a decoded pdf/docx payload. Parsers load lazily
  * (dynamic import) so server start never pays for them. Scanned/image-only
- * PDFs legitimately extract to "" — callers treat that as ready with zero
- * chunks; structural failures throw KnowledgeExtractionError.
+ * PDFs have no embedded text: when extraction yields none, a best-effort
+ * OCR pass (render + tesseract, local traineddata) supplies the text;
+ * if OCR is unavailable or fails, the honest empty result stands and
+ * callers treat it as ready with zero chunks. Structural failures throw
+ * KnowledgeExtractionError.
  */
 async function extractBinaryText(kind: 'pdf' | 'docx', bytes: Buffer): Promise<string> {
   try {
@@ -77,14 +142,43 @@ async function extractBinaryText(kind: 'pdf' | 'docx', bytes: Buffer): Promise<s
       return result.value;
     }
     const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise;
+    // The canvas factory must reach getDocument (pdfjs v6 ignores it on
+    // render params) for page rendering/OCR; text extraction works
+    // without it, so a missing canvas package only disables OCR.
+    let canvasFactory: OcrCanvasFactory | undefined;
+    let createRenderCanvas: ((width: number, height: number) => OcrCanvas) | undefined;
+    try {
+      const { createCanvas } = await import('@napi-rs/canvas');
+      const createOcrCanvas = (width: number, height: number): OcrCanvas =>
+        createCanvas(width, height) as unknown as OcrCanvas;
+      canvasFactory = {
+        create: createOcrCanvas,
+        reset: (canvas: OcrCanvas, width: number, height: number) => { canvas.width = width; canvas.height = height; },
+        destroy: (canvas: OcrCanvas) => { canvas.width = 0; canvas.height = 0; },
+      };
+      createRenderCanvas = createOcrCanvas;
+    } catch {
+      canvasFactory = undefined;
+      createRenderCanvas = undefined;
+    }
+    const doc = await pdfjs.getDocument({
+      data: new Uint8Array(bytes),
+      verbosity: 0,
+      ...(canvasFactory ? { canvasFactory: canvasFactory as never } : {}),
+    }).promise;
     const pages: string[] = [];
     for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
       const page = await doc.getPage(pageNumber);
       const content = await page.getTextContent();
       pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
     }
-    return pages.join('\n');
+    const joined = pages.join('\n');
+    if (joined.trim() || !canvasFactory || !createRenderCanvas) return joined;
+    try {
+      return await ocrPdfDocument(doc, (width, height) => createRenderCanvas(width, height));
+    } catch {
+      return joined;
+    }
   } catch (caught) {
     if (caught instanceof KnowledgeExtractionError) throw caught;
     throw new KnowledgeExtractionError(kind);

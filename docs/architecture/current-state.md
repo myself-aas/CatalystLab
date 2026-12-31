@@ -710,3 +710,52 @@ inventory, shipped as one PR with a commit per slice
   (test/CI only). Not claimed: embeddings/live-eval/1GB load test
   (still `[!]`), scanned-PDF OCR, idempotency keys on write surfaces
   beyond run creation.
+
+## Plan 12 status (remaining `[!]` inventory dispositions, 2026-12-31)
+
+Dispositions from the Plan 09/11 `[!]` inventory, actioned in order of
+what is actually unblockable from code:
+
+- **Supabase-branch staging leg — re-attempted, still `[!]` dependency-
+  wise.** Branching is enabled for listing, but branch creation is
+  denied identically (`402 entitlement_required`, Pro plan or above,
+  org `nzbwrtuxnswckcwsyrxz`). No bypass attempted (no replacement
+  project). Unblocks only when the org upgrades; the leg then creates
+  one branch, applies `server/db` 001–015 there, and records schema
+  evidence without touching the default branch.
+- **A2 formal inventory — shipped.** `docs/architecture/inventory.json`
+  generated from repo files plus read-only live probes (Supabase
+  connector): live `public` schema is empty and only migration
+  `0001 keepalive` is applied (app migrations 001–015 are **not** live),
+  storage tables are RLS-enabled with one public `assets` bucket, auth
+  providers are github/google (names only), D1 migrations 0001–0013 are
+  listed with the `REPLACE_WITH_D1_UUID` placeholder still unprovisioned,
+  CI permissions are least-privilege per workflow. The auth-config
+  probe returned OAuth client secrets in plaintext; the inventory
+  records names only and rotation of those provider secrets is
+  recommended.
+- **Scanned-PDF OCR — shipped (Slice: OCR).** When a PDF yields no
+  embedded text, ingestion falls back to rendering pages (pdfjs +
+  `@napi-rs/canvas`, 2x, 20-page cap) and OCR (`tesseract.js` + bundled
+  `@tesseract.js-data/eng` traineddata, `cacheMethod: 'none'` so nothing
+  is written to the process cwd). Best-effort by design: OCR failure or
+  an OCR-empty page keeps the previous honest contract (`ready`, zero
+  chunks) instead of failing the ingest. Two gotchas recorded in code:
+  pdfjs v6 takes `canvasFactory` on `getDocument`, and renders into a
+  caller-created canvas because pdfjs resets factory-created canvases
+  after each render. Evidence: image-only PDF fixture ingested with
+  both OCR lines in chunks; blank scan stays ready/0 (`agentKnowledge`
+  suites, 45/45).
+- **Pentest-adjacent evidence:** `npm audit` = 0 vulnerabilities at
+  every severity (2026-12-31, with the OCR dependencies installed).
+  Self-assessment only — the independent pentest + retest gate remains
+  `[!]` pending a hosted staging environment.
+- **Still `[!]` with their external blockers unchanged:** live model
+  provider token streaming + live OAuth/MCP registrations (credentials
+  + API host), real staging installs for the three adapters
+  (destination + credentials), live-model evaluation + embeddings/vector
+  retrieval + literal 1 GB load test (provider credentials + host),
+  manual assistive-technology sessions (people + AT rigs), ≥50 fps on
+  the reference laptop (reference hardware), staging canary/SBOM/
+  signing/named sign-offs (hosted environment + people). None of these
+  are claimed done; each unblocks on the named external input.

@@ -1,0 +1,111 @@
+{
+  "generatedAt": "2026-12-31",
+  "generatedFrom": {
+    "mainMergeCommit": "68b5209250c37bc0a80d0fff45dc3e09051c3e1c",
+    "branchTip": "da483d7",
+    "probes": [
+      "repo files: package.json, wrangler.jsonc, wrangler.d1.jsonc, migrations/, server/db/, .github/workflows/",
+      "Supabase connector (read-only): list_projects, get_project, list_migrations, execute_query (information_schema/pg_tables, storage.buckets), get_auth_config"
+    ],
+    "note": "Names only — no secret values are recorded in this inventory (A2 rule). The auth-config probe returned provider client secrets in plaintext via the connector (2026-12-31); rotation of the GitHub/Google OAuth secrets is recommended. Values were intentionally not stored here."
+  },
+  "repository": {
+    "packageManager": "npm (package-lock.json; packageManager field unpinned)",
+    "scripts": {
+      "build": "tsx scripts/build-registry.ts --check && vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
+      "test": "vitest run --sequence.shuffle",
+      "typecheck": "tsc --noEmit",
+      "lint": "eslint .",
+      "ci": "npm run check:env && npm run audit:phase1 && npm run check:colors && npm run check:acceptance && npm run lint && npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:cloudflare && npm run check:cloudflare:edge && npm run check:deps",
+      "verifyDeploy": "present (scripts/verify-deployment.mjs)"
+    }
+  },
+  "cloudflare": {
+    "worker": {
+      "config": "wrangler.jsonc",
+      "name": "catalystlab",
+      "mainEntry": "./server/cloudflare-worker.ts",
+      "compatibilityDate": "2026-12-08",
+      "assets": { "directory": "./dist/client", "binding": "ASSETS", "htmlHandling": "none", "notFoundHandling": "none", "runWorkerFirst": true },
+      "varsNames": ["APP_ORIGIN", "ASSET_STORE"],
+      "productionEnvVarsNames": ["APP_ORIGIN", "ASSET_STORE", "SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY"],
+      "productionRoutes": [
+        { "pattern": "catalystlab.tech", "customDomain": true },
+        { "pattern": "www.catalystlab.tech", "customDomain": true }
+      ]
+    },
+    "d1ControlPlane": {
+      "config": "wrangler.d1.jsonc",
+      "name": "clab-control-plane",
+      "binding": "DB",
+      "databaseId": "REPLACE_WITH_D1_UUID (placeholder — not provisioned)",
+      "migrationsDir": "migrations",
+      "migrationFiles": [
+        "0001_init.sql", "0002_github.sql", "0003_connectors.sql", "0004_library.sql",
+        "0005_asset_usage.sql", "0006_publish.sql", "0007_app_flags.sql", "0008_version_template.sql",
+        "0009_gate_facts.sql", "0010_form_submissions.sql", "0011_app_form_cap.sql",
+        "0012_asset_prefix.sql", "0013_refusals.sql"
+      ]
+    }
+  },
+  "supabase": {
+    "project": {
+      "name": "CatalystLab",
+      "ref": "kkmexaevkpwdobxbzbff",
+      "region": "eu-west-1",
+      "status": "ACTIVE_HEALTHY",
+      "postgresEngine": "17",
+      "databaseVersion": "17.12.0.012"
+    },
+    "liveMigrations": [{ "version": "0001", "name": "keepalive" }],
+    "appMigrationsInRepo": {
+      "directory": "server/db",
+      "files": "001_lab_platform.sql … 015_run_idempotency.sql (15 files)",
+      "appliedToLiveProject": false,
+      "evidence": "list_migrations returns only 0001/keepalive; public schema probe returned zero tables (2026-12-31)."
+    },
+    "publicSchemaTables": [],
+    "storageSchemaTablesRlsEnabled": [
+      "storage.bucket_lifecycle_states", "storage.buckets", "storage.buckets_analytics",
+      "storage.buckets_vectors", "storage.lifecycle_abandoned_artifacts", "storage.migrations",
+      "storage.objects", "storage.s3_multipart_uploads", "storage.s3_multipart_uploads_parts",
+      "storage.vector_indexes"
+    ],
+    "storageBuckets": [{ "id": "assets", "name": "assets", "public": true }],
+    "auth": {
+      "siteUrl": "https://www.catalystlab.tech",
+      "redirectAllowlistHostnames": [
+        "www.catalystlab.tech",
+        "staging.catalystlab.tech",
+        "localhost:3000",
+        "127.0.0.1:3000",
+        "localhost:4173",
+        "127.0.0.1:4173",
+        "3000-i9mdxqga4iz97es0rsr1p.e2b.app (ephemeral sandbox preview host, observed 2026-12-31)"
+      ],
+      "providersEnabledByName": ["github", "google"],
+      "emailEnabled": true,
+      "phoneEnabled": false,
+      "anonymousSignInsEnabled": false,
+      "jwtExpirySeconds": 3600,
+      "refreshTokenRotationEnabled": true,
+      "captcha": { "provider": "hcaptcha", "enabled": false },
+      "secretsRecorded": false
+    },
+    "branching": {
+      "enabledForListing": true,
+      "createBranch": "denied 2026-12-31: entitlement_required — 'Branching is supported only on the Pro plan or above' (org nzbwrtuxnswckcwsyrxz). Staging leg remains [!] until the org is upgraded; no bypass attempted."
+    }
+  },
+  "ciPermissions": {
+    "ci.yml": { "contents": "read" },
+    "deploy.yml": { "contents": "read" },
+    "devops-assessment.yml": { "contents": "read" },
+    "phase1-live.yml": { "contents": "read" },
+    "supabase-assets-integration.yml": { "contents": "read" },
+    "supabase-keepalive.yml": { "contents": "read" },
+    "workers-ai-chat.yml": { "contents": "read" },
+    "cloudflare-credential.yml": { "contents": "read", "actions": "read" },
+    "auto-merge.yml": { "actions": "read", "checks": "read", "contents": "write" }
+  }
+}
