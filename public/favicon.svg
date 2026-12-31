@@ -1,11 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="c3tt c3td">
-  <title id="c3tt">clab prompt app icon</title>
-  <desc id="c3td">Mist c with amber cursor on a deep bench tile</desc>
-  <defs><style>
-    .c{fill:none;stroke:#E8ECF5;stroke-width:10;stroke-linecap:round}
-    .u{fill:#F5B301}
-  </style></defs>
-  <rect width="64" height="64" rx="16" fill="#0C1222"/>
-  <path class="c" d="M36 18.28 A14 14 0 1 0 36 39.72"/>
-  <rect class="u" x="42" y="43" width="16" height="7.5" rx="3.75"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" role="img" aria-labelledby="clab-mark-static-title clab-mark-static-desc">
+  <title id="clab-mark-static-title">clab</title>
+  <desc id="clab-mark-static-desc">Four coloured tiles around a golden cross; the clab agent platform mark.</desc>
+  <rect width="1000" height="1000" fill="#ffffff" />
+  <rect x="8" y="8" width="342" height="342" rx="28" ry="28" fill="#264653" />
+  <rect x="650" y="8" width="342" height="342" rx="28" ry="28" fill="#2a9d8f" />
+  <rect x="8" y="650" width="342" height="342" rx="28" ry="28" fill="#f4a261" />
+  <rect x="650" y="650" width="342" height="342" rx="28" ry="28" fill="#e76f51" />
+  <path d="M 378 160 H 622 V 316 A 62 62 0 0 0 684 378 H 840 V 622 H 684 A 62 62 0 0 0 622 684 V 840 H 378 V 684 A 62 62 0 0 0 316 622 H 160 V 378 H 316 A 62 62 0 0 0 378 316 Z" fill="#e9c46a" />
 </svg>

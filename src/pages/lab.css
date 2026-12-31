@@ -1,4 +1,4 @@
-/* CatalystLab Build Space — paper-and-bench workspace system. */
+/* CatalystLab — paper-and-bench workspace system. */
 .lab-app-shell { background: var(--color-bench-deep); }
 .lab-route-main { display: flex; min-height: 0; }
 .lab-route-main > * { width: 100%; }
@@ -255,46 +255,35 @@
 .lab-loading p { color: var(--lab-muted); font-size: 0.8rem; }
 .lab-loading-error { text-align: center; }
 
-/* Brand splash: adopted Prompt mark + its 1.4s reveal (mirror of
-   public/brand/clab-logo-animation.html — keep keyframes in sync). */
-.lab-splash-mark-tile { fill: var(--color-bench); }
-.lab-splash-mark-c {
-  fill: none;
-  stroke: var(--color-mist);
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
-  opacity: 1;
-  animation: lab-splash-draw 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.05s backwards;
-}
-@keyframes lab-splash-draw {
-  from { stroke-dashoffset: 1; opacity: 0; }
-  1% { opacity: 1; }
-  to { stroke-dashoffset: 0; opacity: 1; }
-}
-.lab-splash-mark-cursor {
-  fill: var(--color-amber);
+/* Brand splash: kinetic tile mark, one-shot reveal (mirrors the
+   keyframes in public/brand/clab-mark.svg, ending in the settled state). */
+.lab-splash-mark-tile {
   transform-box: fill-box;
   transform-origin: center;
-  transform: scale(1);
-  animation: lab-splash-type 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) 0.95s backwards;
+  animation: lab-splash-tile 1.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-@keyframes lab-splash-type {
-  from { opacity: 0; transform: scale(0.6); }
-  to { opacity: 1; transform: scale(1); }
+.lab-splash-mark-tl { --dx: -160px; --dy: -160px; --rot: -18deg; fill: var(--color-brand-tile-tl); }
+.lab-splash-mark-tr { --dx: 160px; --dy: -160px; --rot: 18deg; fill: var(--color-brand-tile-tr); animation-delay: 0.08s; }
+.lab-splash-mark-br { --dx: 160px; --dy: 160px; --rot: -18deg; fill: var(--color-brand-tile-br); animation-delay: 0.16s; }
+.lab-splash-mark-bl { --dx: -160px; --dy: 160px; --rot: 18deg; fill: var(--color-brand-tile-bl); animation-delay: 0.24s; }
+@keyframes lab-splash-tile {
+  0% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.2); opacity: 0; }
+  22% { transform: translate(calc(var(--dx) * -0.06), calc(var(--dy) * -0.06)) rotate(2deg) scale(1.08); opacity: 1; }
+  32%, 100% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
 }
-.lab-splash-mark-settle {
+.lab-splash-mark-cross {
+  fill: var(--color-brand-cross);
   transform-box: fill-box;
   transform-origin: center;
-  transform: scale(1);
-  animation: lab-splash-settle 1.4s linear backwards;
+  animation: lab-splash-cross 1.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-@keyframes lab-splash-settle {
-  0%, 89% { transform: scale(1); }
-  93% { transform: scale(1.04); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-  100% { transform: scale(1); }
+@keyframes lab-splash-cross {
+  0% { transform: scale(0) rotate(-90deg); opacity: 0; }
+  18% { transform: scale(1.14) rotate(8deg); opacity: 1; }
+  28%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .lab-splash-mark-c, .lab-splash-mark-cursor, .lab-splash-mark-settle { animation: none !important; }
+  .lab-splash-mark-tile, .lab-splash-mark-cross { animation: none !important; }
 }
 .lab-loading-error .lab-button-link { color: var(--color-amber); }
 

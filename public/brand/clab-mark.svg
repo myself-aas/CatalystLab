@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000" role="img" aria-labelledby="clab-mark-title clab-mark-desc">
+  <title id="clab-mark-title">clab</title>
+  <desc id="clab-mark-desc">Four coloured tiles flying in from the corners around a golden cross; the clab agent platform mark.</desc>
+  <style>
+    .tile {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: kineticTile 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      will-change: transform, opacity;
+    }
+    .tile-tl { --dx: -160px; --dy: -160px; --rot: -18deg; animation-delay: 0s; }
+    .tile-tr { --dx: 160px;  --dy: -160px; --rot: 18deg;  animation-delay: 0.08s; }
+    .tile-br { --dx: 160px;  --dy: 160px;  --rot: -18deg; animation-delay: 0.16s; }
+    .tile-bl { --dx: -160px; --dy: 160px;  --rot: 18deg;  animation-delay: 0.24s; }
+    .cross {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: kineticCross 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      will-change: transform, opacity;
+    }
+    @keyframes kineticTile {
+      0% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.2); opacity: 0; }
+      22% { transform: translate(calc(var(--dx) * -0.06), calc(var(--dy) * -0.06)) rotate(2deg) scale(1.08); opacity: 1; }
+      32%, 76% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
+      90% { transform: translate(calc(var(--dx) * 0.25), calc(var(--dy) * 0.25)) rotate(calc(var(--rot) * 0.4)) scale(0.85); opacity: 0; }
+      100% { transform: translate(var(--dx), var(--dy)) rotate(var(--rot)) scale(0.2); opacity: 0; }
+    }
+    @keyframes kineticCross {
+      0% { transform: scale(0) rotate(-90deg); opacity: 0; }
+      18% { transform: scale(1.14) rotate(8deg); opacity: 1; }
+      28%, 76% { transform: scale(1) rotate(0deg); opacity: 1; }
+      90% { transform: scale(0.75) rotate(45deg); opacity: 0; }
+      100% { transform: scale(0) rotate(-90deg); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tile, .cross { animation: none; }
+    }
+  </style>
+  <rect width="1000" height="1000" fill="#ffffff" />
+  <rect class="tile tile-tl" x="8" y="8" width="342" height="342" rx="28" ry="28" fill="#264653" />
+  <rect class="tile tile-tr" x="650" y="8" width="342" height="342" rx="28" ry="28" fill="#2a9d8f" />
+  <rect class="tile tile-bl" x="8" y="650" width="342" height="342" rx="28" ry="28" fill="#f4a261" />
+  <rect class="tile tile-br" x="650" y="650" width="342" height="342" rx="28" ry="28" fill="#e76f51" />
+  <path class="cross" d="M 378 160 H 622 V 316 A 62 62 0 0 0 684 378 H 840 V 622 H 684 A 62 62 0 0 0 622 684 V 840 H 378 V 684 A 62 62 0 0 0 316 622 H 160 V 378 H 316 A 62 62 0 0 0 378 316 Z" fill="#e9c46a" />
+</svg>
