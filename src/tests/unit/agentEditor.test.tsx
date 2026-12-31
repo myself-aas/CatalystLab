@@ -26,6 +26,28 @@ vi.mock('../../pages/workspaceApi', async (importOriginal) => {
   return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 
+type StreamCompileFn = typeof import('../../pages/studio/streamClient').streamCompile;
+
+// The conversation panel streams through streamClient (Plan 06); the fake
+// server installs the implementation each test, mirroring the real envelope.
+const streamFakes = vi.hoisted(() => ({
+  compileImpl: null as null | StreamCompileFn,
+}));
+
+vi.mock('../../pages/studio/streamClient', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../pages/studio/streamClient')>();
+  return {
+    ...actual,
+    streamCompile: ((input, handlers, signal) => {
+      if (!streamFakes.compileImpl) {
+        return Promise.reject(new Error('Compile stream was not installed by the fake server.'));
+      }
+      return streamFakes.compileImpl(input, handlers, signal);
+    }) satisfies StreamCompileFn,
+    streamRunEvents: vi.fn(async () => null),
+  };
+});
+
 const fetcher = vi.mocked(workspaceFetcher);
 const mutation = vi.mocked(workspaceMutation);
 
@@ -38,6 +60,8 @@ interface FakeServer {
   failNextPutWithConflict: boolean;
   compilerEnabled: boolean;
   compileCalls: CompileRequest[];
+  compileGate: Promise<void> | null;
+  compileSignals: (AbortSignal | undefined)[];
   createdManifests: AgentManifest[];
   createdDetail: AgentDetail | null;
   failNextCompile: boolean;
@@ -95,6 +119,8 @@ function installFakeServer(
     failNextPutWithConflict: false,
     compilerEnabled: options.compiler ?? false,
     compileCalls: [],
+    compileGate: null,
+    compileSignals: [],
     createdManifests: [],
     createdDetail: null,
     failNextCompile: false,
@@ -316,6 +342,23 @@ function installFakeServer(
     }
     throw new WorkspaceApiError('Unexpected mutation in test.', 404);
   }) as typeof workspaceMutation);
+
+  // Streaming compile fake: same envelope as the real route (started →
+  // segment → result → completed), honoring the gate and abort signal.
+  streamFakes.compileImpl = async (input, handlers, signal) => {
+    server.compileCalls.push(input as CompileRequest);
+    server.compileSignals.push(signal);
+    if (server.failNextCompile) {
+      server.failNextCompile = false;
+      throw new WorkspaceApiError('Compile request details are invalid.', 400);
+    }
+    handlers.onEvent({ type: 'started', provider: 'deterministic' });
+    handlers.onEvent({ type: 'segment', text: 'Reading your request…' });
+    if (server.compileGate) await server.compileGate;
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    handlers.onEvent({ type: 'result', result: deterministicCompiler.compile(input) });
+    handlers.onEvent({ type: 'completed' });
+  };
 }
 
 function defaultServer() {
@@ -982,6 +1025,71 @@ describe('conversational edit panel', () => {
     expect(server.compileCalls).toHaveLength(2);
     expect(server.compileCalls[1].answers).toEqual({ tool: 'kb.search' });
     expect(server.compileCalls[1].selectionNodeId).toBeUndefined();
+  });
+
+  it('shows streamed segments in a polite live region without moving focus from the prompt', async () => {
+    compilerServer();
+    let releaseGate!: () => void;
+    server.compileGate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'add an approval step before Create ticket' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    const progress = await screen.findByRole('status', { name: 'Compiler progress' });
+    expect(within(progress).getByText('Reading your request…')).toBeInTheDocument();
+    expect(progress).toHaveAttribute('aria-live', 'polite');
+    // Still mid-stream (gate held): no preview yet, and focus never left the prompt.
+    expect(screen.queryByRole('region', { name: 'Proposed change preview' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(input);
+
+    releaseGate();
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+    expect(within(preview).getByText(/Add.*Approval/)).toBeInTheDocument();
+  });
+
+  it('cancels an in-flight stream without showing an error', async () => {
+    compilerServer();
+    let releaseGate!: () => void;
+    server.compileGate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'add an approval step before Create ticket' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+    await screen.findByRole('status', { name: 'Compiler progress' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    releaseGate();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Propose change' })).not.toBeDisabled();
+    });
+    expect(server.compileSignals[0]?.aborted).toBe(true);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Proposed change preview' })).not.toBeInTheDocument();
+  });
+
+  it('retries after a stream failure and then previews the proposal', async () => {
+    compilerServer();
+    server.failNextCompile = true;
+    renderEditor();
+    await screen.findByRole('button', { name: 'Actions for Draft reply' });
+    fireEvent.click(screen.getByRole('button', { name: 'Describe a change' }));
+    const input = await screen.findByLabelText('Describe the change you want');
+    fireEvent.change(input, { target: { value: 'add an approval step before Create ticket' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Propose change' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/invalid/i);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const preview = await screen.findByRole('region', { name: 'Proposed change preview' });
+    expect(within(preview).getByText(/Add.*Approval/)).toBeInTheDocument();
+    expect(server.compileCalls).toHaveLength(2);
+    expect(server.compileCalls[1].prompt).toBe('add an approval step before Create ticket');
   });
 });
 

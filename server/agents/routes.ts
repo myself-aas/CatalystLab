@@ -6,6 +6,8 @@ import { getDb as workspaceGetDb } from '../db';
 import { logger } from '../core/logger';
 import { checkManifest } from '../../src/agents/checkManifest';
 import { deterministicCompiler, type AgentCompiler } from '../../src/agents/compiler';
+import { encodeSseFrame } from '../../src/agents/streaming';
+import { streamingCompiler as defaultStreamingCompiler, type StreamingCompiler } from './streamingCompiler';
 import { parseManifest, type AgentManifest, type AgentNode } from '../../src/agents/manifest';
 import { AGENT_TEMPLATES } from '../../src/agents/templates';
 import type {
@@ -73,6 +75,12 @@ export interface AgentRouterDependencies {
   runtime?: Pick<RuntimeDeps, 'model' | 'tools' | 'now' | 'retriever' | 'memoryLoader'>;
   /** Prompt-to-agent compiler; deterministic by default, injectable for a live provider later. */
   compiler?: AgentCompiler;
+  /** Streaming compiler port for POST /compile/stream (defaults to the deterministic port). */
+  streamingCompiler?: StreamingCompiler;
+  /** Run-events tail poll interval for GET .../events/stream (default 500ms). */
+  runStreamPollMs?: number;
+  /** Run-events tail hard cap; the stream ends after this (default 120s). */
+  runStreamMaxMs?: number;
   /** Sealed-secret store factory (defaults to the env keyring; fail-closed without one). */
   secrets?: () => Promise<SecretStore>;
   /** Provider adapter factory; the mock adapter is the only configured one. */
@@ -557,6 +565,20 @@ async function loadAgentAndRun(
   return { agent: agentOutcome.value, record };
 }
 
+const TERMINAL_RUN_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
+
+/** Opens an SSE response. Call only after auth/validation/404s have resolved as JSON. */
+function beginSse(res: Response): void {
+  res.status(200);
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.flushHeaders();
+}
+
+const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 function parseBodyManifest(res: Response, input: unknown): AgentManifest | null {
   const parsed = parseManifest(input);
   if (!parsed.ok) {
@@ -584,6 +606,9 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
   });
   const currentTime = (): Date => (dependencies.runtime?.now ?? (() => new Date()))();
   const compiler = dependencies.compiler ?? deterministicCompiler;
+  const streamCompiler = dependencies.streamingCompiler ?? defaultStreamingCompiler;
+  const runStreamPollMs = dependencies.runStreamPollMs ?? 500;
+  const runStreamMaxMs = dependencies.runStreamMaxMs ?? 120_000;
   const secretsFor = dependencies.secrets ?? (async () => secretStoreFromEnv(process.env as Record<string, unknown>));
   const adapterFor = dependencies.providerAdapter ?? (() => getProviderAdapter('mock', process.env as Record<string, unknown>));
 
@@ -674,6 +699,46 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     } catch (error) {
       serverError(res, error, 'agent compile');
     }
+  });
+
+  // Streaming variant of /compile (Plan 06, WS-06): same auth, strict body,
+  // and base-manifest validation — all resolved as JSON before SSE headers —
+  // then the typed compile-stream envelope (started → segments → result →
+  // completed). Fetch-based because EventSource cannot POST or set auth
+  // headers. The terminal `result` is exactly what /compile returns; the
+  // segments are status text derived from it, never a second source of truth.
+  router.post('/compile/stream', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = compileBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Compile request details are invalid.');
+      return;
+    }
+    let base: AgentManifest | undefined;
+    if (body.data.base !== undefined) {
+      const parsed = parseBodyManifest(res, body.data.base);
+      if (!parsed) return;
+      base = parsed;
+    }
+    beginSse(res);
+    try {
+      streamCompiler.stream(
+        {
+          prompt: body.data.prompt,
+          base,
+          answers: body.data.answers,
+          selectionNodeId: body.data.selectionNodeId,
+        },
+        (event) => {
+          res.write(encodeSseFrame(event));
+        },
+      );
+    } catch (error) {
+      logger.error({ error }, '[agents] compile stream failed');
+      res.write(encodeSseFrame({ type: 'error', message: 'Compilation failed.' }));
+    }
+    res.end();
   });
 
   // ---------------------------------------------------------------------------
@@ -1838,6 +1903,85 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     } catch (error) {
       serverError(res, error, 'run load');
     }
+  });
+
+  // Run-events tail (Plan 06, WS-06): replays events in seq order, then
+  // keeps polling while the run is live (`waiting_approval` included) until
+  // the run reaches a terminal status, the client disconnects, or the hard
+  // cap elapses. Tenancy/auth failures resolve as JSON 404 *before* SSE
+  // headers, exactly like the detail route. Lease-expired running runs are
+  // advanced first, mirroring the detail route's lazy advance.
+  router.get('/:id/runs/:runId/events/stream', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const agentId = pathParam(req, 'id');
+    const runId = pathParam(req, 'runId');
+    const dbh = database();
+    try {
+      const loaded = await loadAgentAndRun(dbh, userId, agentId, runId);
+      if (!loaded) {
+        res.status(404).json({ ok: false, error: 'Run not found.' });
+        return;
+      }
+    } catch (error) {
+      serverError(res, error, 'run events stream load');
+      return;
+    }
+
+    beginSse(res);
+    let cancelled = false;
+    req.on('close', () => {
+      cancelled = true;
+    });
+    const deadline = Date.now() + runStreamMaxMs;
+    let lastSeq = 0;
+    try {
+      for (;;) {
+        let record = await getRunRecord(dbh, runId);
+        if (!record) {
+          res.write(encodeSseFrame({ type: 'error', message: 'Run not found.' }));
+          break;
+        }
+        if (
+          record.status === 'running'
+          && record.leaseUntil
+          && record.leaseUntil.getTime() <= currentTime().getTime()
+        ) {
+          await advanceRun(runtimeFor(dbh), runId);
+          record = (await getRunRecord(dbh, runId)) ?? record;
+        }
+        const events = await listRunEvents(dbh, runId);
+        for (const event of events) {
+          if (event.seq <= lastSeq) continue;
+          lastSeq = event.seq;
+          res.write(encodeSseFrame({
+            type: 'event',
+            event: {
+              seq: event.seq,
+              type: event.type,
+              nodeId: event.nodeId,
+              detail: event.detail,
+              at: event.at.toISOString(),
+            },
+          }));
+        }
+        if (TERMINAL_RUN_STATUSES.has(record.status)) {
+          res.write(encodeSseFrame({ type: 'complete', status: record.status }));
+          break;
+        }
+        if (cancelled || res.writableEnded || Date.now() >= deadline) break;
+        await sleepMs(runStreamPollMs);
+        if (cancelled || res.writableEnded) break;
+      }
+    } catch (error) {
+      if (!cancelled) {
+        logger.error({ error }, '[agents] run events stream failed');
+        if (!res.writableEnded) {
+          res.write(encodeSseFrame({ type: 'error', message: 'Run event stream failed.' }));
+        }
+      }
+    }
+    if (!res.writableEnded) res.end();
   });
 
   router.post('/:id/runs/:runId/approvals/:approvalId', async (req: Request, res: Response) => {

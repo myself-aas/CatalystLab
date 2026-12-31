@@ -136,8 +136,14 @@ replacement is recorded here rather than silently applied:
 - [x] Non-streaming slice: typed proposals, diff + permission-impacting
   grant visibility, Apply/Reject, server-side revision/schema/grant
   validation, never silent mutation (Plan 03).
-- [!] Streaming proposals — transport and live model provider deferred
-  until an API host and provider credentials exist (roadmap conflicts 2–3).
+- [x] Streaming transport, mock core (Plan 06): typed SSE envelope
+  (`src/agents/streaming.ts`), fetch-streamed compile with progressive
+  polite status + Cancel/Retry and result-only apply, plus a seq-deduped
+  run-events tail ending `complete` on terminal runs. Inference stays
+  deterministic — segments are staged summaries, never fabricated tokens.
+- [!] Live model provider token streaming — deferred until an API host
+  and provider credentials exist (roadmap conflicts 2–3); the streaming
+  compiler port is where it lands.
 - [ ] Selection-aware commands beyond node targeting (e.g. region/group
   aware) when grouping becomes data (schema decision, not started).
 

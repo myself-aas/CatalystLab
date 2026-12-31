@@ -413,3 +413,44 @@ hosted staging gates stay **Blocked** until one exists (roadmap conflict 3).
   test (host/storage), EvaluationSuite entity, comparison reviewer
   workflow, scheduled memory-expiry sweeps. Rollback:
   `AGENT_STUDIO_ENABLED=false` hides all endpoints (404); rows inert.
+
+## Plan 06 status (streaming transport, mock core, 2026-12-31)
+
+- Scope: WS-06 streaming remainder (roadmap Plan 03 SSE/streamed-editing
+  remainder). Real transport, deterministic inference: no live provider
+  or API host exists, so token streaming stays `[!]` blocked and nothing
+  claims it.
+- Contract: `src/agents/streaming.ts` — typed SSE events
+  (`CompileStreamEvent` started|segment|result|completed|error;
+  `RunStreamEvent` event|complete|error), zod-validated on receipt,
+  incremental parser (split frames/CRLF, comments, multi-line data,
+  malformed → typed outcome, flush at stream end). Decision record:
+  `docs/architecture/streaming-decision.md`.
+- Server: `server/agents/streamingCompiler.ts` port emits staged summary
+  segments derived from the computed `CompileResult`, then the untouched
+  terminal `result`; a throwing compiler yields a typed `error` event.
+  Routes: `POST /compile/stream` and `GET /:id/runs/:runId/events/stream`
+  — auth/strict-body/404s resolve as JSON before SSE headers; the tail
+  replays by seq, lazy-advances lease-expired runs, ends `complete` on
+  terminal status, and is bounded by client disconnect + a hard cap.
+- Client: `src/pages/studio/streamClient.ts` (fetch-based; `EventSource`
+  cannot POST or set auth headers). `ConversationPanel` shows segments in
+  a polite live region while busy, Cancel aborts via `AbortController`,
+  Retry replays the last request, and only the `result` event feeds the
+  existing preview/Apply path — focus never leaves the prompt
+  mid-stream. `PromptCreate` keeps the one-shot path. `RunPanel` appends
+  streamed events to the cached run detail (seq-deduped, append-only)
+  and revalidates detail + runs list on `complete`.
+- Verification: parser (10), streaming compiler (5), streaming routes
+  (7: pre-stream JSON errors, cross-tenant 404, waiting tail + client
+  abort, completed replay ending `complete`), stream client (9:
+  chunk-split reassembly, error-event rejection, abort forwarding),
+  panel tests (live region + focus, cancel, retry; tail
+  append/dedupe/revalidate, unmount abort, settled-run no-tail);
+  browser legs (compile-stream + run-tail request evidence) in CI
+  `frontend-browser`; no local Chromium claimed.
+- Deferred/blocked `[!]`: live provider token streaming (credentials/API
+  host), Postgres-backed worker. Rollback: unchanged —
+  `AGENT_STUDIO_ENABLED=false` 404s both stream routes with the rest of
+  the agents API; one-shot `/compile` and the detail poll remain as
+  fallbacks.

@@ -7,7 +7,7 @@ export class WorkspaceApiError extends Error {
 
 // Only configured deployments load the Supabase chunk. Tokens are attached to
 // same-origin project requests; no session cookie or client-supplied owner is used.
-async function supabaseAuthorizationHeader(): Promise<Record<string, string>> {
+export async function supabaseAuthorizationHeader(): Promise<Record<string, string>> {
   if (!import.meta.env.VITE_SUPABASE_URL || !(import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY)) return {};
   try {
     const { getSupabaseAccessToken } = await import('../lib/supabase');

@@ -24,6 +24,25 @@ vi.mock('../../pages/workspaceApi', async (importOriginal) => {
   return { ...actual, workspaceFetcher: vi.fn(), workspaceMutation: vi.fn() };
 });
 
+type StreamRunEventsFn = typeof import('../../pages/studio/streamClient').streamRunEvents;
+
+// Run-event tail fake (Plan 06): tests install an impl to deliver events,
+// then resolve with the terminal status (or null = bounded end, the default).
+const streamState = vi.hoisted(() => ({
+  impl: null as null | StreamRunEventsFn,
+  calls: [] as { agentId: string; runId: string; signal?: AbortSignal }[],
+}));
+
+vi.mock('../../pages/studio/streamClient', () => ({
+  streamCompile: vi.fn(async () => undefined),
+  streamRunEvents: ((agentId: string, runId: string, handlers: Parameters<StreamRunEventsFn>[2], signal?: AbortSignal) => {
+    streamState.calls.push({ agentId, runId, signal });
+    return streamState.impl
+      ? streamState.impl(agentId, runId, handlers, signal)
+      : Promise.resolve(null);
+  }) satisfies StreamRunEventsFn,
+}));
+
 const fetcher = vi.mocked(workspaceFetcher);
 const mutation = vi.mocked(workspaceMutation);
 
@@ -242,6 +261,8 @@ beforeEach(() => {
   window.localStorage.clear();
   authState.user = { id: 'owner-a', email: 'owner@example.com' } as User;
   authState.ready = true;
+  streamState.impl = null;
+  streamState.calls = [];
   installServer(supportManifest(), []);
 });
 
@@ -529,5 +550,95 @@ describe('run panel profile pinning', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     expect(server.startCalls[0]).toEqual({ input: { question: 'How do I reset my password?' } });
+  });
+});
+
+describe('run event tail (Plan 06)', () => {
+  const AT = '2026-12-30T00:00:00.000Z';
+
+  function waitingRun(): RunDetail {
+    return makeRun({
+      id: 'run-wait',
+      status: 'waiting_approval',
+      output: null,
+      finishedAt: null,
+      events: [
+        ev(1, 'step_started', 'start', AT),
+        ev(2, 'step_finished', 'start', AT),
+      ],
+      approval: {
+        id: 'appr-1',
+        nodeId: 'approve',
+        summary: 'Create the ticket?',
+        expiresAt: '2026-12-31T00:00:00.000Z',
+      },
+    });
+  }
+
+  it('appends streamed events (seq-deduped) and revalidates the detail on complete', async () => {
+    installServer(supportManifest(), [waitingRun()]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    streamState.impl = async (_agentId, _runId, handlers) => {
+      handlers.onEvent({ type: 'event', event: { seq: 3, type: 'step_started', nodeId: 'search', detail: {}, at: AT } });
+      // Duplicate replay of seq 2 must not append a second row.
+      handlers.onEvent({ type: 'event', event: { seq: 2, type: 'step_finished', nodeId: 'start', detail: {}, at: AT } });
+      await gate;
+      handlers.onEvent({ type: 'event', event: { seq: 4, type: 'step_finished', nodeId: 'search', detail: {}, at: AT } });
+      handlers.onEvent({ type: 'complete', status: 'succeeded' });
+      return 'succeeded';
+    };
+
+    renderEditor();
+    const panel = await runPanel();
+    await within(panel).findByText(/waiting for approval/i);
+    await within(panel).findByText('Search knowledge base');
+    // Exactly one streamed step_started row for the search node so far.
+    expect(within(panel).getAllByText('Search knowledge base')).toHaveLength(1);
+
+    const getsBeforeComplete = server.detailGetCount;
+    server.runs.set('run-wait', makeRun({
+      id: 'run-wait',
+      status: 'succeeded',
+      output: 'Booked: BOOKING-1001',
+      approval: null,
+      events: [
+        ev(1, 'step_started', 'start', AT),
+        ev(2, 'step_finished', 'start', AT),
+        ev(3, 'step_started', 'search', AT),
+        ev(4, 'step_finished', 'search', AT),
+        ev(5, 'run_finished', null, AT),
+      ],
+    }));
+    release();
+
+    expect(await within(panel).findByText('Booked: BOOKING-1001')).toBeInTheDocument();
+    expect(server.detailGetCount).toBeGreaterThan(getsBeforeComplete);
+    expect(streamState.calls).toHaveLength(1);
+    expect(streamState.calls[0]).toMatchObject({ agentId: 'agent-1', runId: 'run-wait' });
+  });
+
+  it('aborts the tail when the panel unmounts', async () => {
+    installServer(supportManifest(), [waitingRun()]);
+    streamState.impl = async (_agentId, _runId, handlers) => {
+      handlers.onEvent({ type: 'event', event: { seq: 3, type: 'step_started', nodeId: 'search', detail: {}, at: AT } });
+      return new Promise<string | null>(() => undefined); // held open, like a live tail
+    };
+
+    const rendered = renderEditor();
+    const panel = await runPanel();
+    await within(panel).findByText('Search knowledge base');
+    expect(streamState.calls[0]?.signal?.aborted).toBe(false);
+
+    rendered.unmount();
+    expect(streamState.calls[0]?.signal?.aborted).toBe(true);
+  });
+
+  it('does not open a tail for a settled run', async () => {
+    installServer(supportManifest(), [makeRun({ id: 'run-done', status: 'succeeded' })]);
+    renderEditor();
+    const panel = await runPanel();
+    await within(panel).findByText(/succeeded/i);
+    expect(streamState.calls).toHaveLength(0);
   });
 });
