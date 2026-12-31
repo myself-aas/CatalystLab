@@ -8,6 +8,7 @@ import { workspaceCloseDestination, workspaceDestination } from '../../pages/wor
 import { WorkspacePage } from '../../pages/WorkspacePage';
 import { StudioPage } from '../../pages/studio/StudioPage';
 import { AGENT_TEMPLATES } from '../../agents/templates';
+import { applyOp } from '../../agents/ops';
 import type { AgentSummary } from '../../agents/apiTypes';
 
 const authState = vi.hoisted(() => ({
@@ -351,5 +352,57 @@ describe('template preview sheet (WS-04)', () => {
     fireEvent.click(reopened.parentElement as HTMLElement);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(previewButton);
+  });
+});
+
+describe('clone-to-draft integrity (WS-04)', () => {
+  const sourceOf = (id: string) => {
+    const found = AGENT_TEMPLATES.find((template) => template.id === id);
+    if (!found) throw new Error(`no template ${id}`);
+    return found;
+  };
+
+  it('TMP-05: card create posts only { templateId } and leaves the registry deep-equal', async () => {
+    const source = sourceOf('meeting-brief');
+    const snapshot = structuredClone(source.manifest);
+    mutation.mockResolvedValueOnce({ ok: true, agent: { id: 'created-9' } });
+    renderStudio();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Create agent from template Meeting brief' }));
+    await waitFor(() => expect(mutation).toHaveBeenCalledWith('/api/agents', 'POST', { templateId: 'meeting-brief' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/studio/created-9'));
+
+    expect(source.manifest).toEqual(snapshot);
+  });
+
+  it('TMP-05: Use this template from the preview also posts only { templateId } and preserves the registry', async () => {
+    const source = sourceOf('meeting-brief');
+    const snapshot = structuredClone(source.manifest);
+    mutation.mockResolvedValueOnce({ ok: true, agent: { id: 'created-10' } });
+    renderStudio();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview Meeting brief template' }));
+    const dialog = screen.getByRole('dialog', { name: 'Meeting brief' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create agent from template Meeting brief' }));
+
+    await waitFor(() => expect(mutation).toHaveBeenCalledWith('/api/agents', 'POST', { templateId: 'meeting-brief' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/studio/created-10'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(source.manifest).toEqual(snapshot);
+  });
+
+  it('TMP-05: editor ops on a cloned draft never mutate the input manifest or the registry source', () => {
+    const source = sourceOf('meeting-brief');
+    const snapshot = structuredClone(source.manifest);
+    const draft = structuredClone(source.manifest);
+
+    const edited = applyOp(draft, { type: 'updateNode', nodeId: 'events', label: 'Changed label' });
+    expect(edited.workflow.nodes.find((node) => node.id === 'events')?.label).toBe('Changed label');
+    // applyOp is pure: its input draft is untouched.
+    expect(draft.workflow.nodes.find((node) => node.id === 'events')?.label).toBe('List events');
+
+    // Even mutating the edited result cannot reach the registry entry.
+    edited.name = 'Mutated after ops';
+    expect(source.manifest).toEqual(snapshot);
   });
 });
