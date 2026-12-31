@@ -21,31 +21,31 @@
   --color-ink-mute: #667085;
   --color-line: #E4E4E0;
   --color-line-strong: #C9C9C4;
-  --color-bench: var(--color-brand-charcoal);
+  --color-bench: #264653; /* alias of brand-charcoal */
   --color-bench-deep: #1A3038;
   --color-bench-raise: #405C68;
-  --color-bench-line: color-mix(in srgb, var(--color-brand-sun) 18%, transparent);
-  --color-mist: color-mix(in srgb, var(--color-brand-sun) 22%, #ffffff);
+  --color-bench-line: rgb(233 196 106 / 0.18); /* sun 18% */
+  --color-mist: #FAF2DE; /* sun 22% + white */
   --color-mist-dim: #B4BCC0;
-  --color-amber: var(--color-brand-sun);
+  --color-amber: #E9C46A; /* alias of brand-sun */
   --color-amber-hover: #EDCF85;
   --color-amber-deep: #AD533D;
   --color-amber-paper: #865935;
-  --color-amber-soft: color-mix(in srgb, var(--color-brand-sun) 20%, #ffffff);
+  --color-amber-soft: #FBF3E1; /* sun 20% + white */
   --color-landing-muted: #62695F;
   --color-landing-art-light: #AEB6AD;
-  --color-landing-art-accent: var(--color-amber-deep);
-  --color-signal: var(--color-brand-verdigris);
+  --color-landing-art-accent: #AD533D; /* alias of amber-deep */
+  --color-signal: #2A9D8F; /* alias of brand-verdigris */
   --color-signal-deep: #1D6E64;
-  --color-signal-soft: color-mix(in srgb, var(--color-brand-verdigris) 12%, #ffffff);
-  --color-warn: var(--color-amber-paper);
-  --color-warn-bench: var(--color-brand-sand);
-  --color-fail: var(--color-amber-deep);
+  --color-signal-soft: #E5F3F2; /* verdigris 12% + white */
+  --color-warn: #865935; /* alias of amber-paper */
+  --color-warn-bench: #F4A261; /* alias of brand-sand */
+  --color-fail: #AD533D; /* alias of amber-deep */
   --color-fail-bench: #F2B09F;
-  --color-fail-soft: color-mix(in srgb, var(--color-brand-peach) 12%, #ffffff);
-  --color-on-amber: var(--color-brand-charcoal);
-  --color-capability-violet: var(--color-brand-peach);
-  --color-capability-teal: var(--color-brand-verdigris);
+  --color-fail-soft: #FBE9E4; /* peach 12% + white */
+  --color-on-amber: #264653; /* alias of brand-charcoal */
+  --color-capability-violet: #E76F51; /* alias of brand-peach */
+  --color-capability-teal: #2A9D8F; /* alias of brand-verdigris */
   --color-status-ok: #62C696;
   --color-outline-warn: rgb(199 123 55 / 0.65);
   --color-shadow-ink-04: rgb(38 70 83 / 0.04);
