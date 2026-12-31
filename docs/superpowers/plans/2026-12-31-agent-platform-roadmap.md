@@ -2,7 +2,7 @@
 
 **Spec:** `docs/CatalystLab Technical Specification.md`
 
-The spec describes about eleven independent subsystems plus release operations. One plan for all of it would fix interfaces that depend on results nobody has yet. This roadmap splits it into ordered plans. Each one ships working, tested software behind a flag. Only Plan 01 is written at task level: [2026-12-31-agent-platform-01-foundation.md](2026-12-31-agent-platform-01-foundation.md). Write each later plan when the plans it depends on have passed their exit gate.
+The spec describes about eleven independent subsystems plus release operations. One plan for all of it would fix interfaces that depend on results nobody has yet. This roadmap splits it into ordered plans. Each one ships working, tested software behind a flag. Plan 01 and Plan 02 are written at task level: [2026-12-31-agent-platform-01-foundation.md](2026-12-31-agent-platform-01-foundation.md), [2026-12-31-agent-platform-02-studio-editor.md](2026-12-31-agent-platform-02-studio-editor.md). Plan 01 has passed its exit gate, so Plan 02 is initiated; write each later plan when the plans it depends on have passed their exit gate.
 
 ## Where the repository stands (measured 2026-12-31, commit dc03ae2, Windows 11, Node 24.21.0)
 
@@ -47,7 +47,7 @@ Items 1 to 3 need the owner's decision. Plan 01 proceeds on the stated default.
 2. **Zero cost.** `CLAB-REFACTORING-PLAN.md` assumes no paid service. `BUDGET.md` estimates about 30 generations a day on the free Workers AI allocation, shared by all tenants. The spec's 99.9% availability, 8-hour soak and 500-user peak need paid hosting. Default: simulation only until Plan 03, and load tests always use the stub model.
 3. **API host.** The Cloudflare Worker proxies `/api/*` to `API_ORIGIN`, and the repository does not record a live Node host. Every staging gate and the Plan 03 worker need one. Default: develop against Docker Compose; hosted gates stay Blocked.
 4. **Bundle budget.** The studio cannot ship inside a 3 kB margin, and the script says never to raise the budget. Plan 01, Task 3 replaces the single total with a ceiling per route, which spec §6 asks for.
-5. **Themes.** Spec §3 wants light, dark and system themes. `DESIGN.md` fixes a paper dashboard and a dark bench. Plan 02 decides this in a design record before any theme code.
+5. **Themes.** Spec §3 wants light, dark and system themes. `DESIGN.md` fixes a paper dashboard and a dark bench. Decided for Plan 02 in `docs/architecture/studio-theme-decision.md` (Studio-local light/dark/system, token remapping only); implementation is Plan 02 Task 8.
 
 ## Plans in order
 
