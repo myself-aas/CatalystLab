@@ -12,7 +12,7 @@ recorded there.
 | --- | --- | --- | --- | --- | --- |
 | Web vitals | LCP <= 2.5 s; INP <= 200 ms; CLS <= 0.1 at p75 | Real-user monitoring by device and route | Not run | | |
 | Studio interaction | p95 click-to-feedback <= 150 ms for local UI actions | Playwright traces / browser Performance API | Not run | | |
-| Canvas navigation | Target >= 50 fps at 100 nodes on reference laptop; no long stalls > 200 ms | Chrome performance trace | Not run | | |
+| Canvas navigation | Target >= 50 fps at 100 nodes on reference laptop; no long stalls > 200 ms | Chrome performance trace | Not run | | Node-side projection/layout timings at 25/100/500 nodes published in `docs/quality/studio-performance.md` (2026-12-31, sandbox, non-reference); browser fps on the reference laptop not yet measured |
 | Autosave | p95 acknowledgement <= 1 s at nominal load; no lost edits | Browser + API traces | Not run | | |
 | Core API | p95 <= 500 ms and p99 <= 1 s excluding model calls | k6 + OpenTelemetry | Not run | | |
 | Agent orchestration | p95 overhead <= 300 ms before provider response | Server traces with provider spans separated | Not run | | |
@@ -33,4 +33,4 @@ ceilings for `workspace`/`chat` are the measured value + 5%, rounded up.
 | initial | `index.html` | 203 | 215 |
 | workspace | `src/pages/LabWorkspace.tsx` | 202 | 212 |
 | chat | `src/pages/ConversationPage.tsx` | 243 | 256 |
-| studio | `src/pages/studio/StudioPage.tsx` | — (entry absent, skipped) | 90 |
+| studio | `src/pages/studio/StudioPage.tsx` | 66 | 90 |

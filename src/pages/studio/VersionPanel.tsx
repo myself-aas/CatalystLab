@@ -94,7 +94,7 @@ export function VersionPanel({ draft, agentId, owner }: { draft: AgentDraft; age
         {latest ? `Version ${latest.version} is published.` : 'Nothing published yet.'}
       </p>
 
-      <button type="button" className="studio-publish-button" disabled={publishDisabled} onClick={() => setConfirmingPublish(true)}>
+      <button type="button" id="studio-publish-button" className="studio-publish-button" disabled={publishDisabled} onClick={() => setConfirmingPublish(true)}>
         Publish version
       </button>
 

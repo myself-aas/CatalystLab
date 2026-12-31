@@ -295,14 +295,16 @@ describe('graph and outline selection', () => {
     renderEditor();
 
     const graph = await screen.findByRole('group', { name: /workflow graph/i });
-    const draftGraphNode = await within(graph).findByRole('button', { name: /Draft reply/ });
+    const draftGraphNode = within(graph).getAllByRole('button', { name: /Draft reply/ }).find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+    if (!draftGraphNode) throw new Error('canvas draft node missing');
     fireEvent.click(draftGraphNode);
     await waitFor(() => expect(outlineRow('draft')).toHaveAttribute('aria-pressed', 'true'));
     expect(await screen.findByLabelText('Prompt')).toBeInTheDocument();
 
     fireEvent.click(outlineRow('search'));
     await waitFor(() => {
-      const searchNode = within(graph).getByRole('button', { name: /Search knowledge base/ });
+      const searchNode = within(graph).getAllByRole('button', { name: /Search knowledge base/ }).find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+      if (!searchNode) throw new Error('canvas search node missing');
       expect(searchNode).toHaveAttribute('data-selected', '');
     });
   });

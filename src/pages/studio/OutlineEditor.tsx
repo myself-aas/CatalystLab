@@ -83,7 +83,7 @@ function freeEdgeId(manifest: AgentManifest, fromId: string): string {
   return candidate;
 }
 
-function newNodeForKind(manifest: AgentManifest, kind: NodeKind): AgentNode {
+export function newNodeForKind(manifest: AgentManifest, kind: NodeKind): AgentNode {
   const id = newNodeId(manifest, kind);
   const label = KIND_LABELS[kind];
   switch (kind) {
@@ -116,7 +116,7 @@ function newNodeForKind(manifest: AgentManifest, kind: NodeKind): AgentNode {
   }
 }
 
-function primaryPort(node: AgentNode): string | null {
+export function primaryPort(node: AgentNode): string | null {
   const ports = NODE_PORTS[node.kind];
   if (ports.length === 0) return null;
   if (node.kind === 'condition') return 'true';

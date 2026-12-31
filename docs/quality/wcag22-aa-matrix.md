@@ -26,7 +26,7 @@ Status starts as `Not run` for every criterion. A row may become `Pass` only wit
 | 1.4.11 | Non-text Contrast (Level AA) | Not run | accessibility |  |  |  |
 | 1.4.12 | Text Spacing (Level AA) | Not run | accessibility |  |  |  |
 | 1.4.13 | Content on Hover or Focus (Level AA) | Not run | accessibility |  |  |  |
-| 2.1.1 | Keyboard (Level A) | Not run | accessibility |  |  |  |
+| 2.1.1 | Keyboard (Level A) | Not run | accessibility | Keyboard-only studio journey in CI (`scripts/studio-browser-checks.ts`): create, edit, canvas Alt+arrow move, port-button connect, view switching, palette, publish, run, approve (Plan 02). Full-criterion evaluation across all surfaces still owed. |  |  |
 | 2.1.2 | No Keyboard Trap (Level A) | Not run | accessibility |  |  |  |
 | 2.1.4 | Character Key Shortcuts (Level A) | Not run | accessibility |  |  |  |
 | 2.2.1 | Timing Adjustable (Level A) | Not run | accessibility |  |  |  |
@@ -44,8 +44,8 @@ Status starts as `Not run` for every criterion. A row may become `Pass` only wit
 | 2.5.2 | Pointer Cancellation (Level A) | Not run | accessibility |  |  |  |
 | 2.5.3 | Label in Name (Level A) | Not run | accessibility |  |  |  |
 | 2.5.4 | Motion Actuation (Level A) | Not run | accessibility |  |  |  |
-| 2.5.7 | Dragging Movements (Level AA) | Not run | accessibility |  |  |  |
-| 2.5.8 | Target Size (Minimum) (Level AA) | Not run | accessibility |  |  |  |
+| 2.5.7 | Dragging Movements (Level AA) | Not run | accessibility | Canvas node drag and port drag are single-pointer with Escape cancellation (dispatch on drop only); the outline editor provides the non-drag alternative for every canvas edit. Pointer journey in CI (`scripts/studio-browser-checks.ts`). |  |  |
+| 2.5.8 | Target Size (Minimum) (Level AA) | Not run | accessibility | Canvas port handles are 28x28 px buttons with accessible names; toolbar/view/palette controls use 44 px minimum heights. Target-size checks run in the frontend browser audit. |  |  |
 | 3.1.1 | Language of Page (Level A) | Not run | accessibility |  |  |  |
 | 3.1.2 | Language of Parts (Level AA) | Not run | accessibility |  |  |  |
 | 3.2.1 | On Focus (Level A) | Not run | accessibility |  |  |  |

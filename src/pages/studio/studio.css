@@ -782,3 +782,563 @@
     max-height: 420px;
   }
 }
+
+/* Editable canvas (Plan 02 Tasks 4–5). */
+
+.studio-canvas-shell {
+  position: relative;
+}
+
+.studio-canvas-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.studio-canvas-toolbar button {
+  display: inline-flex;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 700 0.78rem var(--font-sans);
+}
+
+.studio-canvas-toolbar button[aria-pressed="true"] {
+  border-color: var(--color-amber);
+  background: var(--color-amber);
+  color: var(--color-on-amber);
+}
+
+.studio-canvas-zoom-value {
+  min-width: 3rem;
+  text-align: center;
+  color: var(--color-ink-mute);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-canvas-viewport {
+  position: relative;
+  height: min(60vh, 520px);
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  background: var(--color-paper);
+  cursor: grab;
+  touch-action: none;
+}
+
+.studio-canvas-viewport:active {
+  cursor: grabbing;
+}
+
+.studio-canvas-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.studio-canvas-edges {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.studio-canvas-edge {
+  stroke: var(--color-line-strong);
+  stroke-width: 1.5;
+}
+
+.studio-canvas-edge-label {
+  position: absolute;
+  transform: translate(-50%, -130%);
+  padding: 0.05rem 0.35rem;
+  border-radius: 0.35rem;
+  background: var(--color-card);
+  color: var(--color-ink-soft);
+  font-size: 0.68rem;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.studio-canvas-node {
+  position: absolute;
+}
+
+.studio-canvas-node-button {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.65rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: grab;
+  box-shadow: 0 1px 2px var(--color-shadow-ink-10);
+}
+
+.studio-canvas-node-button.is-selected {
+  border-color: var(--color-signal-deep);
+  box-shadow: 0 0 0 2px var(--color-signal-deep);
+}
+
+.studio-canvas-node-button:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.studio-canvas-node-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.studio-canvas-node-label {
+  overflow: hidden;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-canvas-node-detail {
+  overflow: hidden;
+  color: var(--color-ink-mute);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-canvas-node-failed {
+  color: var(--color-fail);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.studio-canvas-status {
+  min-height: 1.1rem;
+  margin: 0.45rem 0 0;
+  color: var(--color-ink-mute);
+  font-size: 0.78rem;
+}
+
+/* Typed port handles (Plan 02 Task 5). */
+
+.studio-canvas-port {
+  position: absolute;
+  right: -18px;
+  z-index: 2;
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 50%;
+  background: var(--color-card);
+  cursor: crosshair;
+  transform: translateY(-50%);
+}
+
+.studio-canvas-port:focus-visible {
+  outline: 3px solid var(--color-signal);
+  outline-offset: 2px;
+}
+
+.studio-canvas-port[aria-pressed="true"] {
+  border-color: var(--color-amber);
+  background: var(--color-amber);
+}
+
+.studio-canvas-port-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-signal-deep);
+  pointer-events: none;
+}
+
+.studio-canvas-port-label {
+  position: absolute;
+  left: 40px;
+  color: var(--color-ink-soft);
+  font-size: 0.68rem;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.studio-canvas-input-port {
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--color-line-strong);
+  pointer-events: none;
+}
+
+.studio-canvas-node.is-connect-target .studio-canvas-node-button {
+  border-color: var(--color-amber-deep);
+  box-shadow: 0 0 0 3px var(--color-amber);
+}
+
+.studio-canvas-edge-preview {
+  stroke: var(--color-signal-deep);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+
+/* Studio views (Plan 02 Task 6). */
+
+.studio-view-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.studio-view-switcher button {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+  font: 700 0.78rem var(--font-sans);
+}
+
+.studio-view-switcher button[aria-pressed="true"] {
+  border-color: var(--color-amber);
+  background: var(--color-amber);
+  color: var(--color-on-amber);
+}
+
+.studio-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-tree-item {
+  margin-left: calc(var(--tree-depth, 0) * 1.25rem);
+}
+
+.studio-tree-button {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 400 0.85rem var(--font-sans);
+  text-align: left;
+}
+
+.studio-tree-button[aria-pressed="true"] {
+  border-color: var(--color-signal-deep);
+  box-shadow: inset 0 0 0 1px var(--color-signal-deep);
+}
+
+.studio-tree-label {
+  font-weight: 700;
+}
+
+.studio-tree-flag {
+  color: var(--color-ink-mute);
+  font-size: 0.72rem;
+  font-style: italic;
+}
+
+.studio-deps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+}
+
+.studio-deps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-deps-button {
+  display: flex;
+  width: 100%;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 700 0.83rem var(--font-sans);
+  text-align: left;
+}
+
+.studio-deps-button[aria-pressed="true"] {
+  border-color: var(--color-signal-deep);
+  box-shadow: inset 0 0 0 1px var(--color-signal-deep);
+}
+
+.studio-mindmap-center {
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.75rem;
+  background: var(--color-paper);
+  text-align: center;
+}
+
+.studio-mindmap-center-title {
+  margin: 0;
+  font-weight: 800;
+}
+
+.studio-mindmap-center-subtitle {
+  margin: 0.25rem 0 0;
+  color: var(--color-ink-mute);
+  font-size: 0.82rem;
+}
+
+.studio-mindmap-branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.studio-mindmap-branch {
+  padding: 0.7rem 0.8rem;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 0.75rem;
+}
+
+.studio-mindmap-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.studio-mindmap-chip {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 999px;
+  background: var(--color-card);
+  color: var(--color-ink);
+  cursor: pointer;
+  font: 700 0.78rem var(--font-sans);
+}
+
+.studio-mindmap-chip[aria-pressed="true"] {
+  border-color: var(--color-signal-deep);
+  box-shadow: inset 0 0 0 1px var(--color-signal-deep);
+}
+
+/* Command palette, split pane, grouping and minimap (Plan 02 Task 7). */
+
+.studio-split-separator {
+  border-radius: 0.4rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.studio-split-separator:hover,
+.studio-split-separator:focus-visible {
+  background: var(--color-line-strong);
+  outline: none;
+}
+
+.studio-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--color-shadow-ink-30);
+}
+
+.studio-palette {
+  width: min(34rem, calc(100vw - 2rem));
+  margin: 12vh auto 0;
+  padding: 0.9rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.9rem;
+  background: var(--color-card);
+  box-shadow: 0 18px 48px var(--color-shadow-ink-24);
+}
+
+.studio-palette-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 400 0.95rem var(--font-sans);
+}
+
+.studio-palette-list {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-palette-option {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.55rem;
+  color: var(--color-ink);
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.studio-palette-option.is-active {
+  background: var(--color-amber-soft);
+}
+
+.studio-palette-hint {
+  color: var(--color-ink-mute);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.studio-palette-empty {
+  padding: 0.6rem;
+  color: var(--color-ink-mute);
+  font-size: 0.85rem;
+}
+
+.studio-palette-note {
+  margin: 0.6rem 0 0;
+  color: var(--color-ink-mute);
+  font-size: 0.75rem;
+}
+
+.studio-canvas-group {
+  position: absolute;
+  border: 1.5px dashed var(--color-line-strong);
+  border-radius: 0.8rem;
+  pointer-events: none;
+}
+
+.studio-canvas-group-label {
+  position: absolute;
+  top: -0.7rem;
+  left: 0.6rem;
+  padding: 0 0.3rem;
+  background: var(--color-card);
+  color: var(--color-ink-soft);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.studio-canvas-minimap {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.6rem;
+  z-index: 3;
+  padding: 0.35rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  background: var(--color-card);
+  cursor: pointer;
+}
+
+.studio-canvas-minimap-svg {
+  display: block;
+  width: 120px;
+  height: auto;
+  color: var(--color-signal-deep);
+}
+
+.studio-canvas-minimap-svg rect {
+  fill: currentColor;
+  opacity: 0.75;
+}
+
+/* Studio themes (Plan 02 Task 8, docs/architecture/studio-theme-decision.md).
+   Dark remaps the semantic roles the studio already uses onto bench/mist
+   pairs; no feature-level color literals. The chatcn graph additionally
+   receives the .dark class on the editor root (see AgentEditor). */
+
+.studio-theme-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-ink-soft);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.studio-theme-control select {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.55rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  font: 700 0.78rem var(--font-sans);
+}
+
+.studio-editor[data-studio-theme="dark"] {
+  --color-paper: var(--color-bench-deep);
+  --color-paper-deep: var(--color-bench);
+  --color-card: var(--color-bench-raise);
+  --color-ink: var(--color-mist);
+  --color-ink-soft: var(--color-mist);
+  --color-ink-mute: var(--color-mist-dim);
+  --color-line: rgb(180 188 192 / 0.28);
+  --color-line-strong: rgb(180 188 192 / 0.55);
+  --color-signal: var(--color-amber);
+  --color-signal-deep: var(--color-amber);
+  --color-signal-soft: var(--color-bench);
+  --color-amber-deep: var(--color-amber);
+  --color-amber-paper: var(--color-amber);
+  --color-amber-soft: var(--color-bench);
+  --color-warn: var(--color-warn-bench);
+  --color-fail: var(--color-fail-bench);
+  --color-fail-soft: var(--color-bench-raise);
+  --color-shadow-ink-10: rgb(0 0 0 / 0.35);
+  --color-shadow-ink-13: rgb(0 0 0 / 0.4);
+  --color-shadow-ink-24: rgb(0 0 0 / 0.5);
+}

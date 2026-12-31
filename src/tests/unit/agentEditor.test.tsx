@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { User } from '@supabase/auth-js';
 import { SWRConfig } from 'swr';
@@ -303,5 +303,245 @@ describe('version panel', () => {
 
     expect(await screen.findByText(/"approve" is not reachable/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish version' })).toBeDisabled();
+  });
+});
+
+describe('studio canvas editing', () => {
+  async function canvasNode(name: RegExp): Promise<HTMLButtonElement> {
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    const buttons = within(graph).getAllByRole('button', { name });
+    const nodeButton = buttons.find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+    if (!nodeButton) throw new Error(`canvas node button matching ${name} missing`);
+    return nodeButton as HTMLButtonElement;
+  }
+
+  function savedDraftPosition(): { x: number; y: number } | undefined {
+    const saved = server.putCalls[server.putCalls.length - 1]?.manifest;
+    return saved?.workflow.nodes.find((node) => node.id === 'draft')?.position;
+  }
+
+  it('dragging a node dispatches one snapped moveNode on drop, none before', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+
+    fireEvent.pointerDown(draftButton, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 124, clientY: 108, pointerId: 1 });
+    expect(server.putCalls).toHaveLength(0);
+
+    fireEvent.pointerUp(window, { clientX: 124, clientY: 108, pointerId: 1 });
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedDraftPosition()).toEqual({ x: 464, y: 168 });
+    expect(await screen.findByText(/Moved “Draft reply” to 464, 168/)).toBeInTheDocument();
+  });
+
+  it('Escape mid-drag cancels the move and leaves the position unchanged', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+
+    fireEvent.pointerDown(draftButton, { clientX: 100, clientY: 100, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 160, clientY: 140, pointerId: 1 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(window, { clientX: 160, clientY: 140, pointerId: 1 });
+
+    expect(await screen.findByText('Move cancelled.')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(server.putCalls).toHaveLength(0);
+    const nodeEl = document.querySelector('[data-canvas-node-id="draft"]') as HTMLElement | null;
+    expect(nodeEl?.style.left).toBe('440px');
+  });
+
+  it('Alt+arrow keys move the selected canvas node without a pointer', async () => {
+    renderEditor();
+    const draftButton = await canvasNode(/Draft reply/);
+    draftButton.focus();
+    fireEvent.keyDown(draftButton, { key: 'ArrowDown', altKey: true });
+
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedDraftPosition()).toEqual({ x: 440, y: 168 });
+    expect(await screen.findByText(/Moved “Draft reply” to 440, 168/)).toBeInTheDocument();
+  });
+});
+
+describe('studio canvas port connections', () => {
+  async function canvasNode(name: RegExp): Promise<HTMLButtonElement> {
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    const buttons = within(graph).getAllByRole('button', { name });
+    const nodeButton = buttons.find((button) => !button.getAttribute('aria-label')?.startsWith('Connect from'));
+    if (!nodeButton) throw new Error(`canvas node button matching ${name} missing`);
+    return nodeButton as HTMLButtonElement;
+  }
+
+  function savedEdges() {
+    return server.putCalls[server.putCalls.length - 1]?.manifest.workflow.edges ?? [];
+  }
+
+  it('connects by keyboard: port button, then target step', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket approved port' });
+    fireEvent.click(port);
+    expect(await screen.findByText(/Choose a target step for the approved port/)).toBeInTheDocument();
+
+    fireEvent.click(await canvasNode(/No ticket/));
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    const edges = savedEdges();
+    expect(edges).toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'approved', to: 'no-ticket' }));
+    expect(edges).not.toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'approved', to: 'ticket' }));
+  });
+
+  it('connects by dragging a port onto a target step', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket rejected port' });
+    fireEvent.pointerDown(port, { clientX: 10, clientY: 10, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 18, clientY: 16, pointerId: 1 });
+    const ticketEl = document.querySelector('[data-canvas-node-id="ticket"]');
+    if (!ticketEl) throw new Error('ticket canvas node missing');
+    fireEvent.pointerOver(ticketEl, { clientX: 20, clientY: 20 });
+    fireEvent.pointerUp(window, { clientX: 20, clientY: 20, pointerId: 1 });
+
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    expect(savedEdges()).toContainEqual(expect.objectContaining({ from: 'approve', fromPort: 'rejected', to: 'ticket' }));
+    expect(await screen.findByText(/Connected “Approve ticket” \(rejected\) to “Create ticket”/)).toBeInTheDocument();
+  });
+
+  it('refuses to connect into the trigger and leaves the manifest unchanged', async () => {
+    renderEditor();
+    const port = await screen.findByRole('button', { name: 'Connect from Approve ticket approved port' });
+    fireEvent.click(port);
+    fireEvent.click(await canvasNode(/Support question/));
+
+    expect(await screen.findByText(/Cannot connect into the trigger step/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(server.putCalls).toHaveLength(0);
+  });
+});
+
+describe('studio views', () => {
+  it('tree view selects the same node as the outline', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Tree' }));
+
+    const tree = await screen.findByRole('region', { name: 'Workflow tree' });
+    const ticket = within(tree).getByRole('button', { name: /Create ticket Tool step If approved/ });
+    fireEvent.click(ticket);
+    await waitFor(() => expect(outlineRow('ticket')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('dependency view lists upstream and downstream steps and selects on click', async () => {
+    renderEditor();
+    await selectDraftRow();
+    fireEvent.click(await screen.findByRole('button', { name: 'Dependencies' }));
+
+    const dependencies = await screen.findByRole('region', { name: 'Dependencies' });
+    const downstream = within(dependencies).getByRole('button', { name: /Approve ticket/ });
+    expect(within(dependencies).getByRole('button', { name: /Search knowledge base/ })).toBeInTheDocument();
+    fireEvent.click(downstream);
+    await waitFor(() => expect(outlineRow('approve')).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('mind map shows the trigger branch with every reachable step', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Mind map' }));
+
+    const mindMap = await screen.findByRole('region', { name: 'Mind map' });
+    expect(within(mindMap).getByText('Support question')).toBeInTheDocument();
+    expect(within(mindMap).queryByText('Unconnected')).toBeNull();
+    fireEvent.click(within(mindMap).getByRole('button', { name: 'No ticket' }));
+    await waitFor(() => expect(outlineRow('no-ticket')).toHaveAttribute('aria-pressed', 'true'));
+  });
+});
+
+describe('studio command palette and split pane', () => {
+  it('runs a command by keyboard: search, Enter adds and selects the step', async () => {
+    renderEditor();
+    fireEvent.click(await screen.findByRole('button', { name: 'Commands' }));
+    const input = await screen.findByLabelText('Search commands');
+    fireEvent.change(input, { target: { value: 'add model' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() => expect(document.getElementById('studio-node-row-llm-1')).toBeTruthy());
+    expect(screen.queryByLabelText('Search commands')).toBeNull();
+  });
+
+  it('opens with Ctrl+K', async () => {
+    renderEditor();
+    await screen.findByRole('button', { name: 'Commands' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(await screen.findByLabelText('Search commands')).toBeInTheDocument();
+  });
+
+  it('resizes the inspector with the separator keyboard path', async () => {
+    renderEditor();
+    const separator = await screen.findByRole('separator', { name: 'Resize inspector panel' });
+    expect(separator).toHaveAttribute('aria-valuenow', '340');
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(separator).toHaveAttribute('aria-valuenow', '356');
+    fireEvent.keyDown(separator, { key: 'ArrowRight' });
+    expect(separator).toHaveAttribute('aria-valuenow', '340');
+  });
+
+  it('canvas groups toggle outlines branches and the minimap shows every node', async () => {
+    renderEditor();
+    const graph = await screen.findByRole('group', { name: /workflow graph/i });
+    expect(graph.querySelector('.studio-canvas-group-label')).toBeNull();
+    expect(within(graph).getByRole('button', { name: 'Recenter canvas from minimap' })).toBeInTheDocument();
+    expect(graph.querySelectorAll('[data-minimap-node]')).toHaveLength(7);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }));
+    await waitFor(() => expect(graph.querySelector('.studio-canvas-group-label')?.textContent).toBe('Search knowledge base'));
+  });
+});
+
+describe('studio themes', () => {
+  function editorRoot(): HTMLElement {
+    const root = document.querySelector('.studio-editor');
+    if (!root) throw new Error('studio editor root missing');
+    return root as HTMLElement;
+  }
+
+  it('defaults to system (light in this environment) and persists Dark without touching the manifest', async () => {
+    renderEditor();
+    const themeSelect = await screen.findByLabelText('Studio theme');
+    expect((themeSelect as HTMLSelectElement).value).toBe('system');
+    expect(editorRoot()).toHaveAttribute('data-studio-theme', 'light');
+
+    fireEvent.change(themeSelect, { target: { value: 'dark' } });
+    await waitFor(() => expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark'));
+    expect(editorRoot()).toHaveClass('dark');
+    expect(window.localStorage.getItem('clab.studioTheme:owner-a')).toBe('dark');
+    expect(server.putCalls).toHaveLength(0);
+  });
+
+  it('restores the persisted theme preference on reload', async () => {
+    window.localStorage.setItem('clab.studioTheme:owner-a', 'dark');
+    renderEditor();
+    const themeSelect = await screen.findByLabelText('Studio theme');
+    expect((themeSelect as HTMLSelectElement).value).toBe('dark');
+    expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark');
+  });
+
+  it('system mode follows prefers-color-scheme changes', async () => {
+    const listeners: ((event: MediaQueryListEvent) => void)[] = [];
+    const mql = {
+      matches: false,
+      media: '(prefers-color-scheme: dark)',
+      onchange: null,
+      addEventListener: (_type: string, callback: (event: MediaQueryListEvent) => void) => { listeners.push(callback); },
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => true,
+    } as unknown as MediaQueryList;
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => (query.includes('prefers-color-scheme') ? mql : original(query));
+    try {
+      renderEditor();
+      await screen.findByLabelText('Studio theme');
+      expect(editorRoot()).toHaveAttribute('data-studio-theme', 'light');
+      (mql as { matches: boolean }).matches = true;
+      act(() => { listeners.forEach((listener) => listener({ matches: true } as MediaQueryListEvent)); });
+      await waitFor(() => expect(editorRoot()).toHaveAttribute('data-studio-theme', 'dark'));
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

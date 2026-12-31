@@ -404,7 +404,51 @@ async function browserJourney(
   await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
   await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
 
-  const runRegion = page.getByRole('region', { name: 'Run' });
+  // Plan 02: direct canvas editing. Drag the renamed step on the canvas,
+  // connect Search -> Book by port (already connected in the template, so
+  // publish stays valid), switch views, and drive the palette by keyboard.
+  const graph = page.getByRole('group', { name: /workflow graph/i });
+  const canvasBook = graph.locator('.studio-canvas-node-button').filter({ hasText: 'Book Kyoto hotel' });
+  await canvasBook.waitFor({ timeout: 20000 });
+  const bookBox = await canvasBook.boundingBox();
+  assert.ok(bookBox, 'canvas book node has a bounding box');
+  await page.mouse.move(bookBox.x + bookBox.width / 2, bookBox.y + bookBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bookBox.x + bookBox.width / 2 + 32, bookBox.y + bookBox.height / 2 + 16, { steps: 8 });
+  await page.mouse.up();
+  steps.push('drag-canvas-node');
+
+  const searchPort = page.getByRole('button', { name: 'Connect from Search hotels next port' });
+  await searchPort.waitFor({ timeout: 20000 });
+  if (variant === 'pointer') {
+    const portBox = await searchPort.boundingBox();
+    const targetBox = await canvasBook.boundingBox();
+    assert.ok(portBox && targetBox, 'port and target have bounding boxes');
+    await page.mouse.move(portBox.x + portBox.width / 2, portBox.y + portBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, { steps: 10 });
+    await page.mouse.up();
+    steps.push('drag-port-connect');
+  } else {
+    await act(searchPort, 'focus-search-port');
+    await act(canvasBook, 'connect-search-to-book-by-keyboard');
+  }
+
+  await act(page.getByRole('button', { name: 'Mind map', exact: true }), 'show-mind-map');
+  await page.getByRole('region', { name: 'Mind map', exact: true }).waitFor({ timeout: 15000 });
+  await page.keyboard.press('Control+k');
+  const paletteInput = page.getByLabel('Search commands');
+  await paletteInput.waitFor({ timeout: 15000 });
+  await paletteInput.fill('show tree view');
+  await page.keyboard.press('Enter');
+  await page.getByRole('region', { name: 'Workflow tree', exact: true }).waitFor({ timeout: 15000 });
+  steps.push('palette-switch-to-tree');
+  await act(page.getByRole('button', { name: 'Canvas', exact: true }), 'show-canvas');
+
+  await saveStatus.filter({ hasText: 'Saving' }).waitFor({ timeout: 15000 });
+  await saveStatus.filter({ hasText: 'Saved' }).waitFor({ timeout: 15000 });
+
+  const runRegion = page.getByRole('region', { name: 'Run', exact: true });
   assert.equal(await runRegion.getByLabel('City').inputValue(), 'Kyoto', 'city prefilled from template sample');
   assert.equal(await runRegion.getByLabel('Guest').inputValue(), 'Ashif Ahmed', 'guest prefilled from template sample');
   steps.push('template-inputs-prefilled');
@@ -422,6 +466,26 @@ async function browserJourney(
   await act(page.getByRole('button', { name: 'Approve' }), 'approve-booking');
   await runStatus.filter({ hasText: 'Succeeded' }).waitFor({ timeout: 25000 });
   await page.getByText(/Booked:/).first().waitFor({ timeout: 15000 });
+
+
+  // Plan 02 themes: dark applies token remapping on the editor root, then
+  // back to light so screenshots render in the default appearance.
+  const themeSelect = page.getByLabel('Studio theme');
+  await themeSelect.waitFor({ timeout: 20000 });
+  await themeSelect.selectOption('dark');
+  await page.waitForFunction(
+    () => document.querySelector('.studio-editor')?.getAttribute('data-studio-theme') === 'dark',
+    undefined,
+    { timeout: 15000 },
+  );
+  steps.push('dark-theme');
+  await themeSelect.selectOption('light');
+  await page.waitForFunction(
+    () => document.querySelector('.studio-editor')?.getAttribute('data-studio-theme') === 'light',
+    undefined,
+    { timeout: 15000 },
+  );
+  steps.push('light-theme');
 
   return { steps, agentId };
 }

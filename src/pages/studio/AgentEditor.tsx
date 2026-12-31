@@ -5,8 +5,11 @@ import type { AgentDetail, RunDetail } from '../../agents/apiTypes';
 import { workspaceFetcher } from '../workspaceApi';
 import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
-import { OutlineEditor } from './OutlineEditor';
+import { OutlineEditor, newNodeForKind, primaryPort } from './OutlineEditor';
+import type { NodeKind } from '../../agents/manifest';
 import { RunPanel } from './RunPanel';
+import { DependencyView, MindMapView, TreeView } from './StudioViews';
+import { StudioCommandPalette, type StudioCommand } from './StudioCommandPalette';
 import { useAgentDraft } from './useAgentDraft';
 import { VersionPanel } from './VersionPanel';
 
@@ -16,8 +19,51 @@ interface RunDetailResponse { ok: boolean; run: RunDetail }
 
 type StudioPanel = 'outline' | 'inspector' | 'run';
 const STUDIO_PANELS: readonly StudioPanel[] = ['outline', 'inspector', 'run'];
+type StudioView = 'canvas' | 'tree' | 'dependencies' | 'mindmap';
+const STUDIO_VIEWS: readonly { id: StudioView; label: string }[] = [
+  { id: 'canvas', label: 'Canvas' },
+  { id: 'tree', label: 'Tree' },
+  { id: 'dependencies', label: 'Dependencies' },
+  { id: 'mindmap', label: 'Mind map' },
+];
 const PANEL_LABELS: Record<StudioPanel, string> = { outline: 'Outline', inspector: 'Inspector', run: 'Run' };
 const NARROW_STUDIO_QUERY = '(max-width: 900px)';
+type StudioThemeMode = 'system' | 'light' | 'dark';
+
+function useSystemDark() {
+  const [dark, setDark] = useState(
+    () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-color-scheme: dark)').matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setDark(query.matches);
+    update();
+    if (typeof query.addEventListener === 'function') {
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
+    }
+    query.addListener?.(update);
+    return () => query.removeListener?.(update);
+  }, []);
+  return dark;
+}
+const INSPECTOR_MIN_WIDTH = 240;
+const INSPECTOR_MAX_WIDTH = 560;
+const INSPECTOR_DEFAULT_WIDTH = 340;
+
+function clampInspectorWidth(value: number): number {
+  return Math.max(INSPECTOR_MIN_WIDTH, Math.min(INSPECTOR_MAX_WIDTH, value));
+}
+
+const PALETTE_ADD_KINDS: readonly { kind: NodeKind; label: string }[] = [
+  { kind: 'llm', label: 'Add model step' },
+  { kind: 'tool', label: 'Add tool step' },
+  { kind: 'condition', label: 'Add condition step' },
+  { kind: 'approval', label: 'Add approval step' },
+  { kind: 'output', label: 'Add output step' },
+];
 
 function useNarrowStudio() {
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_STUDIO_QUERY).matches : window.innerWidth <= 760));
@@ -51,8 +97,61 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   const draft = useAgentDraft(owner, agent);
   const narrow = useNarrowStudio();
   const [panel, setPanel] = useState<StudioPanel>('outline');
+  const [studioView, setStudioView] = useState<StudioView>('canvas');
   const panelTabs = useRef<Partial<Record<StudioPanel, HTMLButtonElement | null>>>({});
   const [runId, setRunId] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const commandsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return INSPECTOR_DEFAULT_WIDTH;
+    try {
+      const raw = window.localStorage.getItem(`clab.studioInspectorWidth:${owner}`);
+      const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
+      return Number.isFinite(parsed) ? clampInspectorWidth(parsed) : INSPECTOR_DEFAULT_WIDTH;
+    } catch {
+      return INSPECTOR_DEFAULT_WIDTH;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(`clab.studioInspectorWidth:${owner}`, String(inspectorWidth));
+    } catch {
+      // Storage may be unavailable (private mode); the width simply does not persist.
+    }
+  }, [inspectorWidth, owner]);
+
+  const systemDark = useSystemDark();
+  const [themeMode, setThemeMode] = useState<StudioThemeMode>(() => {
+    if (typeof window === 'undefined') return 'system';
+    try {
+      const stored = window.localStorage.getItem(`clab.studioTheme:${owner}`);
+      return stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+    } catch {
+      return 'system';
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(`clab.studioTheme:${owner}`, themeMode);
+    } catch {
+      // Storage may be unavailable (private mode); the choice simply does not persist.
+    }
+  }, [themeMode, owner]);
+  const effectiveTheme = themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
+
+  // Ctrl/Cmd+K opens the command palette from anywhere in the editor except
+  // while typing in a field (where the shortcut stays the browser's).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+      event.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [tabVisible, setTabVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
   useEffect(() => {
     const update = () => setTabVisible(document.visibilityState !== 'hidden');
@@ -87,13 +186,111 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
     panelTabs.current[next]?.focus();
   }
 
+  function addStepAfterSelected(kind: NodeKind) {
+    const node = newNodeForKind(draft.manifest, kind);
+    const selected = draft.manifest.workflow.nodes.find((entry) => entry.id === draft.selectedId);
+    const port = selected ? primaryPort(selected) : null;
+    draft.dispatch(port && selected
+      ? { type: 'addNode', node, after: { nodeId: selected.id, port } }
+      : { type: 'addNode', node });
+    draft.select(node.id);
+    setPanel('outline');
+  }
+
+  function closePalette() {
+    setPaletteOpen(false);
+    commandsButtonRef.current?.focus();
+  }
+
+  const selectedNodeForPalette = draft.manifest.workflow.nodes.find((entry) => entry.id === draft.selectedId);
+  const paletteCommands: StudioCommand[] = [
+    ...PALETTE_ADD_KINDS.map(({ kind, label }) => ({
+      id: `add-${kind}`,
+      label,
+      hint: selectedNodeForPalette ? `After “${selectedNodeForPalette.label}”` : 'Appends at the end',
+      run: () => addStepAfterSelected(kind),
+    })),
+    ...STUDIO_VIEWS.map((view) => ({
+      id: `view-${view.id}`,
+      label: `Show ${view.label.toLowerCase()} view`,
+      run: () => {
+        setStudioView(view.id);
+        setPanel('outline');
+      },
+    })),
+    { id: 'undo', label: 'Undo', hint: draft.canUndo ? undefined : 'Nothing to undo', run: () => draft.undo() },
+    { id: 'redo', label: 'Redo', hint: draft.canRedo ? undefined : 'Nothing to redo', run: () => draft.redo() },
+    {
+      id: 'publish',
+      label: 'Publish version',
+      hint: 'Goes to the Versions panel',
+      run: () => document.getElementById('studio-publish-button')?.focus(),
+    },
+    {
+      id: 'start-run',
+      label: 'Start run',
+      hint: 'Goes to the Run panel',
+      run: () => document.getElementById('studio-start-run-button')?.focus(),
+    },
+  ];
+
+  function handleSeparatorKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    let next: number | null = null;
+    if (event.key === 'ArrowLeft') next = inspectorWidth + 16;
+    else if (event.key === 'ArrowRight') next = inspectorWidth - 16;
+    else if (event.key === 'Home') next = INSPECTOR_MIN_WIDTH;
+    else if (event.key === 'End') next = INSPECTOR_MAX_WIDTH;
+    if (next === null) return;
+    event.preventDefault();
+    setInspectorWidth(clampInspectorWidth(next));
+  }
+
+  function startSeparatorDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const startClientX = event.clientX;
+    const startWidth = inspectorWidth;
+    const onMove = (moveEvent: PointerEvent) => {
+      setInspectorWidth(clampInspectorWidth(startWidth + (startClientX - moveEvent.clientX)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   const saveText = draft.save.status === 'saved' ? 'Saved' : draft.save.status === 'saving' ? 'Saving changes…' : 'Could not save';
 
+  const viewSwitcher = (
+    <div className="studio-view-switcher" role="group" aria-label="Studio view">
+      {STUDIO_VIEWS.map((view) => (
+        <button
+          key={view.id}
+          type="button"
+          aria-pressed={studioView === view.id}
+          onClick={() => setStudioView(view.id)}
+        >
+          {view.label}
+        </button>
+      ))}
+    </div>
+  );
+  const primaryView = studioView === 'canvas' ? (
+    <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
+      <GraphView draft={draft} run={run} />
+    </Suspense>
+  ) : studioView === 'tree' ? (
+    <TreeView draft={draft} />
+  ) : studioView === 'dependencies' ? (
+    <DependencyView draft={draft} />
+  ) : (
+    <MindMapView draft={draft} />
+  );
   const outlinePanel = (
     <>
-      <Suspense fallback={<p className="studio-panel-note" role="status">Loading graph…</p>}>
-        <GraphView manifest={draft.manifest} run={run} selectedId={draft.selectedId} onSelect={draft.select} />
-      </Suspense>
+      {viewSwitcher}
+      {primaryView}
       <OutlineEditor draft={draft} />
     </>
   );
@@ -121,12 +318,25 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
   );
 
   return (
-    <div className="studio-editor">
+    <div className={effectiveTheme === 'dark' ? 'studio-editor dark' : 'studio-editor'} data-studio-theme={effectiveTheme}>
       <div className="studio-editor-toolbar">
         <Link className="studio-back-link" to="/studio">Back to agents</Link>
         <h2 className="studio-agent-title">{draft.manifest.name || agent.name}</h2>
         <span className="studio-save-status" role="status" aria-label="Save status">{saveText}</span>
+        <label className="studio-theme-control">
+          Theme
+          <select
+            aria-label="Studio theme"
+            value={themeMode}
+            onChange={(event) => setThemeMode(event.target.value as StudioThemeMode)}
+          >
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
         <div className="studio-toolbar-actions">
+          <button ref={commandsButtonRef} type="button" onClick={() => setPaletteOpen(true)}>Commands</button>
           <button type="button" onClick={draft.undo} disabled={!draft.canUndo}>Undo</button>
           <button type="button" onClick={draft.redo} disabled={!draft.canRedo}>Redo</button>
         </div>
@@ -176,8 +386,23 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
           {tabbedPanel('run', runPanel)}
         </>
       ) : (
-        <div className="studio-editor-grid">
+        <div
+          className="studio-editor-grid"
+          style={{ gridTemplateColumns: `minmax(0, 1fr) 0.75rem minmax(${INSPECTOR_MIN_WIDTH}px, ${inspectorWidth}px)` }}
+        >
           <div className="studio-editor-column">{outlinePanel}</div>
+          <div
+            role="separator"
+            aria-label="Resize inspector panel"
+            aria-orientation="vertical"
+            aria-valuemin={INSPECTOR_MIN_WIDTH}
+            aria-valuemax={INSPECTOR_MAX_WIDTH}
+            aria-valuenow={inspectorWidth}
+            tabIndex={0}
+            className="studio-split-separator"
+            onKeyDown={handleSeparatorKeyDown}
+            onPointerDown={startSeparatorDrag}
+          />
           <div className="studio-editor-column">
             {inspectorPanel}
             {runPanel}
@@ -186,6 +411,8 @@ export function AgentEditor({ owner, agent }: { owner: string; agent: AgentDetai
       )}
 
       <div className="studio-editor-below">{belowPanels}</div>
+
+      {paletteOpen && <StudioCommandPalette commands={paletteCommands} onClose={closePalette} />}
     </div>
   );
 }
