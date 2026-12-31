@@ -89,6 +89,7 @@ describe('agent profile routes', () => {
 
     const duplicate = await call(`/api/agents/${agentId}/profiles`, json('POST', { name: 'booking flow', description: '' }));
     expect(duplicate.status).toBe(409);
+    expect(((await duplicate.json()) as { error: string }).error).toMatch(/already exists/i);
 
     const strayKey = await call(`/api/agents/${agentId}/profiles`, json('POST', { name: 'X', workspaceId: 'evil' }));
     expect(strayKey.status).toBe(400);

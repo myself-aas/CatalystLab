@@ -234,6 +234,23 @@ describe('execution profile repository', () => {
     expect(ok(await listProfiles(db, 'supabase:viewer', agent.id))).toHaveLength(1);
   });
 
+  it('parallel snapshots never duplicate a version number (one wins, the other conflicts or takes the next number)', async () => {
+    const { db } = testDb;
+    const agent = await publishedAgent();
+    const profile = ok(await createProfile(db, 'supabase:a', agent.id, { name: 'Booking flow', description: '' }));
+    const outcomes = await Promise.all([
+      snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id),
+      snapshotProfileVersion(db, 'supabase:a', agent.id, profile.id),
+    ]);
+    const versions = ok(await listProfileVersions(db, 'supabase:a', agent.id, profile.id));
+    const numbers = versions.map((v) => v.version);
+    expect(new Set(numbers).size).toBe(numbers.length);
+    expect(numbers).toEqual(numbers.map((_, i) => i + 1));
+    const okCount = outcomes.filter((o) => o.kind === 'ok').length;
+    expect(okCount).toBeGreaterThanOrEqual(1);
+    expect(okCount).toBe(versions.length);
+  });
+
   it('resolves a profile version for run pinning only within its own agent', async () => {
     const { db } = testDb;
     const agent = await publishedAgent();

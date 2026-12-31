@@ -173,6 +173,37 @@ function sendOutcome<T>(res: Response, outcome: Outcome<T>, ok: (value: T) => vo
     : { ok: false, error });
 }
 
+/**
+ * Profile-endpoint outcomes with profile-accurate copy: the shared
+ * `errorMessage` speaks about draft revisions and agent limits, which
+ * would mislead here. Statuses match the shared mapping exactly.
+ */
+function sendProfileOutcome<T>(
+  res: Response,
+  outcome: Outcome<T>,
+  ok: (value: T) => void,
+  messages: { conflict?: string } = {},
+): void {
+  if (outcome.kind === 'ok') {
+    ok(outcome.value);
+    return;
+  }
+  if (outcome.kind === 'limit') {
+    res.status(429).json({ ok: false, error: 'This agent has reached its profile limit.' });
+    return;
+  }
+  if (outcome.kind === 'conflict') {
+    res.status(409).json({ ok: false, error: messages.conflict ?? 'This profile changed elsewhere. Reload and try again.' });
+    return;
+  }
+  if (outcome.kind === 'invalid') {
+    res.status(422).json({ ok: false, error: 'Publish the agent before snapshotting a profile.' });
+    return;
+  }
+  const { status, error } = errorMessage(outcome);
+  res.status(status).json({ ok: false, error });
+}
+
 function badBody(res: Response, error: string): void {
   // Deliberately no validation-issue echo: schema issues name the client's own
   // rejected keys (e.g. a stray `workspaceId`), which must never surface.
@@ -481,10 +512,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const outcome = await createProfile(database(), userId, pathParam(req, 'id'), body.data);
-      sendOutcome(res, outcome, (row) => {
+      sendProfileOutcome(res, outcome, (row) => {
         const payload: ProfileResponse = { ok: true, profile: profileSummary(row) };
         res.status(201).json(payload);
-      });
+      }, { conflict: 'A profile with this name already exists.' });
     } catch (error) {
       serverError(res, error, 'profile create');
     }
@@ -512,10 +543,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       return;
     }
     try {
-      sendOutcome(res, await renameProfile(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data), (row) => {
+      sendProfileOutcome(res, await renameProfile(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data), (row) => {
         const payload: ProfileResponse = { ok: true, profile: profileSummary(row) };
         res.json(payload);
-      });
+      }, { conflict: 'A profile with this name already exists.' });
     } catch (error) {
       serverError(res, error, 'profile rename');
     }
@@ -548,11 +579,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
     try {
       const outcome = await snapshotProfileVersion(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'));
-      if (outcome.kind === 'invalid') {
-        res.status(422).json({ ok: false, error: 'Publish the agent before snapshotting a profile.' });
-        return;
-      }
-      sendOutcome(res, outcome, (row) => {
+      sendProfileOutcome(res, outcome, (row) => {
         const payload: ProfileVersionResponse = { ok: true, profileVersion: profileVersionSummary(row) };
         res.status(201).json(payload);
       });
@@ -583,10 +610,10 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       return;
     }
     try {
-      sendOutcome(res, await createPin(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data.versionId, body.data.purpose), (row) => {
+      sendProfileOutcome(res, await createPin(database(), userId, pathParam(req, 'id'), pathParam(req, 'profileId'), body.data.versionId, body.data.purpose), (row) => {
         const payload: PinResponse = { ok: true, pin: pinSummary(row) };
         res.status(201).json(payload);
-      });
+      }, { conflict: 'This version is already pinned for that purpose.' });
     } catch (error) {
       serverError(res, error, 'profile pin create');
     }
