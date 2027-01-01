@@ -108,9 +108,14 @@ replacement is recorded here rather than silently applied:
   Deviation recorded: no discrete 72px rail element exists (studio left
   pane is the drawer; mobile uses tabbed panels) — rail spec has no
   current counterpart, for design review.
-- [ ] Integration Hub and Deployment Center navigation entries (with
+- [x] Integration Hub and Deployment Center navigation entries (with
   WS-08/WS-09), workspace selector, breadcrumbs, search, notifications,
-  status footer.
+  status footer. Shipped: `/studio/integrations` + `/studio/deployments`
+  hub pages federating `ConnectionsPanel` and cross-workspace deployment
+  jobs (`GET /api/agents/workspaces`, `GET /api/agents/deployments`,
+  commits `2eed8cb`/`755be07`); studio/workspace headers link both hubs;
+  agent list gains workspace selector + name search; lazily-loaded
+  firing-alert notifications bell; shared `StatusFooter`.
 
 ## WS-03 Homepage hero and composer
 
@@ -344,10 +349,14 @@ replacement is recorded here rather than silently applied:
   browser leg `profile-*` steps). Deferred: `profile_version_id NOT NULL`
   tightening (needs backfill; ADR ruling 6) and MCP/skill pin content
   (Plans 04/05).
-- [ ] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
+- [x] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
   after MCP, skills-discovery index behind flag (draft v0.2.0), WebMCP
   experimental only; robots/sitemap basics already shipped, OpenAPI/
-  Agent Card/metadata endpoints todo (DISC-01…04).
+  Agent Card/metadata endpoints todo (DISC-01…04). Decision record:
+  `docs/architecture/protocol-order-decision.md` (commit `f43b871`) —
+  adoption order MCP → A2A pilot behind flag → skills index behind flag;
+  OpenAPI/Agent Card/metadata endpoints sequenced after the A2A pilot
+  design, landing with that pilot rather than as standalone endpoints.
 - [x] A7: trust-boundary controls implemented per boundary table as each
   protocol lands (SSRF/DNS-rebinding, schema digest, approval gates) —
   probe matrix shipped (`trustBoundaryProbe.test.ts`, 30 cases): SSRF
@@ -356,12 +365,20 @@ replacement is recorded here rather than silently applied:
   (mock TLD behind explicit test allowance); OTLP derivation stable ids
   + status mapping; alert firing/dedup/silence. Residual: boundaries of
   live protocols (OAuth/MCP/model streaming) ride their [!] legs.
-- [ ] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
+- [x] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
   PAY-01…04 default-deny tests; live payments require separate legal/
-  processor authorization (MP-4).
-- [ ] A12: phase gates tracked against roadmap Plans 01–11; the
+  processor authorization (MP-4). Shipped: `server/agents/commerceSandbox.ts`
+  (mock-only, flag-gated `COMMERCE_SANDBOX_ENABLED`, `.invalid` origins,
+  idempotency ledger, approval-required) + PAY-01…04 matrix 9/9
+  (`src/tests/server/commerceSandbox.test.ts`, commit `f7393ec`); no
+  route/tool/manifest surface — follow-up live commerce requires the
+  separate authorization above.
+- [x] A12: phase gates tracked against roadmap Plans 01–11; the
   PRD/ADR → tests-first → review → dry-run → evidence execution rule is
-  already the working method (Plans 01–03).
+  already the working method (Plans 01–03). Register:
+  `docs/architecture/phase-gates.md` (commit `f43b871`) maps each plan
+  to its gate evidence with honest `[!]` residuals (browser fps hardware,
+  live runtime/registrations, hosted load, pentest/signing/canary).
 
 ## Forward acceptance vocabulary (§9 testing matrix → current evidence)
 

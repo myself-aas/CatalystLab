@@ -788,3 +788,28 @@ what is actually unblockable from code:
   the reference laptop (reference hardware), staging canary/SBOM/
   signing/named sign-offs (hosted environment + people). None of these
   are claimed done; each unblocks on the named external input.
+
+## Batch status (checklist completion, 2026-12-30)
+
+- **A5/A6 protocol order decided** (`protocol-order-decision.md`,
+  commit `f43b871`): MCP core shipped first; A2A pilot after MCP behind
+  flag with A7 entry criteria; skills-discovery index behind flag at
+  draft v0.2.0; WebMCP experimental only. OpenAPI/Agent Card/metadata
+  endpoints sequenced after the A2A pilot design (checklist 347 ticked
+  as decision-recorded).
+- **A12 phase-gate register** (`phase-gates.md`, `f43b871`): Plans 01–11
+  mapped PRD/ADR → tests-first → review → dry-run → evidence, with
+  honest `[!]` residuals (347/362 ticked accordingly).
+- **A8 commerce sandbox shipped** (`commerceSandbox.ts`, `f7393ec`):
+  library-only mock ACP/UCP/AP2/x402/MPP behind
+  `COMMERCE_SANDBOX_ENABLED=1`; PAY-01…04 matrix 9/9; no route surface;
+  live commerce still requires separate legal/processor authorization
+  per MP-4 (checklist 359 ticked).
+- **Item 111 hub navigation shipped** (`2eed8cb` server, `755be07`
+  frontend): `GET /api/agents/workspaces` + `GET /api/agents/deployments`
+  (membership-scoped, tenant-matrix 5/5); `/studio/integrations` and
+  `/studio/deployments` hub pages; header links; agent workspace
+  selector + name search; lazy firing-alert notifications; shared
+  status footer; `studioNav` suite 5/5.
+- **Remaining `[ ]`:** 158 (studio demo sizing), 174 (selection-aware
+  commands), 316 (load/soak/spike/fault-injection execution).
