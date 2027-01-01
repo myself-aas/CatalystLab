@@ -14,6 +14,7 @@ import type {
   AgentDetail, AgentSummary, AgentVersionSummary, EvaluationCaseResponse,
   EvaluationCasesResponse, EvaluationComparisonResponse, EvaluationDatasetResponse,
   EvaluationDatasetsResponse, EvaluationRunResponse, EvaluationResultsResponse,
+  EvaluationSuiteResponse, EvaluationSuitesResponse,
   KnowledgeSourceResponse, KnowledgeSourcesResponse, MemoriesResponse, MemoryResponse,
   RunDetail, RunSummary,
   DeploymentApprovalResponse, DeploymentApprovalSummary, DeploymentDetailPayload,
@@ -63,13 +64,15 @@ import {
   listMemories, putMemory, UnsupportedKnowledgeKindError,
 } from './knowledge';
 import {
-  compareProfileVersions, createCase, createDataset, deleteDataset,
-  getEvaluationRun, listCaseResults, listCases, listDatasets, runEvaluation,
+  compareProfileVersions, createCase, createDataset, createSuite, deleteDataset, deleteSuite,
+  getEvaluationRun, getSuite, listCaseResults, listCases, listDatasets, listSuites,
+  reviewComparison, runEvaluation, updateSuite,
   type EvaluationCaseResultSummary as EvaluationResultRow,
   type EvaluationCaseSummary as EvaluationCaseRow,
   type EvaluationComparisonSummary as EvaluationComparisonRow,
   type EvaluationDatasetSummary as EvaluationDatasetRow,
   type EvaluationRunSummary as EvaluationRunRow,
+  type EvaluationSuiteSummary as EvaluationSuiteRow,
 } from './evaluations';
 import { OutboundUrlError } from './outboundUrl';
 import {
@@ -291,12 +294,33 @@ const createCaseBodySchema = z.strictObject({
 const runEvaluationBodySchema = z.strictObject({
   datasetId: z.string().min(1).max(64),
   profileVersionId: z.string().min(1).max(64),
+  suiteId: z.string().min(1).max(64).optional(),
 });
 
 const compareEvaluationsBodySchema = z.strictObject({
   datasetId: z.string().min(1).max(64),
   baselineProfileVersionId: z.string().min(1).max(64),
   candidateProfileVersionId: z.string().min(1).max(64),
+  suiteId: z.string().min(1).max(64).optional(),
+});
+
+const createSuiteBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).optional(),
+  passThreshold: z.number().min(0).max(1),
+  datasetIds: z.array(z.string().min(1).max(64)).min(1).max(50),
+});
+
+const updateSuiteBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(500).optional(),
+  passThreshold: z.number().min(0).max(1).optional(),
+  datasetIds: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+});
+
+const reviewComparisonBodySchema = z.strictObject({
+  decision: z.enum(['accepted', 'rejected', 'changes_requested']),
+  note: z.string().max(2000).optional(),
 });
 
 /** URL-shaped connection summary (never carries sealed material). */
@@ -404,6 +428,9 @@ function toEvaluationRunUrl(row: EvaluationRunRow) {
     agentId: row.agentId,
     datasetId: row.datasetId,
     profileVersionId: row.profileVersionId,
+    suiteId: row.suiteId,
+    threshold: row.threshold,
+    thresholdMet: row.thresholdMet,
     criteriaVersion: row.criteriaVersion,
     status: row.status,
     total: row.total,
@@ -437,8 +464,27 @@ function toComparisonUrl(row: EvaluationComparisonRow) {
     criteriaVersion: row.criteriaVersion,
     metrics: row.metrics,
     verdict: row.verdict,
+    suiteId: row.suiteId,
+    reviewerId: row.reviewerId,
+    reviewDecision: row.reviewDecision,
+    reviewNote: row.reviewNote,
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
     mode: row.mode,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toSuiteUrl(row: EvaluationSuiteRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    name: row.name,
+    description: row.description,
+    passThreshold: row.passThreshold,
+    datasetIds: row.datasetIds,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -1724,6 +1770,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         agentId: pathParam(req, 'agentId'),
         datasetId: body.data.datasetId,
         profileVersionId: body.data.profileVersionId,
+        suiteId: body.data.suiteId,
       });
       sendConnectionOutcome(res, outcome, (row) => {
         const payload: EvaluationRunResponse = { ok: true, run: toEvaluationRunUrl(row) };
@@ -1785,6 +1832,130 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'evaluation comparison');
+    }
+  });
+
+  // D11: human review of a comparison's machine verdict.
+  router.post('/:agentId/evaluation-comparisons/:comparisonId/review', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = reviewComparisonBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Review details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await reviewComparison(
+        db, userId, workspaceId, pathParam(req, 'comparisonId'), body.data,
+      ), (row) => {
+        const payload: EvaluationComparisonResponse = { ok: true, comparison: toComparisonUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'comparison review');
+    }
+  });
+
+  // D10: evaluation suites (dataset bindings under one pass threshold).
+  router.get('/:agentId/evaluation-suites', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listSuites(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: EvaluationSuitesResponse = { ok: true, suites: rows.map(toSuiteUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite list');
+    }
+  });
+
+  router.post('/:agentId/evaluation-suites', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createSuiteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Suite details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createSuite(
+        db, userId, workspaceId, pathParam(req, 'agentId'), body.data,
+      ), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite create');
+    }
+  });
+
+  router.get('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await getSuite(db, userId, workspaceId, pathParam(req, 'suiteId')), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite load');
+    }
+  });
+
+  router.put('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = updateSuiteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Suite details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await updateSuite(
+        db, userId, workspaceId, pathParam(req, 'suiteId'), body.data,
+      ), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite update');
+    }
+  });
+
+  router.delete('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Suite delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteSuite(db, userId, workspaceId, pathParam(req, 'suiteId')), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite delete');
     }
   });
 

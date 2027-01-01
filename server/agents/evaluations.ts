@@ -10,8 +10,8 @@ import { getApprovalForNode, getRunRecord, type RunRecord } from './runRepositor
 import {
   agentProfileVersions, agentProfiles, agents, auditEvents, evaluationCases,
   evaluationCaseResults, evaluationComparisons, evaluationDatasets,
-  evaluationRuns, memberships, runToolCalls,
-  type EvaluationCaseStatus, type EvaluationRunStatus, type EvaluationVerdict,
+  evaluationRuns, evaluationSuiteDatasets, evaluationSuites, memberships, runToolCalls,
+  type EvaluationCaseStatus, type EvaluationReviewDecision, type EvaluationRunStatus, type EvaluationVerdict,
 } from '../db/agentSchema';
 
 /**
@@ -60,6 +60,10 @@ export interface EvaluationRunSummary {
   agentId: string;
   datasetId: string;
   profileVersionId: string;
+  suiteId: string | null;
+  /** Suite threshold snapshot at run time (D10); null for unsuited runs. */
+  threshold: number | null;
+  thresholdMet: boolean | null;
   criteriaVersion: string;
   status: EvaluationRunStatus;
   total: number;
@@ -68,6 +72,19 @@ export interface EvaluationRunSummary {
   mode: 'simulation';
   createdAt: Date;
   completedAt: Date | null;
+}
+
+/** D10: a suite binds datasets under one pass-rate threshold. */
+export interface EvaluationSuiteSummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  name: string;
+  description: string;
+  passThreshold: number;
+  datasetIds: string[];
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface EvaluationCaseResultSummary {
@@ -90,6 +107,9 @@ export interface EvaluationMetrics {
   unchangedCaseIds: string[];
   baselineRunId: string;
   candidateRunId: string;
+  suiteId: string | null;
+  threshold: number | null;
+  candidateMeetsThreshold: boolean | null;
 }
 
 export interface EvaluationComparisonSummary {
@@ -98,9 +118,15 @@ export interface EvaluationComparisonSummary {
   datasetId: string;
   baselineProfileVersionId: string;
   candidateProfileVersionId: string;
+  suiteId: string | null;
   criteriaVersion: string;
   metrics: EvaluationMetrics;
   verdict: EvaluationVerdict;
+  /** D11 human review; all null/empty until a reviewer records a decision. */
+  reviewerId: string | null;
+  reviewDecision: EvaluationReviewDecision | null;
+  reviewNote: string;
+  reviewedAt: Date | null;
   mode: 'simulation';
   createdAt: Date;
 }
@@ -164,6 +190,9 @@ function toRunSummary(row: typeof evaluationRuns.$inferSelect): EvaluationRunSum
     agentId: row.agentId,
     datasetId: row.datasetId,
     profileVersionId: row.profileVersionId,
+    suiteId: row.suiteId,
+    threshold: row.threshold === null ? null : Number(row.threshold),
+    thresholdMet: row.thresholdMet,
     criteriaVersion: row.criteriaVersion,
     status: row.status,
     total: row.total,
@@ -197,6 +226,11 @@ function toComparisonSummary(row: typeof evaluationComparisons.$inferSelect): Ev
     criteriaVersion: row.criteriaVersion,
     metrics: row.metrics as unknown as EvaluationMetrics,
     verdict: row.verdict,
+    suiteId: row.suiteId,
+    reviewerId: row.reviewerId,
+    reviewDecision: row.reviewDecision,
+    reviewNote: row.reviewNote,
+    reviewedAt: row.reviewedAt,
     mode: 'simulation',
     createdAt: row.createdAt,
   };
@@ -213,6 +247,53 @@ async function findDatasetRow(
     ))
     .limit(1);
   return row ?? null;
+}
+
+async function findSuiteRow(
+  db: AgentDb, workspaceId: string, suiteId: string,
+): Promise<typeof evaluationSuites.$inferSelect | null> {
+  const [row] = await db.select().from(evaluationSuites)
+    .where(and(
+      eq(evaluationSuites.id, suiteId),
+      eq(evaluationSuites.workspaceId, workspaceId),
+      isNull(evaluationSuites.deletedAt),
+    ))
+    .limit(1);
+  return row ?? null;
+}
+
+async function suiteDatasetIds(db: AgentDb, suiteId: string): Promise<string[]> {
+  const rows = await db.select({ datasetId: evaluationSuiteDatasets.datasetId })
+    .from(evaluationSuiteDatasets)
+    .where(eq(evaluationSuiteDatasets.suiteId, suiteId));
+  return rows.map((row) => row.datasetId);
+}
+
+async function toSuiteSummary(
+  db: AgentDb, row: typeof evaluationSuites.$inferSelect,
+): Promise<EvaluationSuiteSummary> {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    name: row.name,
+    description: row.description,
+    passThreshold: Number(row.passThreshold),
+    datasetIds: await suiteDatasetIds(db, row.id),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/** Every bound dataset must exist in this workspace under this agent. */
+async function datasetsBelongToAgent(
+  db: AgentDb, workspaceId: string, agentId: string, datasetIds: string[],
+): Promise<boolean> {
+  for (const datasetId of datasetIds) {
+    const dataset = await findDatasetRow(db, workspaceId, datasetId);
+    if (!dataset || dataset.agentId !== agentId) return false;
+  }
+  return true;
 }
 
 async function agentExistsInWorkspace(db: AgentDb, workspaceId: string, agentId: string): Promise<boolean> {
@@ -281,6 +362,137 @@ export async function deleteDataset(
     .returning();
   await auditEvaluation(db, workspaceId, userId, 'evaluation.dataset.deleted', row.id, { agentId: row.agentId });
   return { kind: 'ok', value: toDatasetSummary(row) };
+}
+
+export const MAX_DATASETS_PER_SUITE = 50;
+
+export interface CreateSuiteInput {
+  name: string;
+  description?: string;
+  passThreshold: number;
+  datasetIds: string[];
+}
+
+export async function createSuite(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string,
+  input: CreateSuiteInput,
+): Promise<Outcome<EvaluationSuiteSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  if (!(await agentExistsInWorkspace(db, workspaceId, agentId))) return { kind: 'missing' };
+  const datasetIds = [...new Set(input.datasetIds)];
+  if (datasetIds.length === 0 || datasetIds.length > MAX_DATASETS_PER_SUITE) return { kind: 'missing' };
+  if (!(await datasetsBelongToAgent(db, workspaceId, agentId, datasetIds))) return { kind: 'missing' };
+  const suiteId = randomUUID();
+  const [row] = await db.transaction(async (tx) => {
+    const [inserted] = await tx.insert(evaluationSuites).values({
+      id: suiteId,
+      workspaceId,
+      agentId,
+      name: input.name,
+      description: input.description ?? '',
+      passThreshold: String(input.passThreshold),
+      createdBy: userId,
+    }).returning();
+    await tx.insert(evaluationSuiteDatasets).values(
+      datasetIds.map((datasetId) => ({ suiteId, datasetId })),
+    );
+    return [inserted];
+  });
+  await auditEvaluation(db, workspaceId, userId, 'evaluation.suite.created', row.id, {
+    agentId,
+    passThreshold: Number(row.passThreshold),
+    datasetCount: datasetIds.length,
+  });
+  return { kind: 'ok', value: await toSuiteSummary(db, row) };
+}
+
+export async function listSuites(
+  db: AgentDb, userId: string, workspaceId: string, agentId: string,
+): Promise<Outcome<EvaluationSuiteSummary[]>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const rows = await db.select().from(evaluationSuites)
+    .where(and(
+      eq(evaluationSuites.workspaceId, workspaceId),
+      eq(evaluationSuites.agentId, agentId),
+      isNull(evaluationSuites.deletedAt),
+    ))
+    .orderBy(desc(evaluationSuites.createdAt));
+  const suites: EvaluationSuiteSummary[] = [];
+  for (const row of rows) suites.push(await toSuiteSummary(db, row));
+  return { kind: 'ok', value: suites };
+}
+
+export async function getSuite(
+  db: AgentDb, userId: string, workspaceId: string, suiteId: string,
+): Promise<Outcome<EvaluationSuiteSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  const row = await findSuiteRow(db, workspaceId, suiteId);
+  if (!row) return { kind: 'missing' };
+  return { kind: 'ok', value: await toSuiteSummary(db, row) };
+}
+
+export interface UpdateSuiteInput {
+  name?: string;
+  description?: string;
+  passThreshold?: number;
+  datasetIds?: string[];
+}
+
+export async function updateSuite(
+  db: AgentDb, userId: string, workspaceId: string, suiteId: string,
+  input: UpdateSuiteInput,
+): Promise<Outcome<EvaluationSuiteSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const existing = await findSuiteRow(db, workspaceId, suiteId);
+  if (!existing) return { kind: 'missing' };
+  let datasetIds: string[] | undefined;
+  if (input.datasetIds !== undefined) {
+    datasetIds = [...new Set(input.datasetIds)];
+    if (datasetIds.length === 0 || datasetIds.length > MAX_DATASETS_PER_SUITE) return { kind: 'missing' };
+    if (!(await datasetsBelongToAgent(db, workspaceId, existing.agentId, datasetIds))) return { kind: 'missing' };
+  }
+  const [row] = await db.transaction(async (tx) => {
+    const [updated] = await tx.update(evaluationSuites).set({
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.passThreshold !== undefined ? { passThreshold: String(input.passThreshold) } : {}),
+      updatedAt: new Date(),
+    }).where(eq(evaluationSuites.id, suiteId)).returning();
+    if (datasetIds) {
+      await tx.delete(evaluationSuiteDatasets).where(eq(evaluationSuiteDatasets.suiteId, suiteId));
+      await tx.insert(evaluationSuiteDatasets).values(
+        datasetIds.map((datasetId) => ({ suiteId, datasetId })),
+      );
+    }
+    return [updated];
+  });
+  await auditEvaluation(db, workspaceId, userId, 'evaluation.suite.updated', row.id, {
+    agentId: row.agentId,
+    passThreshold: Number(row.passThreshold),
+  });
+  return { kind: 'ok', value: await toSuiteSummary(db, row) };
+}
+
+export async function deleteSuite(
+  db: AgentDb, userId: string, workspaceId: string, suiteId: string,
+): Promise<Outcome<EvaluationSuiteSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const existing = await findSuiteRow(db, workspaceId, suiteId);
+  if (!existing) return { kind: 'missing' };
+  const [row] = await db.update(evaluationSuites)
+    .set({ deletedAt: new Date(), updatedAt: new Date() })
+    .where(eq(evaluationSuites.id, suiteId))
+    .returning();
+  await auditEvaluation(db, workspaceId, userId, 'evaluation.suite.deleted', row.id, { agentId: row.agentId });
+  return { kind: 'ok', value: await toSuiteSummary(db, row) };
 }
 
 export interface CreateCaseInput {
@@ -477,6 +689,8 @@ export interface RunEvaluationInput {
   agentId: string;
   datasetId: string;
   profileVersionId: string;
+  /** D10: run under a suite; the dataset must be bound to it. */
+  suiteId?: string;
 }
 
 export async function runEvaluation(
@@ -490,6 +704,12 @@ export async function runEvaluation(
   if (!dataset || dataset.agentId !== input.agentId) return { kind: 'missing' };
   const pinned = await resolvePinnedProfileVersion(db, workspaceId, input.agentId, input.profileVersionId);
   if (!pinned) return { kind: 'missing' };
+  let suite: typeof evaluationSuites.$inferSelect | null = null;
+  if (input.suiteId) {
+    suite = await findSuiteRow(db, workspaceId, input.suiteId);
+    if (!suite || suite.agentId !== input.agentId) return { kind: 'missing' };
+    if (!(await suiteDatasetIds(db, suite.id)).includes(dataset.id)) return { kind: 'missing' };
+  }
 
   const cases = await db.select().from(evaluationCases)
     .where(eq(evaluationCases.datasetId, dataset.id))
@@ -502,6 +722,8 @@ export async function runEvaluation(
     agentId: input.agentId,
     datasetId: dataset.id,
     profileVersionId: pinned.id,
+    suiteId: suite?.id ?? null,
+    threshold: suite ? suite.passThreshold : null,
     criteriaVersion: EVALUATION_CRITERIA_VERSION,
     startedBy: userId,
   });
@@ -530,11 +752,15 @@ export async function runEvaluation(
   }
 
   const passRate = roundPassRate(passed, cases.length);
+  const thresholdMet = suite && passRate !== null
+    ? passRate >= Number(suite.passThreshold)
+    : null;
   const [row] = await db.update(evaluationRuns).set({
     status: 'completed',
     total: cases.length,
     passed,
     passRate: passRate === null ? null : String(passRate),
+    thresholdMet,
     completedAt: (runtime.now ?? (() => new Date()))(),
   }).where(eq(evaluationRuns.id, runId)).returning();
 
@@ -545,6 +771,7 @@ export async function runEvaluation(
     total: cases.length,
     passed,
     passRate,
+    ...(suite ? { suiteId: suite.id, threshold: Number(suite.passThreshold), thresholdMet } : {}),
   });
   return { kind: 'ok', value: toRunSummary(row) };
 }
@@ -580,6 +807,8 @@ export interface CompareInput {
   datasetId: string;
   baselineProfileVersionId: string;
   candidateProfileVersionId: string;
+  /** D10: compare under a suite; both runs snapshot its threshold. */
+  suiteId?: string;
 }
 
 export async function compareProfileVersions(
@@ -596,12 +825,14 @@ export async function compareProfileVersions(
     agentId: dataset.agentId,
     datasetId: dataset.id,
     profileVersionId: input.baselineProfileVersionId,
+    suiteId: input.suiteId,
   });
   if (baselineRun.kind !== 'ok') return baselineRun as Outcome<EvaluationComparisonSummary>;
   const candidateRun = await runEvaluation(db, runtime, userId, workspaceId, {
     agentId: dataset.agentId,
     datasetId: dataset.id,
     profileVersionId: input.candidateProfileVersionId,
+    suiteId: input.suiteId,
   });
   if (candidateRun.kind !== 'ok') return candidateRun as Outcome<EvaluationComparisonSummary>;
 
@@ -636,6 +867,9 @@ export async function compareProfileVersions(
     unchangedCaseIds,
     baselineRunId: baselineRun.value.id,
     candidateRunId: candidateRun.value.id,
+    suiteId: candidateRun.value.suiteId,
+    threshold: candidateRun.value.threshold,
+    candidateMeetsThreshold: candidateRun.value.thresholdMet,
   };
 
   const [row] = await db.insert(evaluationComparisons).values({
@@ -644,6 +878,7 @@ export async function compareProfileVersions(
     datasetId: dataset.id,
     baselineProfileVersionId: input.baselineProfileVersionId,
     candidateProfileVersionId: input.candidateProfileVersionId,
+    suiteId: candidateRun.value.suiteId,
     criteriaVersion: EVALUATION_CRITERIA_VERSION,
     metrics: metrics as unknown as Record<string, unknown>,
     verdict,
@@ -656,6 +891,47 @@ export async function compareProfileVersions(
     delta,
     baselinePassRate,
     candidatePassRate,
+  });
+  return { kind: 'ok', value: toComparisonSummary(row) };
+}
+
+export interface ReviewComparisonInput {
+  decision: EvaluationReviewDecision;
+  note?: string;
+}
+
+/**
+ * D11 reviewer workflow: a workspace member (non-viewer) records a human
+ * decision on a machine-verdict comparison. The machine verdict is never
+ * rewritten — the review sits beside it, attributed and timestamped.
+ * Re-review overwrites the recorded decision; every review is audited
+ * with the previous decision for traceability.
+ */
+export async function reviewComparison(
+  db: AgentDb, userId: string, workspaceId: string, comparisonId: string,
+  input: ReviewComparisonInput,
+): Promise<Outcome<EvaluationComparisonSummary>> {
+  const role = await findWorkspaceRole(db, userId, workspaceId);
+  if (!role) return { kind: 'missing' };
+  if (role === 'viewer') return { kind: 'forbidden' };
+  const [existing] = await db.select().from(evaluationComparisons)
+    .where(and(
+      eq(evaluationComparisons.id, comparisonId),
+      eq(evaluationComparisons.workspaceId, workspaceId),
+    ))
+    .limit(1);
+  if (!existing) return { kind: 'missing' };
+  const [row] = await db.update(evaluationComparisons).set({
+    reviewerId: userId,
+    reviewDecision: input.decision,
+    reviewNote: input.note ?? '',
+    reviewedAt: new Date(),
+  }).where(eq(evaluationComparisons.id, comparisonId)).returning();
+  await auditEvaluation(db, workspaceId, userId, 'evaluation.comparison.reviewed', row.id, {
+    datasetId: row.datasetId,
+    decision: input.decision,
+    previousDecision: existing.reviewDecision,
+    verdict: row.verdict,
   });
   return { kind: 'ok', value: toComparisonSummary(row) };
 }

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import type { AgentManifest } from '../../src/agents/manifest';
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -395,6 +395,9 @@ export type EvaluationRunStatus = 'running' | 'completed' | 'failed';
 export type EvaluationCaseStatus = 'passed' | 'failed' | 'error';
 export type EvaluationVerdict = 'improved' | 'regressed' | 'unchanged';
 
+/** Human review outcome on a comparison (D11); null until reviewed. */
+export type EvaluationReviewDecision = 'accepted' | 'rejected' | 'changes_requested';
+
 export const knowledgeSources = pgTable(
   'knowledge_sources',
   {
@@ -452,6 +455,38 @@ export const agentMemories = pgTable(
   ],
 );
 
+// D10 (migration 017): a suite binds datasets under one pass threshold.
+export const evaluationSuites = pgTable(
+  'evaluation_suites',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    description: text('description').notNull().default(''),
+    passThreshold: numeric('pass_threshold', { precision: 5, scale: 4 }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_suites_agent_created_at_idx').on(table.agentId, table.createdAt),
+  ],
+);
+
+export const evaluationSuiteDatasets = pgTable(
+  'evaluation_suite_datasets',
+  {
+    suiteId: text('suite_id').notNull().references(() => evaluationSuites.id, { onDelete: 'restrict' }),
+    datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.suiteId, table.datasetId] }),
+    index('evaluation_suite_datasets_dataset_idx').on(table.datasetId),
+  ],
+);
+
 export const evaluationDatasets = pgTable(
   'evaluation_datasets',
   {
@@ -495,6 +530,10 @@ export const evaluationRuns = pgTable(
     agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
     datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
     profileVersionId: text('profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    // D10: suite the run executed under + threshold snapshot at run time.
+    suiteId: text('suite_id').references(() => evaluationSuites.id, { onDelete: 'restrict' }),
+    threshold: numeric('threshold', { precision: 5, scale: 4 }),
+    thresholdMet: boolean('threshold_met'),
     criteriaVersion: text('criteria_version').notNull(),
     status: text('status').$type<EvaluationRunStatus>().notNull().default('running'),
     total: integer('total').notNull().default(0),
@@ -537,7 +576,12 @@ export const evaluationComparisons = pgTable(
     criteriaVersion: text('criteria_version').notNull(),
     metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull(),
     verdict: text('verdict').$type<EvaluationVerdict>().notNull(),
+    // D10/D11: suite binding + human review workflow (reviewer_id since 011).
+    suiteId: text('suite_id').references(() => evaluationSuites.id, { onDelete: 'restrict' }),
     reviewerId: text('reviewer_id'),
+    reviewDecision: text('review_decision').$type<EvaluationReviewDecision>(),
+    reviewNote: text('review_note').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },

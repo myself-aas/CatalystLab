@@ -349,6 +349,9 @@ export interface EvaluationRunSummary {
   agentId: string;
   datasetId: string;
   profileVersionId: string;
+  suiteId: string | null;
+  threshold: number | null;
+  thresholdMet: boolean | null;
   criteriaVersion: string;
   status: 'running' | 'completed' | 'failed';
   total: number;
@@ -357,6 +360,39 @@ export interface EvaluationRunSummary {
   mode: 'simulation';
   createdAt: string;
   completedAt: string | null;
+}
+
+/** D10: datasets bound under one pass-rate threshold. */
+export interface EvaluationSuiteSummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  name: string;
+  description: string;
+  passThreshold: number;
+  datasetIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvaluationSuitesResponse { ok: boolean; suites: EvaluationSuiteSummary[] }
+export interface EvaluationSuiteResponse { ok: boolean; suite: EvaluationSuiteSummary }
+
+export interface CreateEvaluationSuiteRequest {
+  name: string;
+  description?: string;
+  passThreshold: number;
+  datasetIds: string[];
+}
+
+export type UpdateEvaluationSuiteRequest = Partial<CreateEvaluationSuiteRequest>;
+
+/** D11: human review outcome on a comparison. */
+export type EvaluationReviewDecision = 'accepted' | 'rejected' | 'changes_requested';
+
+export interface ReviewEvaluationComparisonRequest {
+  decision: EvaluationReviewDecision;
+  note?: string;
 }
 
 export interface EvaluationRunResponse { ok: boolean; run: EvaluationRunSummary }
@@ -383,6 +419,9 @@ export interface EvaluationMetricsSummary {
   unchangedCaseIds: string[];
   baselineRunId: string;
   candidateRunId: string;
+  suiteId: string | null;
+  threshold: number | null;
+  candidateMeetsThreshold: boolean | null;
 }
 
 export interface EvaluationComparisonSummary {
@@ -391,9 +430,14 @@ export interface EvaluationComparisonSummary {
   datasetId: string;
   baselineProfileVersionId: string;
   candidateProfileVersionId: string;
+  suiteId: string | null;
   criteriaVersion: string;
   metrics: EvaluationMetricsSummary;
   verdict: 'improved' | 'regressed' | 'unchanged';
+  reviewerId: string | null;
+  reviewDecision: EvaluationReviewDecision | null;
+  reviewNote: string;
+  reviewedAt: string | null;
   mode: 'simulation';
   createdAt: string;
 }

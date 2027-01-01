@@ -237,10 +237,18 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   shipped; outbox rows sit `published_at = NULL` until a consumer exists.
 - [ ] **D9 — Credential references for external deployment applies**
   (Plan 04 sealed-store pattern is the seam; mock adapters need none).
-- [ ] **D10 — `EvaluationSuite` entity + threshold-per-suite binding**
+- [x] **D10 — `EvaluationSuite` entity + threshold-per-suite binding**
   (schema decision deferred in the Plan 05 ADR).
-- [ ] **D11 — Reviewer workflow on evaluation comparisons**
+  Migration `017` adds `evaluation_suites` + dataset bindings; runs/comparisons
+  snapshot `threshold`/`threshold_met` at execution time so later suite edits
+  never rewrite recorded verdicts. Service + route + panel coverage in
+  `agentEvaluations.test.ts`, `evaluationSuiteRoutes.test.ts`,
+  `evaluationPanel.test.tsx`.
+- [x] **D11 — Reviewer workflow on evaluation comparisons**
   (`reviewer_id` column reserved, no workflow yet).
+  `reviewComparison` records reviewer/decision/note/timestamp (non-viewer
+  role, audited with prior decision on re-review) beside the untouched machine
+  verdict; panel renders both and offers the review form.
 - [ ] **D12 — Scheduled memory-expiry sweeps** (lazy purge is the current
   v1 contract) and **scheduled retention sweeps** for observability
   data (Plan 09 deferrals).

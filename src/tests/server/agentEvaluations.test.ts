@@ -11,8 +11,9 @@ import { createLexicalRetriever } from '../../../server/agents/knowledge';
 import type { RuntimeDeps } from '../../../server/agents/runtime';
 import { getRunRecord } from '../../../server/agents/runRepository';
 import {
-  compareProfileVersions, createCase, createDataset, deleteDataset, getDataset,
-  getEvaluationRun, listCaseResults, listCases, listDatasets, runEvaluation,
+  compareProfileVersions, createCase, createDataset, createSuite, deleteDataset, deleteSuite,
+  getDataset, getEvaluationRun, getSuite, listCaseResults, listCases, listDatasets, listSuites,
+  reviewComparison, runEvaluation, updateSuite,
   MAX_CASES_PER_DATASET, type EvaluationRunSummary,
 } from '../../../server/agents/evaluations';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
@@ -428,5 +429,211 @@ describe('publish evaluation gate (Plan 05 Task 6)', () => {
     const saved = ok(await saveDraft(db, 'owner-1', agent.id, armed, agent.revision));
     const outcome = await publishAgent(db, 'owner-1', agent.id, saved.revision);
     expect(outcome.kind).toBe('ok');
+  });
+});
+
+describe('evaluation suites (D10)', () => {
+  async function datasetWithHalfPassing(name: string) {
+    const { db } = testDb;
+    const dataset = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-1', { name }));
+    ok(await createCase(db, 'owner-1', 'ws-1', dataset.id, {
+      name: 'passes',
+      input: { question: 'hi' },
+      expectations: { statusIs: 'succeeded', outputContains: 'A: [simulated] Answer' },
+    }));
+    ok(await createCase(db, 'owner-1', 'ws-1', dataset.id, {
+      name: 'fails',
+      input: { question: 'hi' },
+      expectations: { statusIs: 'succeeded', outputContains: 'NEVER-PRESENT-XYZ' },
+    }));
+    return dataset;
+  }
+
+  it('suite CRUD binds datasets under a threshold; soft delete hides it', async () => {
+    const { db } = testDb;
+    const a = await datasetWithHalfPassing('Suite A');
+    const b = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-1', { name: 'Suite B' }));
+    const suite = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Release gate', passThreshold: 0.5, datasetIds: [a.id, b.id],
+    }));
+    expect(suite.passThreshold).toBe(0.5);
+    expect(new Set(suite.datasetIds)).toEqual(new Set([a.id, b.id]));
+
+    const listed = ok(await listSuites(db, 'owner-1', 'ws-1', 'agent-1'));
+    expect(listed.some((row) => row.id === suite.id)).toBe(true);
+
+    const updated = ok(await updateSuite(db, 'owner-1', 'ws-1', suite.id, {
+      passThreshold: 0.75, datasetIds: [a.id],
+    }));
+    expect(updated.passThreshold).toBe(0.75);
+    expect(updated.datasetIds).toEqual([a.id]);
+
+    ok(await deleteSuite(db, 'owner-1', 'ws-1', suite.id));
+    expect((await getSuite(db, 'owner-1', 'ws-1', suite.id)).kind).toBe('missing');
+    const afterDelete = ok(await listSuites(db, 'owner-1', 'ws-1', 'agent-1'));
+    expect(afterDelete.some((row) => row.id === suite.id)).toBe(false);
+  });
+
+  it('enforces roles and tenancy: viewer forbidden, cross-workspace/agent bindings missing', async () => {
+    const { db } = testDb;
+    const mine = await datasetWithHalfPassing('Owned');
+    const otherAgentDataset = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-2', { name: 'Other agent' }));
+
+    expect((await createSuite(db, 'viewer-1', 'ws-1', 'agent-1', {
+      name: 'Nope', passThreshold: 0.5, datasetIds: [mine.id],
+    })).kind).toBe('forbidden');
+    expect((await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Wrong agent dataset', passThreshold: 0.5, datasetIds: [otherAgentDataset.id],
+    })).kind).toBe('missing');
+    expect((await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Empty', passThreshold: 0.5, datasetIds: [],
+    })).kind).toBe('missing');
+
+    const suite = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Scoped', passThreshold: 0.5, datasetIds: [mine.id],
+    }));
+    expect((await getSuite(db, 'owner-2', 'ws-2', suite.id)).kind).toBe('missing');
+    expect((await updateSuite(db, 'viewer-1', 'ws-1', suite.id, { passThreshold: 0.9 })).kind).toBe('forbidden');
+    expect((await deleteSuite(db, 'viewer-1', 'ws-1', suite.id)).kind).toBe('forbidden');
+  });
+
+  it('runs snapshot the suite threshold and whether it was met', async () => {
+    const { db } = testDb;
+    await seedProfileVersion('pv-suite-a', llmManifest('A: '));
+    const dataset = await datasetWithHalfPassing('Threshold run');
+    const unbound = await datasetWithHalfPassing('Unbound');
+    const met = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'At fifty', passThreshold: 0.5, datasetIds: [dataset.id],
+    }));
+    const strict = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'At seventy-five', passThreshold: 0.75, datasetIds: [dataset.id],
+    }));
+
+    const metRun = ok(await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      agentId: 'agent-1', datasetId: dataset.id, profileVersionId: 'pv-suite-a', suiteId: met.id,
+    }));
+    expect(metRun).toMatchObject({ suiteId: met.id, threshold: 0.5, thresholdMet: true, passRate: 0.5 });
+
+    const strictRun = ok(await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      agentId: 'agent-1', datasetId: dataset.id, profileVersionId: 'pv-suite-a', suiteId: strict.id,
+    }));
+    expect(strictRun.thresholdMet).toBe(false);
+
+    const plain = ok(await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      agentId: 'agent-1', datasetId: dataset.id, profileVersionId: 'pv-suite-a',
+    }));
+    expect(plain).toMatchObject({ suiteId: null, threshold: null, thresholdMet: null });
+
+    // Dataset not bound to the suite → missing, no run recorded.
+    expect((await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      agentId: 'agent-1', datasetId: unbound.id, profileVersionId: 'pv-suite-a', suiteId: met.id,
+    })).kind).toBe('missing');
+  });
+
+  it('later suite edits do not rewrite a recorded run verdict', async () => {
+    const { db } = testDb;
+    await seedProfileVersion('pv-suite-b', llmManifest('A: '));
+    const dataset = await datasetWithHalfPassing('Snapshot');
+    const suite = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Snapshot suite', passThreshold: 0.5, datasetIds: [dataset.id],
+    }));
+    const run = ok(await runEvaluation(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      agentId: 'agent-1', datasetId: dataset.id, profileVersionId: 'pv-suite-b', suiteId: suite.id,
+    }));
+    expect(run.thresholdMet).toBe(true);
+
+    ok(await updateSuite(db, 'owner-1', 'ws-1', suite.id, { passThreshold: 0.99 }));
+    const reread = ok(await getEvaluationRun(db, 'owner-1', 'ws-1', run.id));
+    expect(reread).toMatchObject({ threshold: 0.5, thresholdMet: true });
+  });
+
+  it('comparisons under a suite record threshold outcome in metrics', async () => {
+    const { db } = testDb;
+    await seedProfileVersion('pv-suite-base', llmManifest('B: '));
+    await seedProfileVersion('pv-suite-cand', llmManifest('A: '));
+    const dataset = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-1', { name: 'Compare suite' }));
+    ok(await createCase(db, 'owner-1', 'ws-1', dataset.id, {
+      name: 'both-expect-a',
+      input: { question: 'hi' },
+      expectations: { statusIs: 'succeeded', outputContains: 'A: [simulated] Answer' },
+    }));
+    const suite = ok(await createSuite(db, 'owner-1', 'ws-1', 'agent-1', {
+      name: 'Compare gate', passThreshold: 0.5, datasetIds: [dataset.id],
+    }));
+
+    const comparison = ok(await compareProfileVersions(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      datasetId: dataset.id,
+      baselineProfileVersionId: 'pv-suite-base',
+      candidateProfileVersionId: 'pv-suite-cand',
+      suiteId: suite.id,
+    }));
+    expect(comparison.suiteId).toBe(suite.id);
+    expect(comparison.verdict).toBe('improved');
+    expect(comparison.metrics).toMatchObject({
+      suiteId: suite.id, threshold: 0.5, candidateMeetsThreshold: true,
+    });
+  });
+});
+
+describe('comparison review workflow (D11)', () => {
+  async function seededComparison() {
+    const { db } = testDb;
+    await seedProfileVersion('pv-review-base', llmManifest('B: '));
+    await seedProfileVersion('pv-review-cand', llmManifest('A: '));
+    const dataset = ok(await createDataset(db, 'owner-1', 'ws-1', 'agent-1', { name: 'Review dataset' }));
+    ok(await createCase(db, 'owner-1', 'ws-1', dataset.id, {
+      name: 'expects-a',
+      input: { question: 'hi' },
+      expectations: { statusIs: 'succeeded', outputContains: 'A: [simulated] Answer' },
+    }));
+    return ok(await compareProfileVersions(db, runtimeDeps(), 'owner-1', 'ws-1', {
+      datasetId: dataset.id,
+      baselineProfileVersionId: 'pv-review-base',
+      candidateProfileVersionId: 'pv-review-cand',
+    }));
+  }
+
+  it('records reviewer, decision, note and timestamp without rewriting the machine verdict', async () => {
+    const { db } = testDb;
+    const comparison = await seededComparison();
+    expect(comparison.verdict).toBe('improved');
+    expect(comparison.reviewerId).toBeNull();
+    expect(comparison.reviewDecision).toBeNull();
+
+    const reviewed = ok(await reviewComparison(db, 'owner-1', 'ws-1', comparison.id, {
+      decision: 'accepted',
+      note: 'Spot-checked the improved cases.',
+    }));
+    expect(reviewed.verdict).toBe('improved');
+    expect(reviewed.reviewerId).toBe('owner-1');
+    expect(reviewed.reviewDecision).toBe('accepted');
+    expect(reviewed.reviewNote).toBe('Spot-checked the improved cases.');
+    expect(reviewed.reviewedAt).toBeInstanceOf(Date);
+
+    const audits = await rows(db, sql`SELECT action, detail FROM audit_events WHERE target_id = ${comparison.id} AND action = 'evaluation.comparison.reviewed'`);
+    expect(audits).toHaveLength(1);
+  });
+
+  it('re-review overwrites with audit trail; viewers and unknown ids are refused', async () => {
+    const { db } = testDb;
+    const comparison = await seededComparison();
+    ok(await reviewComparison(db, 'owner-1', 'ws-1', comparison.id, { decision: 'accepted' }));
+
+    expect((await reviewComparison(db, 'viewer-1', 'ws-1', comparison.id, {
+      decision: 'rejected',
+    })).kind).toBe('forbidden');
+    expect((await reviewComparison(db, 'owner-1', 'ws-1', 'no-such-comparison', {
+      decision: 'accepted',
+    })).kind).toBe('missing');
+
+    const again = ok(await reviewComparison(db, 'owner-1', 'ws-1', comparison.id, {
+      decision: 'changes_requested',
+      note: 'Needs a bigger sample.',
+    }));
+    expect(again.reviewDecision).toBe('changes_requested');
+
+    const audits = await rows(db, sql`SELECT detail FROM audit_events WHERE target_id = ${comparison.id} AND action = 'evaluation.comparison.reviewed' ORDER BY created_at`);
+    expect(audits).toHaveLength(2);
+    expect((audits[1].detail as { previousDecision?: string }).previousDecision).toBe('accepted');
   });
 });

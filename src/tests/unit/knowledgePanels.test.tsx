@@ -283,7 +283,7 @@ describe('EvaluationPanel', () => {
 
     fireEvent.change(screen.getByLabelText('Dataset name'), { target: { value: 'Regression suite' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create dataset' }));
-    expect(await screen.findByText('Regression suite')).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'Regression suite' })).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Case name'), { target: { value: 'refund-question' } });
     fireEvent.change(screen.getByLabelText('Case question'), { target: { value: 'How do refunds work?' } });
@@ -299,7 +299,7 @@ describe('EvaluationPanel', () => {
 
   it('run button stays disabled until an agent, profile version, and dataset exist', async () => {
     renderWithSwr(<EvaluationPanel />);
-    await screen.findByText('Smoke');
+    await screen.findByRole('option', { name: 'Smoke' });
     const runButton = screen.getByRole('button', { name: 'Run evaluation' }) as HTMLButtonElement;
     // Fake server provides profile+version+dataset, so the button enables.
     await waitFor(() => expect(runButton.disabled).toBe(false));
