@@ -394,7 +394,7 @@ describe('run panel', () => {
     const question = screen.getByLabelText('Question');
     expect((question as HTMLInputElement).value).toBe('How do I reset my password?');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     expect(server.startCalls[0]).toMatchObject({ input: { question: 'How do I reset my password?' } });
     // Slice B: every Start click carries a fresh idempotency key.
@@ -407,7 +407,7 @@ describe('run panel', () => {
     renderEditor();
     fireEvent.click(await screen.findByRole('button', { name: 'Draft reply Model step' }));
     fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'Flush me first.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
 
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     expect(server.ops.indexOf('PUT')).toBeGreaterThanOrEqual(0);
@@ -420,7 +420,7 @@ describe('run panel', () => {
     renderEditor();
     fireEvent.click(await screen.findByRole('button', { name: 'Draft reply Model step' }));
     fireEvent.change(await screen.findByLabelText('Prompt'), { target: { value: 'Doomed edit.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
 
     expect(await screen.findByText(/could not be saved/i)).toBeInTheDocument();
     expect(server.startCalls).toHaveLength(0);
@@ -543,7 +543,7 @@ describe('run panel profile pinning', () => {
     renderEditor();
     const select = await screen.findByLabelText('Profile version');
     fireEvent.change(select, { target: { value: SEEDED_VERSION_ID } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     expect(server.startCalls[0]).toMatchObject({ profileVersionId: SEEDED_VERSION_ID });
   });
@@ -552,7 +552,7 @@ describe('run panel profile pinning', () => {
     installServer(supportManifest(), [], { withProfileVersion: true });
     renderEditor();
     await screen.findByLabelText('Profile version');
-    fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     const { idempotencyKey, ...rest } = server.startCalls[0];
     expect(rest).toEqual({ input: { question: 'How do I reset my password?' } });
