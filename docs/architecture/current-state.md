@@ -788,3 +788,46 @@ what is actually unblockable from code:
   the reference laptop (reference hardware), staging canary/SBOM/
   signing/named sign-offs (hosted environment + people). None of these
   are claimed done; each unblocks on the named external input.
+
+## Batch status (checklist completion, 2026-12-30)
+
+- **A5/A6 protocol order decided** (`protocol-order-decision.md`,
+  commit `f43b871`): MCP core shipped first; A2A pilot after MCP behind
+  flag with A7 entry criteria; skills-discovery index behind flag at
+  draft v0.2.0; WebMCP experimental only. OpenAPI/Agent Card/metadata
+  endpoints sequenced after the A2A pilot design (checklist 347 ticked
+  as decision-recorded).
+- **A12 phase-gate register** (`phase-gates.md`, `f43b871`): Plans 01–11
+  mapped PRD/ADR → tests-first → review → dry-run → evidence, with
+  honest `[!]` residuals (347/362 ticked accordingly).
+- **A8 commerce sandbox shipped** (`commerceSandbox.ts`, `f7393ec`):
+  library-only mock ACP/UCP/AP2/x402/MPP behind
+  `COMMERCE_SANDBOX_ENABLED=1`; PAY-01…04 matrix 9/9; no route surface;
+  live commerce still requires separate legal/processor authorization
+  per MP-4 (checklist 359 ticked).
+- **Item 111 hub navigation shipped** (`2eed8cb` server, `755be07`
+  frontend): `GET /api/agents/workspaces` + `GET /api/agents/deployments`
+  (membership-scoped, tenant-matrix 5/5); `/studio/integrations` and
+  `/studio/deployments` hub pages; header links; agent workspace
+  selector + name search; lazy firing-alert notifications; shared
+  status footer; `studioNav` suite 5/5.
+- **Remaining `[ ]`:** 158 (studio demo sizing), 174 (selection-aware
+  commands), 316 (load/soak/spike/fault-injection execution).
+- **Item 174 selection-aware commands shipped** (`selection-groups-decision.md`):
+  optional `groupId` node data (compiler-ignored), multi-selection via
+  shift-click, selection toolbar (Duplicate/Group/Ungroup/Select group/
+  Delete), Ctrl/Cmd+D + Delete shortcuts, Alt+arrow group move, batch ops
+  in `ops.ts` with trigger protections. Group drag and named groups are
+  recorded non-goals.
+- **Item 158 studio demo shipped**: §7-sized (≤1400×620–760px) static
+  Agent Studio preview section on the signed-out landing, honestly
+  labelled, linking into the real studio.
+- **Item 316 load/soak/spike/fault-injection executed locally**
+  (`docs/quality/load-report-2026-12-30.md`, raw JSON alongside):
+  in-process PGlite harness (`npm run load:smoke`) — reads 1000/0 errors,
+  edit contention with zero lost writes (409s explicit), run limiter
+  engaging under burst (20×429, no 5xx), fault probes 7/7, spike ramp
+  graceful to 50 readers, 45 s soak heap-stable. Hosted-staging scenarios
+  in `load-test-plan.md` remain Blocked until a hosted environment exists.
+  That was the last open `[ ]`: the checklist now has none outstanding
+  (all remaining items are `[!]` with named external blockers).

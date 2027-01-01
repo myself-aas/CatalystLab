@@ -32,6 +32,12 @@ export type AgentNode = {
     kind: K;
     label: string;
     position?: { x: number; y: number };
+    /**
+     * Selection-group membership (item 174 schema decision): nodes sharing
+     * a groupId form a group that selection-aware commands can target as
+     * one unit. Opaque to the compiler; grouping is editor data.
+     */
+    groupId?: string;
     config: NodeConfig[K];
   };
 }[NodeKind];
@@ -96,6 +102,7 @@ function nodeSchema<K extends NodeKind, C extends z.ZodTypeAny>(kind: K, config:
     kind: z.literal(kind),
     label: labelSchema,
     position: positionSchema.optional(),
+    groupId: idSchema.optional(),
     config,
   });
 }

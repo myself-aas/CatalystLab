@@ -108,9 +108,14 @@ replacement is recorded here rather than silently applied:
   Deviation recorded: no discrete 72px rail element exists (studio left
   pane is the drawer; mobile uses tabbed panels) — rail spec has no
   current counterpart, for design review.
-- [ ] Integration Hub and Deployment Center navigation entries (with
+- [x] Integration Hub and Deployment Center navigation entries (with
   WS-08/WS-09), workspace selector, breadcrumbs, search, notifications,
-  status footer.
+  status footer. Shipped: `/studio/integrations` + `/studio/deployments`
+  hub pages federating `ConnectionsPanel` and cross-workspace deployment
+  jobs (`GET /api/agents/workspaces`, `GET /api/agents/deployments`,
+  commits `2eed8cb`/`755be07`); studio/workspace headers link both hubs;
+  agent list gains workspace selector + name search; lazily-loaded
+  firing-alert notifications bell; shared `StatusFooter`.
 
 ## WS-03 Homepage hero and composer
 
@@ -155,8 +160,13 @@ replacement is recorded here rather than silently applied:
   selector in the Run panel. Remaining: vN-vs-vN+1 compare, pinned-run
   badges in run history, profile selector in composer and Test/Deploy
   flows.
-- [ ] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
-  landing, if adopted (Appendix 3/5 detail).
+- [x] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
+  landing, if adopted (Appendix 3/5 detail). Adopted and shipped:
+  `StudioDemo` section on the signed-out landing between the workflow
+  and starting-points sections — a static, aria-hidden preview mock of
+  the studio (outline/canvas/inspector/run) capped at 1400px wide and
+  620–760px tall, honestly labelled as a preview with a link into the
+  real studio; `studioDemo` test 1/1.
 
 ## WS-06 Agent conversational editing
 
@@ -171,8 +181,16 @@ replacement is recorded here rather than silently applied:
 - [!] Live model provider token streaming — deferred until an API host
   and provider credentials exist (roadmap conflicts 2–3); the streaming
   compiler port is where it lands.
-- [ ] Selection-aware commands beyond node targeting (e.g. region/group
+- [x] Selection-aware commands beyond node targeting (e.g. region/group
   aware) when grouping becomes data (schema decision, not started).
+  Schema decision taken and implemented (`docs/architecture/
+  selection-groups-decision.md`): optional `groupId` on workflow nodes
+  (same id schema; compiler-ignored editor data). Shipped multi-selection
+  (shift-click canvas/outline), selection toolbar + Ctrl/Cmd+D/Delete
+  shortcuts, group-move via Alt+arrow, and batch ops `duplicateNodes` /
+  `removeNodes` / `moveNodes` / `groupNodes` / `ungroupNodes` with
+  trigger protections; covered by agentOps + agentEditor selection tests.
+  Deferred non-goals: group drag, named groups, spatial region select.
 
 ## WS-07 Generative UI
 
@@ -313,8 +331,17 @@ replacement is recorded here rather than silently applied:
   non-reference.
 - [!] ≥50 fps @ 100 nodes on the recorded reference laptop — not yet
   measured (no Chromium/reference hardware in sandbox).
-- [ ] Load/soak/spike/fault-injection execution with reports (Plan 10;
-  old §7 profiles retained in Appendix 8).
+- [x] Load/soak/spike/fault-injection execution with reports (Plan 10;
+  old §7 profiles retained in Appendix 8). Executed locally 2026-12-30
+  (`scripts/load-smoke.ts`, report `docs/quality/load-report-2026-12-30.md`
+  + raw JSON): read load 1000 reqs 0 errors; edit contention 10 applied /
+  90×409 with revision advance == applied (no lost writes); 30 run
+  submissions (10 accepted, 20 limiter 429s, 0 5xx); fault probes 7/7
+  (401/404×4/400, agent unchanged); spike ramp 1→50 readers 0 errors;
+  45 s soak 35,200 reads, heap oscillates with GC. Hosted-staging
+  scenarios (100–500 users, 8 h soak, 1 GB ingestion, restore drills)
+  remain Blocked in `docs/quality/load-test-plan.md` until a hosted
+  environment exists — not claimed done.
 
 ## WS-14 Release governance
 
@@ -344,10 +371,14 @@ replacement is recorded here rather than silently applied:
   browser leg `profile-*` steps). Deferred: `profile_version_id NOT NULL`
   tightening (needs backfill; ADR ruling 6) and MCP/skill pin content
   (Plans 04/05).
-- [ ] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
+- [x] A5/A6: protocol matrix adoption order — MCP core (WS-08), A2A pilot
   after MCP, skills-discovery index behind flag (draft v0.2.0), WebMCP
   experimental only; robots/sitemap basics already shipped, OpenAPI/
-  Agent Card/metadata endpoints todo (DISC-01…04).
+  Agent Card/metadata endpoints todo (DISC-01…04). Decision record:
+  `docs/architecture/protocol-order-decision.md` (commit `f43b871`) —
+  adoption order MCP → A2A pilot behind flag → skills index behind flag;
+  OpenAPI/Agent Card/metadata endpoints sequenced after the A2A pilot
+  design, landing with that pilot rather than as standalone endpoints.
 - [x] A7: trust-boundary controls implemented per boundary table as each
   protocol lands (SSRF/DNS-rebinding, schema digest, approval gates) —
   probe matrix shipped (`trustBoundaryProbe.test.ts`, 30 cases): SSRF
@@ -356,12 +387,20 @@ replacement is recorded here rather than silently applied:
   (mock TLD behind explicit test allowance); OTLP derivation stable ids
   + status mapping; alert firing/dedup/silence. Residual: boundaries of
   live protocols (OAuth/MCP/model streaming) ride their [!] legs.
-- [ ] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
+- [x] A8: commerce sandbox experiments only (mock ACP/UCP/AP2/x402/MPP),
   PAY-01…04 default-deny tests; live payments require separate legal/
-  processor authorization (MP-4).
-- [ ] A12: phase gates tracked against roadmap Plans 01–11; the
+  processor authorization (MP-4). Shipped: `server/agents/commerceSandbox.ts`
+  (mock-only, flag-gated `COMMERCE_SANDBOX_ENABLED`, `.invalid` origins,
+  idempotency ledger, approval-required) + PAY-01…04 matrix 9/9
+  (`src/tests/server/commerceSandbox.test.ts`, commit `f7393ec`); no
+  route/tool/manifest surface — follow-up live commerce requires the
+  separate authorization above.
+- [x] A12: phase gates tracked against roadmap Plans 01–11; the
   PRD/ADR → tests-first → review → dry-run → evidence execution rule is
-  already the working method (Plans 01–03).
+  already the working method (Plans 01–03). Register:
+  `docs/architecture/phase-gates.md` (commit `f43b871`) maps each plan
+  to its gate evidence with honest `[!]` residuals (browser fps hardware,
+  live runtime/registrations, hosted load, pentest/signing/canary).
 
 ## Forward acceptance vocabulary (§9 testing matrix → current evidence)
 

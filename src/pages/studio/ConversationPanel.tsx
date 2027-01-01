@@ -39,6 +39,16 @@ export function summarizeOp(op: ManifestOp, base: AgentManifest): string {
     }
     case 'moveNode':
       return `Move “${nodeLabel(base, op.nodeId)}”`;
+    case 'duplicateNodes':
+      return `Duplicate ${op.nodeIds.map((id) => `“${nodeLabel(base, id)}”`).join(', ')}`;
+    case 'removeNodes':
+      return `Remove ${op.nodeIds.map((id) => `“${nodeLabel(base, id)}”`).join(', ')}`;
+    case 'moveNodes':
+      return `Move ${Object.keys(op.positions).map((id) => `“${nodeLabel(base, id)}”`).join(', ')}`;
+    case 'groupNodes':
+      return `Group ${op.nodeIds.map((id) => `“${nodeLabel(base, id)}”`).join(', ')}`;
+    case 'ungroupNodes':
+      return `Ungroup ${op.nodeIds.map((id) => `“${nodeLabel(base, id)}”`).join(', ')}`;
     case 'grantTool':
       return `Grant ${op.toolId} (${op.scopes.join(', ')})`;
     case 'revokeTool':

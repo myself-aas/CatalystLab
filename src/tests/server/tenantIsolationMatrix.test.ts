@@ -4,6 +4,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAgentRouter } from '../../../server/agents/routes';
+import { deploymentJobs } from '../../../server/db/agentSchema';
 import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
 
 /**
@@ -94,6 +95,19 @@ beforeAll(async () => {
   );
   if (!source.source) throw new Error('ws-1 knowledge seed failed');
   sourceA = source.source.id;
+  // One ws-1 deployment job so the Deployment Center list has rows to leak-check.
+  await testDb.db.insert(deploymentJobs).values({
+    id: 'job-ws1-1',
+    workspaceId: 'ws-1',
+    agentId: agentA,
+    version: 1,
+    targetKind: 'website_widget',
+    idempotencyKey: 'job-ws1-1-key',
+    planHash: 'p'.repeat(64),
+    manifestDigest: 'm'.repeat(64),
+    adapterVersion: 'mock-1',
+    createdBy: 'supabase:owner-1',
+  });
 });
 
 afterAll(async () => {
@@ -154,10 +168,36 @@ describe('tenant isolation matrix (WS-01 formal probe)', () => {
     expect((await call(`/api/agents/knowledge-sources/${sourceA}`, get(), 'owner-1')).status).toBe(200);
   });
 
+  it('hub lists are membership-scoped: workspaces and deployment center never leak ws-1 rows to ws-2', async () => {
+    interface WorkspacesBody { workspaces: Array<{ id: string; name: string; role: string }> }
+    interface CenterBody { deployments: Array<{ agentId: string; agentName: string; job: { id: string } }> }
+
+    // Creating an agent also provisions the owner's personal workspace,
+    // so membership lists have more than the seeded ws-1/ws-2 rows.
+    const mine = await bodyOf<WorkspacesBody>(await call('/api/agents/workspaces', get(), 'owner-1'));
+    expect(mine.workspaces.map((w) => w.id)).toContain('ws-1');
+    expect(mine.workspaces.find((w) => w.id === 'ws-1')).toMatchObject({ name: 'Workspace 1', role: 'owner' });
+    const theirs = await bodyOf<WorkspacesBody>(await call('/api/agents/workspaces', get(), 'owner-2'));
+    expect(theirs.workspaces.map((w) => w.id)).toContain('ws-2');
+    expect(theirs.workspaces.map((w) => w.id)).not.toContain('ws-1');
+    expect(theirs.workspaces.find((w) => w.id === 'ws-2')?.role).toBe('owner');
+
+    const centerMine = await bodyOf<CenterBody>(await call('/api/agents/deployments', get(), 'owner-1'));
+    expect(centerMine.deployments.map((d) => d.job.id)).toContain('job-ws1-1');
+    expect(centerMine.deployments[0].agentId).toBe(agentA);
+    expect(centerMine.deployments[0].agentName.length).toBeGreaterThan(0);
+
+    const centerTheirs = await bodyOf<CenterBody>(await call('/api/agents/deployments', get(), 'owner-2'));
+    expect(centerTheirs.deployments.map((d) => d.job.id)).not.toContain('job-ws1-1');
+    expect(centerTheirs.deployments.map((d) => d.agentId)).not.toContain(agentA);
+  });
+
   it('unauthenticated requests answer 401 on representative surfaces', async () => {
     expect((await call('/api/agents', get(), null)).status).toBe(401);
     expect((await call(`/api/agents/${agentA}`, get(), null)).status).toBe(401);
     expect((await call('/api/agents/knowledge-sources', get(), null)).status).toBe(401);
     expect((await call(`/api/agents/${agentA}/observability/metrics`, get(), null)).status).toBe(401);
+    expect((await call('/api/agents/workspaces', get(), null)).status).toBe(401);
+    expect((await call('/api/agents/deployments', get(), null)).status).toBe(401);
   });
 });

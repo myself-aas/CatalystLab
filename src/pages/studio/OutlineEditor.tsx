@@ -308,8 +308,8 @@ export function OutlineEditor({ draft }: { draft: AgentDraft }) {
         {rows.map((row) => {
           const node = row.node;
           const count = issueCount(node.id);
-          const selected = draft.selectedId === node.id;
-          const rowName = `${node.label} ${KIND_LABELS[node.kind]}${row.branchPort ? ` If ${row.branchPort}` : ''}${count ? ` ${count} issue${count === 1 ? '' : 's'}` : ''}`;
+          const selected = draft.selectedIds.includes(node.id);
+          const rowName = `${node.label} ${KIND_LABELS[node.kind]}${row.branchPort ? ` If ${row.branchPort}` : ''}${node.groupId ? ` Group ${node.groupId}` : ''}${count ? ` ${count} issue${count === 1 ? '' : 's'}` : ''}`;
           return (
             <li key={node.id} className="studio-outline-item" data-node-id={node.id}>
               <div className="studio-outline-row">
@@ -319,10 +319,11 @@ export function OutlineEditor({ draft }: { draft: AgentDraft }) {
                   className="studio-outline-button"
                   aria-label={rowName}
                   aria-pressed={selected}
-                  onClick={() => draft.select(node.id)}
+                  onClick={(event) => (event.shiftKey ? draft.toggleSelected(node.id) : draft.select(node.id))}
                 >
                   <span className="studio-node-label">{node.label}{' '}</span>
                   <span className="studio-kind-chip">{KIND_LABELS[node.kind]}{' '}</span>
+                  {node.groupId && <span className="studio-group-chip">Group {node.groupId}{' '}</span>}
                   {row.branchPort && <span className="studio-branch-label">If {row.branchPort}{' '}</span>}
                   {count > 0 && <span className="studio-issue-badge" aria-hidden="true">{count}</span>}
                 </button>

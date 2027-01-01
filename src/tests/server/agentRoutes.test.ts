@@ -212,9 +212,20 @@ describe('agents API', () => {
     expect(response.status).toBe(429);
   }, 120_000);
 
-  it('never exposes workspaceId or the owner id in any response', () => {
+  it('exposes only the caller’s own workspaceId, and never owner ids, in any response', async () => {
+    // Item 111 deliberately added workspaceId to agent summaries so the
+    // studio can scope by workspace; the contract is now that a caller
+    // only ever sees workspace ids they belong to — and owner user ids
+    // still never appear anywhere. Seed an agent here so the assertions
+    // hold regardless of test execution order (suite shuffles).
+    await call('/api/agents', json({ templateId: 'support-triage' }));
+    const mine = (await (await call('/api/agents')).json()) as { agents: { workspaceId: string }[] };
+    const workspaces = (await (await call('/api/agents/workspaces')).json()) as { workspaces: { id: string }[] };
+    const ownIds = new Set(workspaces.workspaces.map((w) => w.id));
+    expect(ownIds.size).toBeGreaterThan(0);
+    for (const agent of mine.agents) expect(ownIds.has(agent.workspaceId)).toBe(true);
+
     const all = seenBodies.join('\n');
-    expect(all).not.toContain('workspaceId');
     expect(all).not.toContain('supabase:a');
     expect(all).not.toContain('supabase:limit');
     expect(all).not.toContain('supabase:viewer');

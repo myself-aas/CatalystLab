@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseManifest, type AgentManifest } from '../../agents/manifest';
-import { applyOp, ManifestOpError, newNodeId, type ManifestOp } from '../../agents/ops';
+import { applyOp, copyIdsFor, ManifestOpError, newNodeId, type ManifestOp } from '../../agents/ops';
 import { diffManifests } from '../../agents/diff';
 
 function validManifest(): AgentManifest {
@@ -175,5 +175,88 @@ describe('diffManifests', () => {
     const added = applyOp(before, { type: 'addNode', node: { id: 'tail', kind: 'output', label: 'Tail', config: { text: 'Tail' } } });
     const changes = diffManifests(before, added);
     expect(changes).toContainEqual(expect.objectContaining({ path: 'workflow.nodes.tail', kind: 'added' }));
+  });
+});
+
+describe('selection-aware ops (item 174)', () => {
+  function positionedManifest(): AgentManifest {
+    const manifest = validManifest();
+    manifest.workflow.nodes = [
+      { id: 'start', kind: 'trigger', label: 'Start', position: { x: 0, y: 0 }, config: { inputKeys: ['question'] } },
+      { id: 'reply', kind: 'llm', label: 'Reply', position: { x: 10, y: 20 }, groupId: 'g-1', config: { prompt: 'Answer: {{question}}', outputKey: 'answer' } },
+      { id: 'done', kind: 'output', label: 'Done', position: { x: 30, y: 40 }, groupId: 'g-1', config: { text: 'Done' } },
+    ];
+    return manifest;
+  }
+
+  it('duplicateNodes copies nodes with fresh ids, offset positions, group, and internal edges only', () => {
+    const before = deepFreeze(positionedManifest());
+    const after = applyOp(before, { type: 'duplicateNodes', nodeIds: ['reply', 'done'] });
+    const ids = after.workflow.nodes.map((n) => n.id);
+    expect(ids).toEqual(['start', 'reply', 'done', 'reply-copy', 'done-copy']);
+    const replyCopy = after.workflow.nodes.find((n) => n.id === 'reply-copy');
+    expect(replyCopy?.position).toEqual({ x: 38, y: 48 });
+    expect(replyCopy?.groupId).toBe('g-1');
+    // Internal edge reply->done is remapped; incoming edge from start is not copied.
+    expect(after.workflow.edges).toContainEqual(expect.objectContaining({ from: 'reply-copy', to: 'done-copy' }));
+    expect(after.workflow.edges.filter((e) => e.from === 'start').length).toBe(1);
+    expect(parseManifest(after).ok).toBe(true);
+  });
+
+  it('copyIdsFor predicts the ids duplicateNodes will create', () => {
+    const manifest = positionedManifest();
+    const mapping = copyIdsFor(manifest, ['reply', 'done']);
+    const after = applyOp(manifest, { type: 'duplicateNodes', nodeIds: ['reply', 'done'] });
+    expect(after.workflow.nodes.map((n) => n.id)).toContain(mapping.reply);
+    expect(after.workflow.nodes.map((n) => n.id)).toContain(mapping.done);
+    // A second duplication escalates rather than colliding.
+    const again = applyOp(after, { type: 'duplicateNodes', nodeIds: ['reply'] });
+    expect(again.workflow.nodes.map((n) => n.id)).toContain('reply-copy-1');
+  });
+
+  it('duplicateNodes refuses the trigger and duplicate selections', () => {
+    const manifest = positionedManifest();
+    expect(() => applyOp(manifest, { type: 'duplicateNodes', nodeIds: ['start'] })).toThrowError(ManifestOpError);
+    expect(() => applyOp(manifest, { type: 'duplicateNodes', nodeIds: ['reply', 'reply'] })).toThrowError(/twice/);
+    expect(() => applyOp(manifest, { type: 'duplicateNodes', nodeIds: ['ghost'] })).toThrowError(/No node/);
+  });
+
+  it('removeNodes splices a linear chain and refuses the trigger atomically', () => {
+    const manifest = positionedManifest();
+    const after = applyOp(manifest, { type: 'removeNodes', nodeIds: ['reply'] });
+    expect(after.workflow.nodes.map((n) => n.id)).toEqual(['start', 'done']);
+    expect(after.workflow.edges).toEqual([
+      expect.objectContaining({ from: 'start', to: 'done' }),
+    ]);
+    expect(() => applyOp(manifest, { type: 'removeNodes', nodeIds: ['reply', 'start'] })).toThrowError(/trigger/);
+    expect(manifest.workflow.nodes.map((n) => n.id)).toEqual(['start', 'reply', 'done']);
+  });
+
+  it('moveNodes sets absolute positions for exactly the provided nodes', () => {
+    const manifest = positionedManifest();
+    const after = applyOp(manifest, {
+      type: 'moveNodes',
+      positions: { reply: { x: 100, y: 100 }, done: { x: 200, y: 200 } },
+    });
+    expect(after.workflow.nodes.find((n) => n.id === 'reply')?.position).toEqual({ x: 100, y: 100 });
+    expect(after.workflow.nodes.find((n) => n.id === 'start')?.position).toEqual({ x: 0, y: 0 });
+    expect(() => applyOp(manifest, { type: 'moveNodes', positions: {} })).toThrowError(/No node positions/);
+    expect(() => applyOp(manifest, { type: 'moveNodes', positions: { ghost: { x: 1, y: 1 } } })).toThrowError(/No node/);
+  });
+
+  it('groupNodes records data membership that round-trips the schema; ungroupNodes clears it', () => {
+    const manifest = validManifest();
+    const grouped = applyOp(manifest, { type: 'groupNodes', nodeIds: ['reply', 'done'], groupId: 'g-9' });
+    expect(grouped.workflow.nodes.find((n) => n.id === 'reply')?.groupId).toBe('g-9');
+    expect(parseManifest(grouped).ok).toBe(true);
+    const cleared = applyOp(grouped, { type: 'ungroupNodes', nodeIds: ['reply', 'done'] });
+    expect(cleared.workflow.nodes.every((n) => n.groupId === undefined)).toBe(true);
+  });
+
+  it('groupNodes validates the group id, size, and conflicts outside the selection', () => {
+    const manifest = positionedManifest(); // reply+done already in g-1
+    expect(() => applyOp(manifest, { type: 'groupNodes', nodeIds: ['reply'], groupId: 'g-2' })).toThrowError(/at least two/);
+    expect(() => applyOp(manifest, { type: 'groupNodes', nodeIds: ['reply', 'done'], groupId: 'Bad Group!' })).toThrowError(/Invalid group id/);
+    expect(() => applyOp(manifest, { type: 'groupNodes', nodeIds: ['start', 'reply'], groupId: 'g-1' })).toThrowError(/already includes/);
   });
 });

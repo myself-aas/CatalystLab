@@ -12,6 +12,7 @@ import { BrandLockup } from '../components/PublicChrome';
 import { BeamWordmarkFooter } from '../components/ui/beam-wordmark-footer';
 import { PromptInputBox } from '../components/ui/ai-prompt-box';
 import { PROJECT_REPOSITORY, SUPPORT_MAILBOX } from '../config/site';
+import { StudioDemo } from './StudioDemo';
 
 type AuthView = 'auth' | 'confirmation' | 'reset-request' | 'reset-sent' | 'reset-update';
 type AuthTextField = HTMLElement & { value: string; select?: () => void };
@@ -722,6 +723,8 @@ export function WorkspaceAuthPanel({ initialMode = 'sign-in', openOnMount = fals
           <article><span>03</span><AppIcon name="tune" /><h3>Refine as you go</h3><p>Select marked elements, adjust their styles, and keep your revisions saved.</p></article>
         </div>
       </section>
+
+      <StudioDemo />
 
       <section className="workspace-landing-starting" id="starting-points" aria-labelledby="starting-title" tabIndex={-1}>
         <div className="workspace-section-heading">

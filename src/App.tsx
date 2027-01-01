@@ -22,6 +22,12 @@ const ConversationPage = React.lazy(() =>
 const StudioPage = React.lazy(() =>
   import('./pages/studio/StudioPage').then((module) => ({ default: module.StudioPage })),
 );
+const IntegrationHubPage = React.lazy(() =>
+  import('./pages/studio/IntegrationHubPage').then((module) => ({ default: module.IntegrationHubPage })),
+);
+const DeploymentCenterPage = React.lazy(() =>
+  import('./pages/studio/DeploymentCenterPage').then((module) => ({ default: module.DeploymentCenterPage })),
+);
 
 const PageFallback: React.FC = () => (
   <div className="workspace-loading" role="status" aria-label="Loading page">
@@ -54,6 +60,8 @@ export const App: React.FC = () => {
                 <Route path="/workspace" element={<WorkspacePage />} />
                 <Route path="/workspace/:projectId" element={<WorkspacePage />} />
                 <Route path="/studio" element={<StudioPage />} />
+                <Route path="/studio/integrations" element={<IntegrationHubPage />} />
+                <Route path="/studio/deployments" element={<DeploymentCenterPage />} />
                 <Route path="/studio/:agentId" element={<StudioPage />} />
                 <Route path="/login" element={<AuthPage />} />
                 <Route path="/signup" element={<AuthPage />} />

@@ -39,6 +39,7 @@ let agentsData: unknown = { ok: true, agents: [] };
 const summary = (overrides: Partial<AgentSummary>): AgentSummary => ({
   id: 'agent-1',
   name: 'Support triage',
+  workspaceId: 'ws-1',
   revision: 2,
   latestVersion: 2,
   updatedAt: '2026-12-30T00:00:00.000Z',

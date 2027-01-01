@@ -36,6 +36,7 @@
     "audit:frontend:ci": "node scripts/frontend-browser-audit.mjs --ci",
     "audit:studio": "tsx scripts/studio-browser-checks.ts",
     "audit:studio-perf": "tsx scripts/studio-performance.ts",
+    "load:smoke": "tsx scripts/load-smoke.ts",
     "audit:auth": "node scripts/auth-browser-checks.mjs",
     "audit:phase0": "tsx scripts/phase0-baseline.ts",
     "audit:phase1": "tsx scripts/phase1-routing.ts",

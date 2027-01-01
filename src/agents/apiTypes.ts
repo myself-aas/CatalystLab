@@ -8,10 +8,20 @@ export type { CompileInput, CompileResult };
 export interface AgentSummary {
   id: string;
   name: string;
+  workspaceId: string;
   revision: number;
   latestVersion: number | null;
   updatedAt: string;
 }
+
+export interface WorkspaceSummary {
+  id: string;
+  name: string;
+  organizationName: string;
+  role: 'owner' | 'editor' | 'viewer';
+}
+
+export interface WorkspacesResponse { ok: boolean; workspaces: WorkspaceSummary[] }
 
 export interface AgentDetail extends AgentSummary {
   manifest: AgentManifest;
@@ -448,6 +458,13 @@ export interface DeploymentReconcileReport {
 export interface DeploymentResponse { ok: boolean; deployment: DeploymentJobSummary }
 
 export interface DeploymentListResponse { ok: boolean; deployments: DeploymentListItem[] }
+
+export interface DeploymentCenterItem extends DeploymentListItem {
+  agentId: string;
+  agentName: string;
+}
+
+export interface DeploymentCenterResponse { ok: boolean; deployments: DeploymentCenterItem[] }
 
 export interface DeploymentDetailResponse { ok: boolean; deployment: DeploymentDetailPayload }
 

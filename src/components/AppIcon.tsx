@@ -2,6 +2,7 @@ import type { SVGProps } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   CloudOff,
   Code2,
   Eye,
@@ -59,6 +60,7 @@ const icons = {
   mail: Mail,
   download: Download,
   copy: CopyPlus,
+  notifications: Bell,
 } satisfies Record<string, LucideIcon>;
 
 export type AppIconName = keyof typeof icons;

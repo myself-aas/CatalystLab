@@ -16,7 +16,14 @@ export type ManifestOp =
   | { type: 'disconnect'; edgeId: string }
   | { type: 'moveNode'; nodeId: string; position: { x: number; y: number } }
   | { type: 'grantTool'; toolId: string; scopes: string[] }
-  | { type: 'revokeTool'; toolId: string };
+  | { type: 'revokeTool'; toolId: string }
+  // Selection-aware batch ops (item 174). IDs are validated up front;
+  // any missing node fails the whole op without mutating the input.
+  | { type: 'duplicateNodes'; nodeIds: string[] }
+  | { type: 'removeNodes'; nodeIds: string[] }
+  | { type: 'moveNodes'; positions: Record<string, { x: number; y: number }> }
+  | { type: 'groupNodes'; nodeIds: string[]; groupId: string }
+  | { type: 'ungroupNodes'; nodeIds: string[] };
 
 export class ManifestOpError extends Error {}
 
@@ -101,18 +108,7 @@ export function applyOp(manifest: AgentManifest, op: ManifestOp): AgentManifest 
       return next;
     }
     case 'removeNode': {
-      const node = nodeById(next, op.nodeId);
-      if (node.kind === 'trigger') fail('The trigger node cannot be removed.');
-      const incoming = workflow.edges.filter((e) => e.to === node.id);
-      const outgoing = workflow.edges.filter((e) => e.from === node.id);
-      if (incoming.length === 1 && outgoing.length === 1) {
-        // Reconnect predecessor -> successor through the incoming edge (keeps its id and position).
-        incoming[0].to = outgoing[0].to;
-        workflow.edges = workflow.edges.filter((e) => e !== outgoing[0]);
-      } else {
-        workflow.edges = workflow.edges.filter((e) => e.to !== node.id && e.from !== node.id);
-      }
-      workflow.nodes = workflow.nodes.filter((n) => n.id !== node.id);
+      removeOneNode(workflow, op.nodeId);
       return next;
     }
     case 'connect': {
@@ -143,6 +139,62 @@ export function applyOp(manifest: AgentManifest, op: ManifestOp): AgentManifest 
     case 'moveNode': {
       const node = nodeById(next, op.nodeId);
       node.position = { ...op.position };
+      return next;
+    }
+    case 'duplicateNodes': {
+      const sources = checkedSelection(next, op.nodeIds, 'duplicate');
+      for (const source of sources) {
+        if (source.kind === 'trigger') fail('The trigger node cannot be duplicated.');
+      }
+      const wanted = new Set(op.nodeIds);
+      const mapping = copyIdsFor(next, op.nodeIds);
+      const clones = sources.map((source) => {
+        const clone = structuredClone(source) as AgentNode;
+        clone.id = mapping[source.id];
+        if (clone.position) clone.position = { x: clone.position.x + COPY_OFFSET, y: clone.position.y + COPY_OFFSET };
+        return clone;
+      });
+      const takenEdgeIds = new Set(workflow.edges.map((e) => e.id));
+      const edgeClones: AgentEdge[] = [];
+      for (const edge of workflow.edges) {
+        if (!wanted.has(edge.from) || !wanted.has(edge.to)) continue;
+        const id = uniqueCopyId(takenEdgeIds, edge.id);
+        takenEdgeIds.add(id);
+        edgeClones.push({ ...structuredClone(edge), id, from: mapping[edge.from], to: mapping[edge.to] });
+      }
+      workflow.nodes.push(...clones);
+      workflow.edges.push(...edgeClones);
+      return next;
+    }
+    case 'removeNodes': {
+      const sources = checkedSelection(next, op.nodeIds, 'remove');
+      for (const source of sources) {
+        if (source.kind === 'trigger') fail('The trigger node cannot be removed.');
+      }
+      for (const nodeId of op.nodeIds) removeOneNode(workflow, nodeId);
+      return next;
+    }
+    case 'moveNodes': {
+      const nodeIds = Object.keys(op.positions);
+      if (nodeIds.length === 0) fail('No node positions were provided.');
+      for (const nodeId of nodeIds) {
+        nodeById(next, nodeId).position = { ...op.positions[nodeId] };
+      }
+      return next;
+    }
+    case 'groupNodes': {
+      if (!GROUP_ID_PATTERN.test(op.groupId)) fail(`Invalid group id "${op.groupId}".`);
+      const sources = checkedSelection(next, op.nodeIds, 'group');
+      if (sources.length < 2) fail('Grouping needs at least two nodes.');
+      const wanted = new Set(op.nodeIds);
+      const conflict = workflow.nodes.find((n) => n.groupId === op.groupId && !wanted.has(n.id));
+      if (conflict) fail(`Group "${op.groupId}" already includes “${conflict.label}”, which is not in the selection.`);
+      for (const node of sources) node.groupId = op.groupId;
+      return next;
+    }
+    case 'ungroupNodes': {
+      const sources = checkedSelection(next, op.nodeIds, 'ungroup');
+      for (const node of sources) delete node.groupId;
       return next;
     }
     case 'grantTool': {
@@ -179,4 +231,66 @@ export function newNodeId(manifest: AgentManifest, kind: NodeKind): string {
   let counter = 1;
   while (taken.has(`${kind}-${counter}`)) counter += 1;
   return `${kind}-${counter}`;
+}
+
+const GROUP_ID_PATTERN = /^[a-z][a-z0-9_-]{0,39}$/;
+const COPY_OFFSET = 28;
+
+/** Removes one node, splicing a lone predecessor/successor pair like removeNode always has. */
+function removeOneNode(workflow: AgentManifest['workflow'], nodeId: string): void {
+  const node = workflow.nodes.find((n) => n.id === nodeId);
+  if (!node) fail(`No node with id "${nodeId}".`);
+  if (node.kind === 'trigger') fail('The trigger node cannot be removed.');
+  const incoming = workflow.edges.filter((e) => e.to === node.id);
+  const outgoing = workflow.edges.filter((e) => e.from === node.id);
+  if (incoming.length === 1 && outgoing.length === 1) {
+    incoming[0].to = outgoing[0].to;
+    workflow.edges = workflow.edges.filter((e) => e !== outgoing[0]);
+  } else {
+    workflow.edges = workflow.edges.filter((e) => e.to !== node.id && e.from !== node.id);
+  }
+  workflow.nodes = workflow.nodes.filter((n) => n.id !== node.id);
+}
+
+/**
+ * Validates a batch selection against the manifest: non-empty, distinct,
+ * every id present. Returns the nodes in selection order.
+ */
+function checkedSelection(manifest: AgentManifest, nodeIds: string[], verb: string): AgentNode[] {
+  if (nodeIds.length === 0) fail(`No nodes were selected to ${verb}.`);
+  const seen = new Set<string>();
+  for (const nodeId of nodeIds) {
+    if (seen.has(nodeId)) fail(`Node "${nodeId}" appears twice in the selection.`);
+    seen.add(nodeId);
+  }
+  return nodeIds.map((nodeId) => nodeById(manifest, nodeId));
+}
+
+/** First free `<id>-copy` / `<id>-copy-N` identifier fitting the 40-char id cap. */
+function uniqueCopyId(taken: Set<string>, oldId: string): string {
+  let counter = 0;
+  for (;;) {
+    const suffix = counter === 0 ? '-copy' : `-copy-${counter}`;
+    const base = oldId.slice(0, Math.max(1, 40 - suffix.length));
+    const candidate = `${base}${suffix}`;
+    if (!taken.has(candidate)) return candidate;
+    counter += 1;
+  }
+}
+
+/**
+ * Deterministic old→new id mapping for a duplicateNodes op against the
+ * given manifest. Exported so callers can select the copies afterwards
+ * with the same ids the op will create.
+ */
+export function copyIdsFor(manifest: AgentManifest, nodeIds: string[]): Record<string, string> {
+  const taken = new Set(manifest.workflow.nodes.map((n) => n.id));
+  const mapping: Record<string, string> = {};
+  for (const nodeId of nodeIds) {
+    if (mapping[nodeId]) continue;
+    const nextId = uniqueCopyId(taken, nodeId);
+    taken.add(nextId);
+    mapping[nodeId] = nextId;
+  }
+  return mapping;
 }

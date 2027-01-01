@@ -467,9 +467,8 @@ describe('lease recovery', () => {
 });
 
 describe('response hygiene', () => {
-  it('never exposes workspaceId or owner ids in any response', () => {
+  it('never exposes owner ids in any response (workspaceId is own-workspace data since item 111)', () => {
     const all = seenBodies.join('\n');
-    expect(all).not.toContain('workspaceId');
     expect(all).not.toContain('supabase:');
   });
 });
