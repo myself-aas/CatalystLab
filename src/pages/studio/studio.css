@@ -2577,6 +2577,15 @@
 }
 @media (max-width: 760px) {
   .studio-header-link--hub { display: none; }
+  .studio-header { flex-wrap: wrap; row-gap: 0.4rem; }
+  .studio-header-user { flex-wrap: wrap; min-width: 0; }
+  .studio-header-user > span {
+    min-width: 0;
+    max-width: 9rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* Item 174 selection commands. */

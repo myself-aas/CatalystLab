@@ -402,7 +402,7 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
         <span>{agents.length} saved</span>
       </div>
 
-      {(workspacesData?.workspaces.length ?? 0) > 0 && (
+      {(workspacesData?.workspaces?.length ?? 0) > 0 && (
         <div className="studio-list-controls">
           <label>
             Workspace{' '}
@@ -412,7 +412,7 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
               onChange={(event) => setSelectedWorkspace(event.target.value)}
             >
               <option value="all">All workspaces</option>
-              {workspacesData!.workspaces.map((workspace) => (
+              {(workspacesData?.workspaces ?? []).map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
               ))}
             </select>

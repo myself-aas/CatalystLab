@@ -1220,6 +1220,7 @@
 .studio-demo-outline-row span { color: var(--color-art-17); font-size: .62rem; letter-spacing: .08em; text-transform: uppercase; }
 .studio-demo-outline-row strong { color: var(--color-mist); font-weight: 600; }
 .studio-demo-outline-row.is-selected { border-color: var(--color-brand-verdigris); background: var(--color-bench-raise); }
+.studio-demo-outline-row.is-selected span { color: var(--color-mist); }
 .studio-demo-node-wrap { position: relative; display: flex; justify-content: center; padding-bottom: 1.35rem; }
 .studio-demo-node-wrap::after {
   content: '';

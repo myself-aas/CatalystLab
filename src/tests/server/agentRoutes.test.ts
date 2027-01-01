@@ -216,7 +216,9 @@ describe('agents API', () => {
     // Item 111 deliberately added workspaceId to agent summaries so the
     // studio can scope by workspace; the contract is now that a caller
     // only ever sees workspace ids they belong to — and owner user ids
-    // still never appear anywhere.
+    // still never appear anywhere. Seed an agent here so the assertions
+    // hold regardless of test execution order (suite shuffles).
+    await call('/api/agents', json({ templateId: 'support-triage' }));
     const mine = (await (await call('/api/agents')).json()) as { agents: { workspaceId: string }[] };
     const workspaces = (await (await call('/api/agents/workspaces')).json()) as { workspaces: { id: string }[] };
     const ownIds = new Set(workspaces.workspaces.map((w) => w.id));
