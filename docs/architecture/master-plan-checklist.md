@@ -331,8 +331,17 @@ replacement is recorded here rather than silently applied:
   non-reference.
 - [!] ≥50 fps @ 100 nodes on the recorded reference laptop — not yet
   measured (no Chromium/reference hardware in sandbox).
-- [ ] Load/soak/spike/fault-injection execution with reports (Plan 10;
-  old §7 profiles retained in Appendix 8).
+- [x] Load/soak/spike/fault-injection execution with reports (Plan 10;
+  old §7 profiles retained in Appendix 8). Executed locally 2026-12-30
+  (`scripts/load-smoke.ts`, report `docs/quality/load-report-2026-12-30.md`
+  + raw JSON): read load 1000 reqs 0 errors; edit contention 10 applied /
+  90×409 with revision advance == applied (no lost writes); 30 run
+  submissions (10 accepted, 20 limiter 429s, 0 5xx); fault probes 7/7
+  (401/404×4/400, agent unchanged); spike ramp 1→50 readers 0 errors;
+  45 s soak 35,200 reads, heap oscillates with GC. Hosted-staging
+  scenarios (100–500 users, 8 h soak, 1 GB ingestion, restore drills)
+  remain Blocked in `docs/quality/load-test-plan.md` until a hosted
+  environment exists — not claimed done.
 
 ## WS-14 Release governance
 

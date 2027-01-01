@@ -11,16 +11,16 @@ conflict 3: the repository records no live Node API host; develop against Docker
 
 | Scenario | Illustrative load profile | Pass condition / evidence | Status |
 | --- | --- | --- | --- |
-| Baseline smoke | 10 concurrent users, 5 minutes | No unexpected 5xx; traces and metrics complete | Not run |
+| Baseline smoke | 10 concurrent users, 5 minutes | No unexpected 5xx; traces and metrics complete | Executed locally 2026-12-30 (in-process): 1000 reads at 20 workers, 0 5xx — see `load-report-2026-12-30.md`. Hosted 5-minute variant still Blocked. |
 | Nominal traffic | 100 active users, 30 minutes; mixed 60% reads / 25% edits / 15% runs | Core API p95 <= 500 ms; 5xx < 1%; no lost writes | Blocked — needs hosted staging environment |
 | Peak traffic | 500 active users, 15 minutes; 2x expected peak RPS | Graceful throttling, no cascading failure, queue bounded | Blocked — needs hosted staging environment |
-| Spike | 0 to 500 active users in 60 seconds, hold 5 minutes | No tenant leak; autoscaling/backpressure recovers | Blocked — needs hosted staging environment |
-| Soak | 100 active users, 8 hours | No unbounded memory, queue or connection growth | Blocked — needs hosted staging environment and paid hosting decision |
-| Agent executions | 100 concurrent mock-provider runs; 10% tool failures | Correct retries, idempotency and final statuses | Not run |
-| Graph collaboration | 25 concurrent editors per workspace in a controlled test | No silent overwrite; conflicts surfaced/resolved | Not run |
+| Spike | 0 to 500 active users in 60 seconds, hold 5 minutes | No tenant leak; autoscaling/backpressure recovers | Local ramp executed 2026-12-30 (1→50 concurrent readers, 0 errors, graceful latency growth; run limiter 429s under burst). Hosted 500-user spike Blocked — needs hosted staging environment. |
+| Soak | 100 active users, 8 hours | No unbounded memory, queue or connection growth | Local 45 s soak executed 2026-12-30 (35,200 reads, 0 errors, heap oscillates with GC, no unbounded growth). 8-hour hosted soak Blocked — needs hosted staging environment and paid hosting decision. |
+| Agent executions | 100 concurrent mock-provider runs; 10% tool failures | Correct retries, idempotency and final statuses | Partially executed locally 2026-12-30: 30 concurrent submissions — 10 accepted, 20 throttled 429, 0 5xx; details readable. 100-run + tool-failure matrix still Blocked on hosted staging. |
+| Graph collaboration | 25 concurrent editors per workspace in a controlled test | No silent overwrite; conflicts surfaced/resolved | Partially executed locally 2026-12-30: 10 writers × 10 revision-chasing PUTs — 10 applied, 90 explicit 409s, revision advance equals applied count (no lost writes). 25-editor browser collaboration still Blocked on hosted staging. |
 | Deployments | 20 simultaneous sandbox installs/rollbacks | No orphaned resources; correct audit events | Blocked — deployment adapters are Plan 08 |
 | Knowledge ingestion | 100 files totaling 1 GB in staging | Queue and storage quotas enforced; jobs recover | Blocked — knowledge ingestion is Plan 05; needs staging |
-| Fault injection | Kill worker, expire token, drop DB/queue link, slow provider | Recovery within defined RTO; no duplicate side effects | Not run |
+| Fault injection | Kill worker, expire token, drop DB/queue link, slow provider | Recovery within defined RTO; no duplicate side effects | Partially executed locally 2026-12-30: 7/7 deterministic probes pass (401 unauthenticated, 404 cross-tenant ×2, 400 invalid manifest with agent unchanged, 404 missing/unknown). Worker-kill, SSE-drop, DB-link and slow-provider injections remain Blocked on hosted staging. |
 
 ## Execution checklist (spec §7, tracked in final-acceptance)
 

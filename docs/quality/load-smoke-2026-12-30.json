@@ -1,0 +1,154 @@
+{
+  "startedAt": "2027-01-01T06:26:52.208Z",
+  "scope": "local in-process PGlite; see docs/quality/load-test-plan.md for hosted scenarios",
+  "readLoad": {
+    "count": 1000,
+    "errors": 0,
+    "statuses": {
+      "200": 1000
+    },
+    "p50": 36.6,
+    "p95": 53,
+    "p99": 156.5,
+    "max": 205.3,
+    "wallMs": 1972
+  },
+  "editLoad": {
+    "attempts": 100,
+    "successes": 10,
+    "conflicts409": 90,
+    "otherErrors": 0,
+    "revisionAdvance": 10,
+    "noLostWrites": true,
+    "finalWriterIsASuccess": true
+  },
+  "runSubmissions": {
+    "count": 30,
+    "errors": 0,
+    "statuses": {
+      "201": 10,
+      "429": 20
+    },
+    "p50": 26.8,
+    "p95": 195.7,
+    "p99": 196,
+    "max": 196,
+    "fetchedDetails": 10
+  },
+  "faultProbes": {
+    "unauthenticated": {
+      "status": 401,
+      "expected": "401",
+      "pass": true
+    },
+    "cross-tenant agent": {
+      "status": 404,
+      "expected": "404",
+      "pass": true
+    },
+    "cross-tenant runs list": {
+      "status": 404,
+      "expected": "404",
+      "pass": true
+    },
+    "invalid manifest PUT": {
+      "status": 400,
+      "expected": "4xx",
+      "pass": true
+    },
+    "missing agent": {
+      "status": 404,
+      "expected": "404",
+      "pass": true
+    },
+    "unknown route": {
+      "status": 404,
+      "expected": "404",
+      "pass": true
+    },
+    "agentUnchangedAfterFaults": {
+      "status": 200,
+      "expected": "revision unchanged",
+      "pass": true
+    }
+  },
+  "spikeRamp": [
+    {
+      "concurrency": 1,
+      "count": 6,
+      "errors": 0,
+      "statuses": {
+        "200": 6
+      },
+      "p50": 1.6,
+      "p95": 1.6,
+      "p99": 1.6,
+      "max": 1.6
+    },
+    {
+      "concurrency": 5,
+      "count": 30,
+      "errors": 0,
+      "statuses": {
+        "200": 30
+      },
+      "p50": 7.5,
+      "p95": 10.3,
+      "p99": 10.4,
+      "max": 10.4
+    },
+    {
+      "concurrency": 15,
+      "count": 90,
+      "errors": 0,
+      "statuses": {
+        "200": 90
+      },
+      "p50": 21.9,
+      "p95": 25.8,
+      "p99": 25.9,
+      "max": 25.9
+    },
+    {
+      "concurrency": 30,
+      "count": 180,
+      "errors": 0,
+      "statuses": {
+        "200": 180
+      },
+      "p50": 29.7,
+      "p95": 152,
+      "p99": 212.2,
+      "max": 221.2
+    },
+    {
+      "concurrency": 50,
+      "count": 300,
+      "errors": 0,
+      "statuses": {
+        "200": 300
+      },
+      "p50": 13.6,
+      "p95": 265.6,
+      "p99": 348.8,
+      "max": 362.9
+    }
+  ],
+  "soak45s": {
+    "reads": 35200,
+    "serverErrors": 0,
+    "heapMbSamples": [
+      48,
+      88,
+      74,
+      60,
+      54,
+      72,
+      102,
+      71,
+      72
+    ],
+    "heapGrowthMb": 24
+  },
+  "finishedAt": "2027-01-01T06:27:43.565Z"
+}

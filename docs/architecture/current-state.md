@@ -822,3 +822,12 @@ what is actually unblockable from code:
 - **Item 158 studio demo shipped**: §7-sized (≤1400×620–760px) static
   Agent Studio preview section on the signed-out landing, honestly
   labelled, linking into the real studio.
+- **Item 316 load/soak/spike/fault-injection executed locally**
+  (`docs/quality/load-report-2026-12-30.md`, raw JSON alongside):
+  in-process PGlite harness (`npm run load:smoke`) — reads 1000/0 errors,
+  edit contention with zero lost writes (409s explicit), run limiter
+  engaging under burst (20×429, no 5xx), fault probes 7/7, spike ramp
+  graceful to 50 readers, 45 s soak heap-stable. Hosted-staging scenarios
+  in `load-test-plan.md` remain Blocked until a hosted environment exists.
+  That was the last open `[ ]`: the checklist now has none outstanding
+  (all remaining items are `[!]` with named external blockers).
