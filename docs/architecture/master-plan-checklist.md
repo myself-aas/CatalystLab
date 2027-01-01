@@ -160,8 +160,13 @@ replacement is recorded here rather than silently applied:
   selector in the Run panel. Remaining: vN-vs-vN+1 compare, pinned-run
   badges in run history, profile selector in composer and Test/Deploy
   flows.
-- [ ] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
-  landing, if adopted (Appendix 3/5 detail).
+- [x] Studio demo surface per §7 sizing (max 1400×620–760px) on the public
+  landing, if adopted (Appendix 3/5 detail). Adopted and shipped:
+  `StudioDemo` section on the signed-out landing between the workflow
+  and starting-points sections — a static, aria-hidden preview mock of
+  the studio (outline/canvas/inspector/run) capped at 1400px wide and
+  620–760px tall, honestly labelled as a preview with a link into the
+  real studio; `studioDemo` test 1/1.
 
 ## WS-06 Agent conversational editing
 
