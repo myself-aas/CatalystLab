@@ -39,9 +39,17 @@ export function StudioCommandPalette({
     ));
   }, [commands, query]);
 
-  useEffect(() => {
+  // Reset the active row synchronously with the query change (render-time
+  // adjustment). A post-render effect lags one commit: a fast typist (or
+  // an automated Enter right after fill) could run the previously active
+  // command — or none, when the stale index fell outside the shrunken
+  // filtered list.
+  const [prevQuery, setPrevQuery] = useState(query);
+  if (query !== prevQuery) {
+    setPrevQuery(query);
     setActiveIndex(0);
-  }, [query]);
+  }
+  const clampedIndex = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
 
   function runCommand(command: StudioCommand) {
     onClose();
@@ -63,12 +71,12 @@ export function StudioCommandPalette({
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const command = filtered[activeIndex];
+      const command = filtered[clampedIndex];
       if (command) runCommand(command);
     }
   }
 
-  const active = filtered[activeIndex];
+  const active = filtered[clampedIndex];
 
   return (
     <div
@@ -103,8 +111,8 @@ export function StudioCommandPalette({
               key={command.id}
               id={`studio-command-${command.id}`}
               role="option"
-              aria-selected={index === activeIndex}
-              className={`studio-palette-option${index === activeIndex ? ' is-active' : ''}`}
+              aria-selected={index === clampedIndex}
+              className={`studio-palette-option${index === clampedIndex ? ' is-active' : ''}`}
               onPointerEnter={() => setActiveIndex(index)}
               onClick={() => runCommand(command)}
             >

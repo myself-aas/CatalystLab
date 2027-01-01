@@ -1070,6 +1070,12 @@ async function browserJourney(
   const paletteInput = page.getByLabel('Search commands');
   await paletteInput.waitFor({ timeout: 15000 });
   await paletteInput.fill('show tree view');
+  // Enter must land only after the filter has re-rendered and marked
+  // "Show tree view" active; pressing Enter on the pre-filter list runs
+  // the previously active command (observed on Chromium forced-colors:
+  // the palette closed on an add-step command and the tree never showed).
+  await page.locator('.studio-palette-option.is-active', { hasText: 'Show tree view' })
+    .waitFor({ timeout: 15000 });
   await page.keyboard.press('Enter');
   await page.getByRole('region', { name: 'Workflow tree', exact: true }).waitFor({ timeout: 15000 });
   steps.push('palette-switch-to-tree');
