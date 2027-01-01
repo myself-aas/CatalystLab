@@ -82,8 +82,17 @@ replacement is recorded here rather than silently applied:
   ([!] Supabase branching entitlement). Observation: deployment-approve
   validates its body schema before the ownership check (400 before 404;
   no data exposure).
-- [ ] Separate local/dev/staging/prod environment definitions with seed data;
-  staging remains `[!]` blocked — no hosted environment exists.
+- [x] Separate local/dev/staging/prod environment definitions with seed data
+  — shipped: four templates share one 18-key set (base/local/staging/prod,
+  parity + canonical-origin pins enforced by `check:env`, which now also
+  runs a code census so every variable app code reads must be documented —
+  this caught undocumented `PREVIEW_FRAME_ANCESTORS`); local template is
+  dev-shaped (development/debug/studio-on/localhost) and
+  `npm run db:seed:local -- --user <sub>` seeds an idempotent demo
+  org/workspace/membership + agent into Postgres after `db:migrate`
+  (`seedLocal.test.ts`, `envTemplates.test.ts`). Hosted staging itself
+  remains `[!]` — no hosted environment exists (tracked at the
+  Supabase-branch leg).
 
 ## WS-02 Design system and navigation
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Platform environment preflight: template parity and canonical application origin. */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -23,7 +23,7 @@ function parseEnvTemplate(filePath) {
 
 const failures = [];
 const warnings = [];
-const templates = ['.env.example', '.env.staging.example', '.env.production.example'];
+const templates = ['.env.example', '.env.staging.example', '.env.production.example', '.env.local.example'];
 const maps = templates.map((name) => parseEnvTemplate(resolve(process.cwd(), name)));
 
 for (let index = 0; index < templates.length; index += 1) {
@@ -40,6 +40,61 @@ if (maps.every((map) => map.size > 0)) {
   }
   if (maps[2].get('APP_ORIGIN') !== 'https://www.catalystlab.tech') {
     failures.push('Production APP_ORIGIN must remain https://www.catalystlab.tech.');
+  }
+}
+
+// Code census: every environment variable read by application code
+// (process.env / import.meta.env, including destructuring) must be
+// documented in the templates. Tooling vars under scripts/ and tests are
+// out of scope; Vite builtins (DEV/PROD/MODE/SSR/BASE_URL) need no entry.
+// NOTE: code that receives an env object as a parameter (e.g.
+// publicSupabaseConfigFromEnv) must still only read documented keys —
+// keep such readers in sync with the templates manually.
+const ENV_BUILTINS = new Set(['DEV', 'PROD', 'MODE', 'SSR', 'BASE_URL']);
+function envReadsIn(filePath) {
+  const text = readFileSync(filePath, 'utf8');
+  const reads = new Set();
+  const patterns = [
+    /process\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
+    /import\.meta\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
+    /process\.env\[['"]([A-Za-z_][A-Za-z0-9_]*)['"]\]/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) reads.add(match[1]);
+  }
+  for (const match of text.matchAll(/\{\s*([^}]*)\}\s*=\s*(?:process\.env|import\.meta\.env)\b/g)) {
+    for (const part of match[1].split(',')) {
+      const name = part.split(/[:=]/)[0].trim();
+      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) reads.add(name);
+    }
+  }
+  return reads;
+}
+function walkEnvFiles(dir) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'tests') continue;
+      out.push(...walkEnvFiles(full));
+    } else if (/\.(ts|tsx|js|jsx|mjs|mts)$/.test(entry.name) && !/\.test\.(ts|tsx|js|jsx)$/.test(entry.name) && !/\.d\.ts$/.test(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+const census = new Set();
+for (const root of ['server.ts', 'server', 'src', 'workers']) {
+  const abs = resolve(process.cwd(), root);
+  if (!existsSync(abs)) continue;
+  const files = statSync(abs).isFile() ? [abs] : walkEnvFiles(abs);
+  for (const file of files) for (const name of envReadsIn(file)) census.add(name);
+}
+if (maps[0]) {
+  const documented = new Set(maps[0].keys());
+  const undocumented = [...census].filter((name) => !documented.has(name) && !ENV_BUILTINS.has(name)).sort();
+  if (undocumented.length) {
+    failures.push(`Environment variables read by application code but missing from the templates: ${undocumented.join(', ')}.`);
   }
 }
 
