@@ -296,8 +296,16 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   audit rows for the ledger channel and POSTing only redacted evidence
   to webhooks. CRUD at `/:id/observability/alert-routes`; panel section
   in `ObservabilityPanel`.
-- [ ] **D14 — Workspace-wide aggregation + organisation-admin UI/RBAC +
+- [x] **D14 — Workspace-wide aggregation + organisation-admin UI/RBAC +
   billing meters** (Plan 09 deferrals; cost is token counts today).
+  `server/agents/workspaceObservability.ts` computes workspace summary
+  (24h window) and 30-day usage meters on read from the run ledgers —
+  tokens stay tokens (no rate card is configured, so no currency is
+  fabricated). Member administration is owner-only with audit rows
+  (`workspace.member_added/role_changed/removed`) and a last-owner
+  guard; routes under `/workspaces/:workspaceId/{observability,
+  usage-meters,members}` (CSV export is editor+). `WorkspacePanel`
+  renders summary, meters, and member controls in the studio home.
 - [ ] **D15 — DuckDB/Parquet analytics decision (WS-10/A2).** Only when
   ledger-read volume justifies it; record the trigger metrics either way.
 - [ ] **D16 — A2A pilot (A5/A7)** behind the protocol-order entry

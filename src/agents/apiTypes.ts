@@ -23,6 +23,66 @@ export interface WorkspaceSummary {
 
 export interface WorkspacesResponse { ok: boolean; workspaces: WorkspaceSummary[] }
 
+/** D14: workspace-wide aggregation + member administration + usage meters. */
+export type WorkspaceRoleSummary = 'owner' | 'editor' | 'viewer';
+
+export interface WorkspaceMemberSummary {
+  userId: string;
+  role: WorkspaceRoleSummary;
+  joinedAt: string;
+}
+
+export interface WorkspaceMembersResponse { ok: boolean; members: WorkspaceMemberSummary[] }
+export interface WorkspaceMemberResponse { ok: boolean; member: WorkspaceMemberSummary }
+
+export interface WorkspaceAgentUsageSummary {
+  agentId: string;
+  agentName: string;
+  runs: number;
+  finishedRuns: number;
+  failedRuns: number;
+  tokens: number;
+  toolCalls: number;
+  toolFailures: number;
+  deployments: number;
+  failedDeployments: number;
+  evaluationRuns: number;
+}
+
+export interface WorkspaceSummaryPayload {
+  workspaceId: string;
+  generatedAt: string;
+  windowHours: number;
+  agents: number;
+  members: number;
+  runs: { started: number; sampled: number; failed: number; errorRate: number };
+  tokens: { total: number };
+  tools: { calls: number; failed: number; failureRate: number };
+  deployments: { jobs: number; failed: number };
+  perAgent: WorkspaceAgentUsageSummary[];
+}
+
+export interface WorkspaceSummaryResponse { ok: boolean; summary: WorkspaceSummaryPayload }
+
+export interface UsageMetersPayload {
+  workspaceId: string;
+  generatedAt: string;
+  windowDays: number;
+  windowStart: string;
+  totals: {
+    runs: number;
+    finishedRuns: number;
+    tokens: number;
+    toolCalls: number;
+    toolFailures: number;
+    deployments: number;
+    evaluationRuns: number;
+  };
+  perAgent: WorkspaceAgentUsageSummary[];
+}
+
+export interface UsageMetersResponse { ok: boolean; meters: UsageMetersPayload }
+
 export interface AgentDetail extends AgentSummary {
   manifest: AgentManifest;
   role: 'owner' | 'editor' | 'viewer';

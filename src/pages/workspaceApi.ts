@@ -30,7 +30,7 @@ export async function workspaceFetcher<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function workspaceMutation<T>(url: string, method: 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
+export async function workspaceMutation<T>(url: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
     credentials: 'same-origin',

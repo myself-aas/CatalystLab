@@ -26,7 +26,8 @@ import type {
   AlertEvaluationResponse, AlertNotificationRouteResponse, AlertNotificationRoutesResponse,
   AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
-  TraceResponse, WorkspacesResponse,
+  TraceResponse, UsageMetersResponse, WorkspaceMemberResponse, WorkspaceMembersResponse,
+  WorkspaceSummaryResponse, WorkspacesResponse,
   AttachmentScanResponse,
 } from '../../src/agents/apiTypes';
 import { scanAttachment } from './attachmentScan';
@@ -108,6 +109,12 @@ import {
   createAlertNotificationRoute, deleteAlertNotificationRoute, listAlertNotificationRoutes,
   type AlertRouteSummary as AlertRouteRow,
 } from './alertNotifications';
+import {
+  addWorkspaceMember, getUsageMeters, getWorkspaceRole, getWorkspaceSummary,
+  listWorkspaceMembers, removeWorkspaceMember, roleAtLeast, setMemberRole,
+  usageMetersToCsv,
+  type WorkspaceMemberSummary as WorkspaceMemberRow,
+} from './workspaceObservability';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -173,6 +180,15 @@ const deploymentDecisionBodySchema = z.strictObject({
 
 const retentionBodySchema = z.strictObject({
   retentionDays: z.number().int().min(1).max(3650).optional(),
+});
+
+const addMemberBodySchema = z.strictObject({
+  userId: z.string().trim().min(1).max(128),
+  role: z.enum(['owner', 'editor', 'viewer']),
+});
+
+const setMemberRoleBodySchema = z.strictObject({
+  role: z.enum(['owner', 'editor', 'viewer']),
 });
 
 const createAlertRouteBodySchema = z.strictObject({
@@ -571,6 +587,14 @@ function toAlertRouteUrl(row: AlertRouteRow) {
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMemberUrl(row: WorkspaceMemberRow) {
+  return {
+    userId: row.userId,
+    role: row.role,
+    joinedAt: row.joinedAt.toISOString(),
   };
 }
 
@@ -1207,6 +1231,155 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     const { status, error } = errorMessage(outcome);
     res.status(status).json({ ok: false, error });
   };
+
+  router.get('/workspaces/:workspaceId/observability', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const windowRaw = Number(req.query.windowHours);
+      const outcome = await getWorkspaceSummary(
+        db, userId, pathParam(req, 'workspaceId'),
+        Number.isFinite(windowRaw) && windowRaw > 0 ? { windowHours: windowRaw } : {},
+      );
+      sendConnectionOutcome(res, outcome, (summary) => {
+        const payload: WorkspaceSummaryResponse = {
+          ok: true,
+          summary: {
+            ...summary,
+            generatedAt: summary.generatedAt.toISOString(),
+          },
+        };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'workspace observability');
+    }
+  });
+
+  router.get('/workspaces/:workspaceId/usage-meters', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = pathParam(req, 'workspaceId');
+      const windowRaw = Number(req.query.windowDays);
+      const deps = Number.isFinite(windowRaw) && windowRaw > 0 ? { windowDays: windowRaw } : {};
+      if (req.query.format === 'csv') {
+        const role = await getWorkspaceRole(db, userId, workspaceId);
+        if (!role) {
+          res.status(404).json({ ok: false, error: 'Not found.' });
+          return;
+        }
+        if (!roleAtLeast(role, 'editor')) {
+          res.status(403).json({ ok: false, error: 'Your role cannot export usage meters.' });
+          return;
+        }
+        const outcome = await getUsageMeters(db, userId, workspaceId, deps);
+        if (outcome.kind !== 'ok') {
+          res.status(404).json({ ok: false, error: 'Not found.' });
+          return;
+        }
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="usage-meters.csv"');
+        res.send(usageMetersToCsv(outcome.value));
+        return;
+      }
+      sendConnectionOutcome(res, await getUsageMeters(db, userId, workspaceId, deps), (meters) => {
+        const payload: UsageMetersResponse = {
+          ok: true,
+          meters: {
+            ...meters,
+            generatedAt: meters.generatedAt.toISOString(),
+            windowStart: meters.windowStart.toISOString(),
+          },
+        };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'usage meters');
+    }
+  });
+
+  router.get('/workspaces/:workspaceId/members', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendConnectionOutcome(
+        res,
+        await listWorkspaceMembers(database(), userId, pathParam(req, 'workspaceId')),
+        (rows) => {
+          const payload: WorkspaceMembersResponse = { ok: true, members: rows.map(toMemberUrl) };
+          res.json(payload);
+        },
+      );
+    } catch (error) {
+      serverError(res, error, 'workspace member list');
+    }
+  });
+
+  router.post('/workspaces/:workspaceId/members', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = addMemberBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Member details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await addWorkspaceMember(database(), userId, pathParam(req, 'workspaceId'), {
+        targetUserId: body.data.userId,
+        role: body.data.role,
+      });
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: WorkspaceMemberResponse = { ok: true, member: toMemberUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'That user is already a member of this workspace.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member add');
+    }
+  });
+
+  router.patch('/workspaces/:workspaceId/members/:memberUserId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = setMemberRoleBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Member role is invalid.');
+      return;
+    }
+    try {
+      const outcome = await setMemberRole(
+        database(), userId, pathParam(req, 'workspaceId'), pathParam(req, 'memberUserId'), body.data.role,
+      );
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: WorkspaceMemberResponse = { ok: true, member: toMemberUrl(row) };
+        res.json(payload);
+      }, { conflict: 'The last workspace owner cannot be demoted.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member role');
+    }
+  });
+
+  router.delete('/workspaces/:workspaceId/members/:memberUserId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Member removal details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await removeWorkspaceMember(
+        database(), userId, pathParam(req, 'workspaceId'), pathParam(req, 'memberUserId'),
+      );
+      sendConnectionOutcome(res, outcome, () => {
+        res.json({ ok: true });
+      }, { conflict: 'The last workspace owner cannot be removed.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member remove');
+    }
+  });
 
   router.get('/connections', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
