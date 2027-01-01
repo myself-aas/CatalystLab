@@ -23,7 +23,8 @@ import type {
   DeploymentCenterResponse, DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
   DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
   DeploymentTargetKind, DeploymentCredentialResponse, DeploymentCredentialsResponse,
-  AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
+  AlertEvaluationResponse, AlertNotificationRouteResponse, AlertNotificationRoutesResponse,
+  AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
   TraceResponse, WorkspacesResponse,
   AttachmentScanResponse,
@@ -103,6 +104,10 @@ import {
   getRunTrace, listAgentAudit, listAlerts, purgeRetention,
   type ObservabilityDeps, type ObservabilityOutcome,
 } from './observability';
+import {
+  createAlertNotificationRoute, deleteAlertNotificationRoute, listAlertNotificationRoutes,
+  type AlertRouteSummary as AlertRouteRow,
+} from './alertNotifications';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -168,6 +173,14 @@ const deploymentDecisionBodySchema = z.strictObject({
 
 const retentionBodySchema = z.strictObject({
   retentionDays: z.number().int().min(1).max(3650).optional(),
+});
+
+const createAlertRouteBodySchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  channel: z.enum(['audit', 'webhook']),
+  destination: z.string().max(2000).optional(),
+  minSeverity: z.enum(['warning', 'critical']).optional(),
+  enabled: z.boolean().optional(),
 });
 
 const eraseBodySchema = z.strictObject({
@@ -541,6 +554,21 @@ function toListingUrl(row: MarketplaceListingRow) {
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
     reviewNote: row.reviewNote,
     submittedAt: row.submittedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toAlertRouteUrl(row: AlertRouteRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    label: row.label,
+    channel: row.channel,
+    destination: row.destination,
+    minSeverity: row.minSeverity,
+    enabled: row.enabled,
+    createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -2657,6 +2685,73 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'observability retention purge');
+    }
+  });
+
+  router.get('/:id/observability/alert-routes', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listAlertNotificationRoutes(db, userId, workspaceId), (rows) => {
+        const payload: AlertNotificationRoutesResponse = { ok: true, routes: rows.map(toAlertRouteUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route list');
+    }
+  });
+
+  router.post('/:id/observability/alert-routes', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createAlertRouteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Alert route details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      const outcome = await createAlertNotificationRoute(db, userId, workspaceId, body.data);
+      if (outcome.kind === 'invalid') {
+        res.status(422).json({
+          ok: false,
+          error: outcome.issues.map((issue) => issue.message).join('; ') || 'Alert route is invalid.',
+        });
+        return;
+      }
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: AlertNotificationRouteResponse = { ok: true, route: toAlertRouteUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route create');
+    }
+  });
+
+  router.delete('/:id/observability/alert-routes/:routeId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Alert route delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteAlertNotificationRoute(
+        db, userId, workspaceId, pathParam(req, 'routeId'),
+      ), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route delete');
     }
   });
 

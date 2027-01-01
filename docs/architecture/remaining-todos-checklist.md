@@ -276,11 +276,26 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   `reviewComparison` records reviewer/decision/note/timestamp (non-viewer
   role, audited with prior decision on re-review) beside the untouched machine
   verdict; panel renders both and offers the review form.
-- [ ] **D12 — Scheduled memory-expiry sweeps** (lazy purge is the current
+- [x] **D12 — Scheduled memory-expiry sweeps** (lazy purge is the current
   v1 contract) and **scheduled retention sweeps** for observability
-  data (Plan 09 deferrals).
-- [ ] **D13 — Alert notification routing** (evaluate/ack are
+  data (Plan 09 deferrals). `server/agents/maintenanceWorkers.ts` runs an
+  hourly system-actor sweep (`system:maintenance-worker`, no request
+  context): expired `agent_memories` rows are deleted globally
+  (`purgeExpiredMemories`), and retention purges run per agent with stale
+  terminal runs via the extracted `purgeRetentionCore` (same leaf-table
+  semantics as the manual route; run summaries survive). Started from
+  `server.ts` unless `MAINTENANCE_WORKERS=0`.
+- [x] **D13 — Alert notification routing** (evaluate/ack are
   operator-driven; occurrences are the record). Pair with D12's sweep job.
+  Migration `021` adds workspace `alert_notification_routes`
+  (`audit` ledger channel or SSRF-guarded `webhook`, `min_severity`
+  filter) and `alert_notification_deliveries`; `evaluateAlerts` creates
+  due-delivery rows transactionally on firing/resolved transitions, and
+  the maintenance worker dispatches them sequentially with exponential
+  backoff and dead-lettering (5 attempts), writing `observability.alert_notified`
+  audit rows for the ledger channel and POSTing only redacted evidence
+  to webhooks. CRUD at `/:id/observability/alert-routes`; panel section
+  in `ObservabilityPanel`.
 - [ ] **D14 — Workspace-wide aggregation + organisation-admin UI/RBAC +
   billing meters** (Plan 09 deferrals; cost is token counts today).
 - [ ] **D15 — DuckDB/Parquet analytics decision (WS-10/A2).** Only when

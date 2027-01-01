@@ -826,3 +826,50 @@ export const alertOccurrences = pgTable(
     index('alert_occurrences_workspace_state_idx').on(table.workspaceId, table.state),
   ],
 );
+
+export type AlertNotificationChannel = 'audit' | 'webhook';
+export type AlertNotificationEvent = 'firing' | 'resolved';
+export type AlertNotificationDeliveryStatus = 'pending' | 'delivered' | 'failed' | 'dead';
+
+/** D13: where alert occurrences are routed (per workspace). */
+export const alertNotificationRoutes = pgTable(
+  'alert_notification_routes',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    label: varchar('label', { length: 80 }).notNull(),
+    channel: text('channel').$type<AlertNotificationChannel>().notNull(),
+    destination: text('destination').notNull().default(''),
+    minSeverity: text('min_severity').$type<AlertSeverity>().notNull().default('warning'),
+    enabled: boolean('enabled').notNull().default(true),
+    createdBy: text('created_by').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_notification_routes_workspace_idx').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+/** D13: one delivery attempt series per (occurrence, route, event). */
+export const alertNotificationDeliveries = pgTable(
+  'alert_notification_deliveries',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    occurrenceId: text('occurrence_id').notNull().references(() => alertOccurrences.id, { onDelete: 'restrict' }),
+    routeId: text('route_id').notNull().references(() => alertNotificationRoutes.id, { onDelete: 'restrict' }),
+    event: text('event').$type<AlertNotificationEvent>().notNull(),
+    status: text('status').$type<AlertNotificationDeliveryStatus>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_notification_deliveries_due_idx').on(table.nextAttemptAt, table.createdAt),
+  ],
+);

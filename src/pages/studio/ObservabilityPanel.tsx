@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type {
-  AgentMetricsSummary, AlertEvaluationResponse, AlertResponse, AlertsResponse,
-  AuditResponse, ErasureResponse, ExportResponse, MetricsResponse,
+  AgentMetricsSummary, AlertEvaluationResponse, AlertNotificationRouteResponse,
+  AlertNotificationRoutesResponse, AlertResponse, AlertsResponse, AuditResponse,
+  CreateAlertNotificationRouteRequest, ErasureResponse, ExportResponse, MetricsResponse,
   RetentionResponse, RunTracePayload, TraceResponse,
 } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
@@ -36,6 +37,7 @@ export function ObservabilityPanel({ agentId, owner }: { agentId: string; owner:
   const metricsKey = [`${base}/metrics`, owner] as const;
   const alertsKey = [`${base}/alerts`, owner] as const;
   const auditKey = [`${base}/audit`, owner] as const;
+  const routesKey = [`${base}/alert-routes`, owner] as const;
   const { data: metricsData } = useSWR<MetricsResponse>(
     metricsKey, ([url]) => workspaceFetcher<MetricsResponse>(url),
   );
@@ -45,9 +47,13 @@ export function ObservabilityPanel({ agentId, owner }: { agentId: string; owner:
   const { data: auditData } = useSWR<AuditResponse>(
     auditKey, ([url]) => workspaceFetcher<AuditResponse>(url),
   );
+  const { data: routesData } = useSWR<AlertNotificationRoutesResponse>(
+    routesKey, ([url]) => workspaceFetcher<AlertNotificationRoutesResponse>(url),
+  );
   const metrics: AgentMetricsSummary | null = metricsData?.metrics ?? null;
   const alerts = alertsData?.alerts ?? [];
   const audit = auditData?.audit ?? [];
+  const alertRoutes = routesData?.routes ?? [];
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,11 +62,16 @@ export function ObservabilityPanel({ agentId, owner }: { agentId: string; owner:
   const [trace, setTrace] = useState<RunTracePayload | null>(null);
   const [exportJson, setExportJson] = useState<string | null>(null);
   const [eraseConfirm, setEraseConfirm] = useState('');
+  const [routeLabel, setRouteLabel] = useState('');
+  const [routeChannel, setRouteChannel] = useState<'audit' | 'webhook'>('audit');
+  const [routeDestination, setRouteDestination] = useState('');
+  const [routeSeverity, setRouteSeverity] = useState<'warning' | 'critical'>('warning');
 
   const refresh = async () => {
     await mutate(metricsKey);
     await mutate(alertsKey);
     await mutate(auditKey);
+    await mutate(routesKey);
   };
 
   const runBusy = async (action: () => Promise<void>) => {
@@ -117,6 +128,30 @@ export function ObservabilityPanel({ agentId, owner }: { agentId: string; owner:
     await refresh();
   });
 
+  const createAlertRoute = () => runBusy(async () => {
+    const label = routeLabel.trim();
+    if (!label) throw new Error('Enter a label for the alert route.');
+    const body: CreateAlertNotificationRouteRequest = {
+      label,
+      channel: routeChannel,
+      minSeverity: routeSeverity,
+      ...(routeChannel === 'webhook' ? { destination: routeDestination.trim() } : {}),
+    };
+    await workspaceMutation<AlertNotificationRouteResponse>(`${base}/alert-routes`, 'POST', body);
+    setRouteLabel('');
+    setRouteDestination('');
+    setNotice('Alert notification route created.');
+    await refresh();
+  });
+
+  const deleteAlertRoute = (routeId: string) => runBusy(async () => {
+    await workspaceMutation<{ ok: boolean }>(
+      `${base}/alert-routes/${encodeURIComponent(routeId)}`, 'DELETE', {},
+    );
+    setNotice('Alert notification route deleted.');
+    await refresh();
+  });
+
   const spans = trace?.resourceSpans[0]?.scopeSpans[0]?.spans ?? [];
 
   return (
@@ -157,6 +192,78 @@ export function ObservabilityPanel({ agentId, owner }: { agentId: string; owner:
           Export bundle
         </button>
       </div>
+
+      <form
+        className="studio-obs-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void createAlertRoute();
+        }}
+      >
+        <label>
+          Alert route label
+          <input
+            type="text"
+            value={routeLabel}
+            onChange={(event) => setRouteLabel(event.target.value)}
+            placeholder="route label"
+          />
+        </label>
+        <label>
+          Channel
+          <select
+            value={routeChannel}
+            onChange={(event) => setRouteChannel(event.target.value as 'audit' | 'webhook')}
+          >
+            <option value="audit">Audit ledger</option>
+            <option value="webhook">Webhook</option>
+          </select>
+        </label>
+        {routeChannel === 'webhook' && (
+          <label>
+            Webhook URL
+            <input
+              type="url"
+              value={routeDestination}
+              onChange={(event) => setRouteDestination(event.target.value)}
+              placeholder="https://…"
+            />
+          </label>
+        )}
+        <label>
+          Minimum severity
+          <select
+            value={routeSeverity}
+            onChange={(event) => setRouteSeverity(event.target.value as 'warning' | 'critical')}
+          >
+            <option value="warning">Warning and above</option>
+            <option value="critical">Critical only</option>
+          </select>
+        </label>
+        <button type="submit" className="studio-publish-button" disabled={busy}>
+          Add alert route
+        </button>
+      </form>
+      {alertRoutes.length > 0 && (
+        <ul className="studio-obs-alerts">
+          {alertRoutes.map((route) => (
+            <li key={route.id} className="studio-obs-alert">
+              <span>
+                <strong>{route.label}</strong> · {route.channel} · min {route.minSeverity}
+                {route.channel === 'webhook' ? ` · ${route.destination}` : ''}
+              </span>
+              <button
+                type="button"
+                className="studio-publish-button"
+                disabled={busy}
+                onClick={() => void deleteAlertRoute(route.id)}
+              >
+                Delete route
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {alerts.length > 0 && (
         <ul className="studio-obs-alerts">

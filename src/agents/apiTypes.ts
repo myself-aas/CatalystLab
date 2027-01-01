@@ -706,6 +706,33 @@ export interface AlertEvaluationResponse { ok: boolean; evaluation: AlertEvaluat
 
 export interface AlertResponse { ok: boolean; alert: AlertOccurrenceSummary }
 
+/** D13: alert notification route (where occurrences are delivered). */
+export type AlertNotificationChannelSummary = 'audit' | 'webhook';
+
+export interface AlertNotificationRouteSummary {
+  id: string;
+  workspaceId: string;
+  label: string;
+  channel: AlertNotificationChannelSummary;
+  destination: string;
+  minSeverity: AlertSeveritySummary;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertNotificationRoutesResponse { ok: boolean; routes: AlertNotificationRouteSummary[] }
+export interface AlertNotificationRouteResponse { ok: boolean; route: AlertNotificationRouteSummary }
+
+export interface CreateAlertNotificationRouteRequest {
+  label: string;
+  channel: AlertNotificationChannelSummary;
+  destination?: string;
+  minSeverity?: AlertSeveritySummary;
+  enabled?: boolean;
+}
+
 export interface AgentAuditEventSummary {
   id: string;
   action: string;

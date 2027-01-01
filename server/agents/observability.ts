@@ -9,7 +9,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { AgentDb } from './db';
 import {
-  agentConnectionGrants, agentMemories, agentVersions, agents, alertOccurrences,
+  agentConnectionGrants, agentMemories, agentVersions, agents, alertNotificationDeliveries,
+  alertNotificationRoutes, alertOccurrences,
   approvals, auditEvents, deploymentApprovals, deploymentInstallations,
   deploymentJobs, deploymentOutbox, deploymentSteps, evaluationCaseResults,
   evaluationCases, evaluationComparisons, evaluationDatasets, evaluationRuns,
@@ -698,6 +699,39 @@ export async function evaluateAlerts(
     }
 
     if (created.length > 0 || resolved.length > 0) {
+      // D13: route the transitions to notification deliveries in the
+      // same transaction — an occurrence and its deliveries commit
+      // atomically, so the maintenance worker never misses a firing.
+      const routes = await tx.select().from(alertNotificationRoutes)
+        .where(and(
+          eq(alertNotificationRoutes.workspaceId, access.workspaceId),
+          eq(alertNotificationRoutes.enabled, true),
+          isNull(alertNotificationRoutes.deletedAt),
+        ));
+      const matching = (severity: AlertSeverity) =>
+        routes.filter((route) => route.minSeverity === 'warning' || severity === 'critical');
+      for (const occurrence of created) {
+        for (const route of matching(occurrence.severity)) {
+          await tx.insert(alertNotificationDeliveries).values({
+            id: randomUUID(),
+            workspaceId: access.workspaceId,
+            occurrenceId: occurrence.id,
+            routeId: route.id,
+            event: 'firing',
+          });
+        }
+      }
+      for (const occurrence of resolved) {
+        for (const route of matching(occurrence.severity)) {
+          await tx.insert(alertNotificationDeliveries).values({
+            id: randomUUID(),
+            workspaceId: access.workspaceId,
+            occurrenceId: occurrence.id,
+            routeId: route.id,
+            event: 'resolved',
+          });
+        }
+      }
       await writeAudit(tx, access.workspaceId, userId, access.role, 'observability.alerts_evaluated', 'agent', agentId, {
         created: created.map((c) => c.ruleId),
         resolved: resolved.map((r) => r.ruleId),
@@ -813,20 +847,23 @@ export interface RetentionPurgeResult {
   approvals: number;
 }
 
-export async function purgeRetention(
-  db: AgentDb, userId: string, agentId: string,
+/**
+ * Retention purge core (D12): shared by the operator-driven route
+ * (membership-checked) and the scheduled maintenance sweep (system
+ * actor). Deletes leaf detail rows for terminal runs finished before
+ * the cutoff; run summaries survive.
+ */
+export async function purgeRetentionCore(
+  db: AgentDb,
+  params: { workspaceId: string; agentId: string; actorId: string; actorRole: Role },
   deps?: ObservabilityDeps & { retentionDays?: number },
-): Promise<ObservabilityOutcome<RetentionPurgeResult>> {
-  const access = await findAccess(db, userId, agentId);
-  if (!access) return { kind: 'missing' };
-  if (access.role === 'viewer') return { kind: 'forbidden' };
+): Promise<RetentionPurgeResult> {
   const now = (deps?.now ?? (() => new Date()))();
   const retentionDays = Math.min(3650, Math.max(1, Math.trunc(deps?.retentionDays ?? 90) || 90));
   const cutoff = new Date(now.getTime() - retentionDays * 24 * HOUR_MS);
+  const { workspaceId, agentId, actorId, actorRole } = params;
 
   return db.transaction(async (tx) => {
-    const txAccess = await findAccess(tx, userId, agentId);
-    if (!txAccess || txAccess.role === 'viewer') return { kind: 'missing' as const };
     const staleRuns = await tx.select({ id: executionRuns.id }).from(executionRuns)
       .where(and(
         eq(executionRuns.agentId, agentId),
@@ -842,17 +879,30 @@ export async function purgeRetention(
       toolCount = (await tx.delete(runToolCalls).where(inArray(runToolCalls.runId, ids)).returning({ id: runToolCalls.idempotencyKey })).length;
       approvalCount = (await tx.delete(approvals).where(inArray(approvals.runId, ids)).returning({ id: approvals.id })).length;
     }
-    await writeAudit(tx, access.workspaceId, userId, access.role, 'observability.retention_purged', 'agent', agentId, {
+    await writeAudit(tx, workspaceId, actorId, actorRole, 'observability.retention_purged', 'agent', agentId, {
       cutoff: cutoff.toISOString(),
       runEvents: eventCount,
       runToolCalls: toolCount,
       approvals: approvalCount,
     });
-    return {
-      kind: 'ok' as const,
-      value: { cutoff: cutoff.toISOString(), runEvents: eventCount, runToolCalls: toolCount, approvals: approvalCount },
-    };
+    return { cutoff: cutoff.toISOString(), runEvents: eventCount, runToolCalls: toolCount, approvals: approvalCount };
   });
+}
+
+export async function purgeRetention(
+  db: AgentDb, userId: string, agentId: string,
+  deps?: ObservabilityDeps & { retentionDays?: number },
+): Promise<ObservabilityOutcome<RetentionPurgeResult>> {
+  const access = await findAccess(db, userId, agentId);
+  if (!access) return { kind: 'missing' };
+  if (access.role === 'viewer') return { kind: 'forbidden' };
+  const value = await purgeRetentionCore(db, {
+    workspaceId: access.workspaceId,
+    agentId,
+    actorId: userId,
+    actorRole: access.role,
+  }, deps);
+  return { kind: 'ok', value };
 }
 
 // ---------------------------------------------------------------------------
