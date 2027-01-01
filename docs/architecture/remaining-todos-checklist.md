@@ -274,8 +274,12 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
 - [ ] **D22 — Approval-route validation ordering:** body-schema check
   precedes ownership (400 before 404, no data exposure). Revisit only
   if enumeration-resistance requirements tighten. *Authority ADR risk 4.*
-- [ ] **D23 — Pin `packageManager` in `package.json`** (inventory notes
-  it unpinned) and confirm CI runs the pinned Node 24 line.
+- [x] **D23 — Pin `packageManager` in `package.json`** (inventory notes
+  it unpinned) and confirm CI runs the pinned Node 24 line. Shipped
+  2027-01-01: `"packageManager": "npm@11.6.2"` (the npm line bundled
+  with the pinned Node 24.12+). CI confirmation: every workflow job uses
+  `actions/setup-node` with `node-version-file: .nvmrc` (= 24), matching
+  `engines.node >=24.12.0`.
 - [ ] **D24 — Windows/Node 24 re-verification** owed from Plan 01:
   path-length, symlink-privilege, and `jq` skips are probed in tests,
   but the `controlPlaneDb` reset failure seen on Windows was not
