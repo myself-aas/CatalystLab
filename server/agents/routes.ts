@@ -115,6 +115,10 @@ import {
   usageMetersToCsv,
   type WorkspaceMemberSummary as WorkspaceMemberRow,
 } from './workspaceObservability';
+import {
+  a2aPilotEnabled, buildAgentCard, countA2ARunsLastHour, parseA2AMessageSend,
+  A2A_MAX_RUNS_PER_HOUR,
+} from './a2aPilot';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -3109,6 +3113,148 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'profile pin delete');
+    }
+  });
+
+  // D16: A2A pilot — allowlisted Agent Card + message/send onto the run
+  // machinery. Disabled unless A2A_PILOT=1; see a2a-pilot-decision.md.
+  router.get('/:id/agent-card.json', async (req: Request, res: Response) => {
+    if (!a2aPilotEnabled()) {
+      res.status(404).json({ ok: false, error: 'Not found.' });
+      return;
+    }
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const dbh = database();
+      const agentId = pathParam(req, 'id');
+      const agentOutcome = await getAgent(dbh, userId, agentId);
+      if (agentOutcome.kind !== 'ok') {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      const agent = agentOutcome.value;
+      if (agent.latestVersion === null) {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      const latestVersion = agent.latestVersion;
+      const manifest = await getVersionManifest(dbh, agentId, latestVersion);
+      if (!manifest) {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      res.json(buildAgentCard({
+        agentId, name: manifest.name, latestVersion, manifest,
+      }));
+    } catch (error) {
+      serverError(res, error, 'agent card');
+    }
+  });
+
+  router.post('/:id/a2a/messages', async (req: Request, res: Response) => {
+    if (!a2aPilotEnabled()) {
+      res.status(404).json({ ok: false, error: 'Not found.' });
+      return;
+    }
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const rpcId = (req.body as { id?: unknown } | null)?.id ?? null;
+    const rpcError = (code: number, message: string) => {
+      res.json({ jsonrpc: '2.0', id: rpcId, error: { code, message } });
+    };
+    const parsed = parseA2AMessageSend(req.body);
+    if (parsed.kind === 'invalid') {
+      const method = (req.body as { method?: unknown } | null)?.method;
+      rpcError(method !== 'message/send' ? -32601 : -32602, parsed.message);
+      return;
+    }
+    const agentId = pathParam(req, 'id');
+    try {
+      const dbh = database();
+      const agentOutcome = await getAgent(dbh, userId, agentId);
+      if (agentOutcome.kind !== 'ok') {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const agent = agentOutcome.value;
+      if (agent.latestVersion === null) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const latestVersion = agent.latestVersion;
+      if (agent.role === 'viewer') {
+        res.status(403).json({ ok: false, error: 'Your role cannot run this agent.' });
+        return;
+      }
+      const manifest = await getVersionManifest(dbh, agentId, latestVersion);
+      if (!manifest || checkManifest(manifest).length > 0) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const trigger = manifest.workflow.nodes.find(
+        (node): node is Extract<AgentNode, { kind: 'trigger' }> => node.kind === 'trigger',
+      );
+      if (!trigger) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      if (trigger.config.inputKeys.length > 1) {
+        rpcError(-32602, 'The A2A pilot supports agents with a single text input.');
+        return;
+      }
+      const input: Record<string, string> = trigger.config.inputKeys.length === 1
+        ? { [trigger.config.inputKeys[0]]: parsed.value.text }
+        : {};
+      const started = await dbh.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${agent.workspaceId}))`);
+        if ((await countA2ARunsLastHour(tx, agent.workspaceId, new Date())) >= A2A_MAX_RUNS_PER_HOUR) {
+          return { kind: 'budget' as const };
+        }
+        const active = await countActiveRuns(tx, agent.workspaceId);
+        if (active >= MAX_ACTIVE_RUNS_PER_WORKSPACE) return { kind: 'limit' as const };
+        const runId = await startRun(runtimeFor(tx), {
+          workspaceId: agent.workspaceId,
+          agentId,
+          version: latestVersion,
+          manifest,
+          startedBy: `a2a:${userId}`,
+          input,
+        });
+        await insertRunAudit(tx, {
+          workspaceId: agent.workspaceId,
+          actorId: `a2a:${userId}`,
+          action: 'a2a.message_received',
+          runId,
+          detail: {
+            agentId,
+            traceparent: parsed.value.traceparent,
+            messageId: parsed.value.messageId,
+          },
+        });
+        return { kind: 'ok' as const, runId };
+      });
+      if (started.kind === 'budget') {
+        rpcError(-32029, 'A2A pilot budget exceeded for this workspace.');
+        return;
+      }
+      if (started.kind === 'limit') {
+        rpcError(-32029, 'This workspace has reached its active run limit.');
+        return;
+      }
+      await advanceRun(runtimeFor(dbh), started.runId);
+      res.json({
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          kind: 'task',
+          id: started.runId,
+          contextId: agentId,
+          status: { state: 'submitted' },
+        },
+      });
+    } catch (error) {
+      serverError(res, error, 'a2a message');
     }
   });
 

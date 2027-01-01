@@ -315,11 +315,16 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   query demand) gate any future OLAP pilot, whose shape (tenant-
   partitioned Parquet export, derived copy, re-proven isolation) is
   pre-agreed in the ADR.
-- [ ] **D16 — A2A pilot (A5/A7)** behind the protocol-order entry
+- [x] **D16 — A2A pilot (A5/A7)** behind the protocol-order entry
   criteria: allowlisted Agent Cards, delegated scope/budget, trace
   propagation, A2A-01…03 tests. Design may start now; live peers stay
   gated (see C-items). Sequenced after MCP per
-  `protocol-order-decision.md`.
+  `protocol-order-decision.md`. Pilot shipped 2027-01-01 behind
+  `A2A_PILOT=1` (default off): member-only Agent Cards for published
+  agents, `message/send` → run (single-text-input triggers, 10/hour/
+  workspace delegated budget), traceparent recorded in the audit
+  ledger; A7 probe rows added. Live peers remain gated on A5.
+  See `a2a-pilot-decision.md`.
 - [ ] **D17 — Skills-discovery index (A5/A6):** publish
   `/.well-known/agent-skills/index.json` (Cloudflare draft v0.2.0)
   behind a flag with artifact SHA-256, landing with the D16 pilot
