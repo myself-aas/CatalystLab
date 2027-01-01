@@ -103,6 +103,24 @@ export function serializeRequest(req: Partial<Request> & { headers?: Record<stri
   };
 }
 
+/**
+ * Error instances carry message/stack as non-enumerable properties, so
+ * plain JSON serialization logs them as `{}` — the cause of a fatal
+ * startup failure becomes invisible. Project an explicit shape instead;
+ * only scalar extras (codes, statuses) are carried over.
+ */
+export function serializeError(value: unknown): unknown {
+  if (!(value instanceof Error)) return value;
+  const extras: Record<string, unknown> = {};
+  for (const [key, extra] of Object.entries(value)) {
+    if (['name', 'message', 'stack'].includes(key)) continue;
+    if (extra === null || ['string', 'number', 'boolean'].includes(typeof extra)) {
+      extras[key] = extra;
+    }
+  }
+  return { name: value.name, message: value.message, stack: value.stack, ...extras };
+}
+
 export function serializeResponse(res: Partial<Response> & { getHeaders?: () => Record<string, unknown> }): {
   statusCode?: number;
   headers: Record<string, string>;
@@ -149,7 +167,9 @@ export function createLogger(destination?: pino.DestinationStream) {
       timestamp: pino.stdTimeFunctions.isoTime,
       serializers: {
         req: serializeRequest,
-        res: serializeResponse
+        res: serializeResponse,
+        err: serializeError,
+        error: serializeError
       }
     },
     destination

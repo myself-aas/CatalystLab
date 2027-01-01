@@ -51,6 +51,13 @@
       "source": "assistant-ui/skills",
       "sourceType": "github"
     },
+    "gh-fix-ci": {
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "computedHash": "c937071ab3bf10c67ce9ca4152f318de0d9fbb5a24e2652a7e7d5a760bbc31be",
+      "skillPath": "skills/.curated/gh-fix-ci/SKILL.md",
+      "source": "openai/skills",
+      "sourceType": "github"
+    },
     "hyperframes": {
       "commit": "fc432fcf74e412c4b86f7f32dd6f01c092f63a88",
       "computedHash": "b6bb5ac329241ab87279d5cf1b721d229ea50b3904e800f9a46856caaa7025f5",

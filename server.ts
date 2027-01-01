@@ -115,12 +115,25 @@ async function startServer(): Promise<void> {
     logger.info({ host, port, env: process.env.NODE_ENV || 'development' }, `[CatalystLab] Server listening on http://${host}:${port}`);
   });
 
+  // Background workers need the database; the HTTP surface does not.
+  // Without DATABASE_URL (e.g. CI smoke checks, fail-closed previews) the
+  // API still serves /api/health and fails closed per request, so worker
+  // startup must not take the whole process down.
+  const workerDb = ((): AgentDb | null => {
+    try {
+      return getDb() as unknown as AgentDb;
+    } catch (error) {
+      logger.warn({ error }, '[CatalystLab] Database unavailable; background workers disabled');
+      return null;
+    }
+  })();
+
   // D8: deployment outbox publisher + reconciliation sweeps. Timers are
   // unref'd; DEPLOYMENT_WORKERS=0 disables (e.g. multi-replica setups
   // that run a dedicated worker process).
-  const workers = process.env.DEPLOYMENT_WORKERS === '0'
+  const workers = process.env.DEPLOYMENT_WORKERS === '0' || !workerDb
     ? null
-    : startDeploymentWorkers(getDb() as unknown as AgentDb, {
+    : startDeploymentWorkers(workerDb, {
         onError: (where, error) => {
           logger.error({ where, error }, `[CatalystLab] Deployment worker error (${where})`);
         },
@@ -131,9 +144,9 @@ async function startServer(): Promise<void> {
 
   // D12/D13: scheduled memory-expiry + retention sweeps and alert
   // notification delivery. MAINTENANCE_WORKERS=0 disables.
-  const maintenance = process.env.MAINTENANCE_WORKERS === '0'
+  const maintenance = process.env.MAINTENANCE_WORKERS === '0' || !workerDb
     ? null
-    : startMaintenanceWorkers(getDb() as unknown as AgentDb, {
+    : startMaintenanceWorkers(workerDb, {
         onError: (where, error) => {
           logger.error({ where, error }, `[CatalystLab] Maintenance worker error (${where})`);
         },

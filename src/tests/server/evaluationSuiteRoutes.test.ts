@@ -176,16 +176,25 @@ describe('evaluation suite routes (D10)', () => {
 describe('comparison review route (D11)', () => {
   it('records a human decision beside the machine verdict', async () => {
     const { db } = testDb;
-    const { agentId } = await publishedAgentWithProfile();
+    const { agentId, profileVersionId: baselineId } = await publishedAgentWithProfile();
     const datasetId = await datasetWithCases(agentId);
     // Seed a comparison row directly: comparison creation (execution)
     // is covered at service level; this test pins the review wire shape.
+    // The second (candidate) profile version is created here rather than
+    // borrowed from another test's workspace rows: with
+    // --sequence.shuffle this test may run first, when no earlier
+    // version exists to borrow.
+    const candidateProfileRes = await call(`/api/agents/${agentId}/profiles`, json('POST', { name: 'Candidate', description: '' }));
+    expect(candidateProfileRes.status).toBe(201);
+    const { profile: candidateProfile } = await candidateProfileRes.json() as { profile: { id: string } };
+    const candidateSnapRes = await call(`/api/agents/${agentId}/profiles/${candidateProfile.id}/versions`, json('POST', {}));
+    expect(candidateSnapRes.status).toBe(201);
+    const { profileVersion: candidateVersion } = await candidateSnapRes.json() as { profileVersion: { id: string } };
+    const candidateId = candidateVersion.id;
+
     const agents = await (db.execute(sql`SELECT workspace_id FROM agents WHERE id = ${agentId}`) as Promise<{ rows?: Record<string, unknown>[] }>);
     const workspaceId = String((agents.rows ?? [])[0]?.workspace_id ?? '');
     expect(workspaceId).toBeTruthy();
-
-    const versions = await (db.execute(sql`SELECT id FROM agent_profile_versions WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC LIMIT 2`) as Promise<{ rows?: Record<string, unknown>[] }>);
-    const [candidateId, baselineId] = [String(versions.rows![0].id), String(versions.rows![1].id)];
 
     await db.execute(sql`INSERT INTO evaluation_comparisons (id, workspace_id, dataset_id, baseline_profile_version_id, candidate_profile_version_id, criteria_version, metrics, verdict, created_by)
       VALUES ('cmp-review-1', ${workspaceId}, ${datasetId}, ${baselineId}, ${candidateId}, 'plan05-v1', '{}'::jsonb, 'improved', 'supabase:a')`);

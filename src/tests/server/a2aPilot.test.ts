@@ -201,19 +201,30 @@ describe('A2A-03 trace propagation + budget', () => {
   });
 
   it('rate-limits beyond the delegated hourly budget', async () => {
-    const pin = await seedRunProfilePin(testDb.db, publishedAgentId, workspaceId);
+    // Isolated workspace (fresh owner): the budget is per-workspace, so
+    // seeded runs here must not starve the trace-propagation test when
+    // --sequence.shuffle runs this test first.
+    const BUDGET_OWNER = 'supabase:budget-owner';
+    const created = await createAgent(testDb.db, BUDGET_OWNER, template());
+    if (created.kind !== 'ok') throw new Error('budget agent create failed');
+    const budgetAgentId = created.value.id;
+    const budgetWorkspaceId = created.value.workspaceId;
+    const published = await publishAgent(testDb.db, BUDGET_OWNER, budgetAgentId, created.value.revision);
+    if (published.kind !== 'ok') throw new Error('budget agent publish failed');
+
+    const pin = await seedRunProfilePin(testDb.db, budgetAgentId, budgetWorkspaceId);
     for (let i = 0; i < 10; i++) {
       await testDb.db.insert(executionRuns).values({
         id: `a2a-budget-${i}`,
-        workspaceId,
-        agentId: publishedAgentId,
+        workspaceId: budgetWorkspaceId,
+        agentId: budgetAgentId,
         version: 1,
         manifest: template(),
         mode: 'simulation',
         status: 'succeeded',
         tokensUsed: 1,
         steps: 1,
-        startedBy: `a2a:${OWNER}`,
+        startedBy: `a2a:${BUDGET_OWNER}`,
         startedAt: new Date(),
         finishedAt: new Date(),
         profileVersionId: pin.profileVersionId,
@@ -221,7 +232,7 @@ describe('A2A-03 trace propagation + budget', () => {
       });
     }
     const body = await (await call(
-      `/api/agents/${publishedAgentId}/a2a/messages`, rpc(messageSend('one too many')),
+      `/api/agents/${budgetAgentId}/a2a/messages`, rpc(messageSend('one too many')), BUDGET_OWNER,
     )).json();
     expect(body.error.code).toBe(-32029);
   });
