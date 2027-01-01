@@ -265,15 +265,24 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   API. The installed `agent-browser` skill ships a `webmcp-gen`
   specialised guide (build/validate WebMCP tools) — use it for the
   spike if the binary is installed (G2).
-- [ ] **D20 — Studio rail deviation decision (WS-02):** either build the
+- [x] **D20 — Studio rail deviation decision (WS-02):** either build the
   discrete 72px rail element or record the "no counterpart" deviation
-  (drawer + tabbed mobile panels) as accepted in an ADR.
+  (drawer + tabbed mobile panels) as accepted in an ADR. Resolved
+  2027-01-01: deviation accepted in `studio-rail-decision.md` (drawer
+  is the navigation surface; revisit trigger recorded).
 - [ ] **D21 — (Optional, recorded non-goals)** Group drag, named groups,
   spatial region select for the canvas. Only if the owner promotes them
-  from `selection-groups-decision.md` non-goals.
-- [ ] **D22 — Approval-route validation ordering:** body-schema check
-  precedes ownership (400 before 404, no data exposure). Revisit only
-  if enumeration-resistance requirements tighten. *Authority ADR risk 4.*
+  from `selection-groups-decision.md` non-goals. Reviewed 2027-01-01: a
+  blanket "implement everything" instruction was **not** treated as
+  per-item promotion of recorded non-goals (the register's own gate);
+  explicit per-item promotion from the owner reopens these.
+- [x] **D22 — Approval-route validation ordering:** body-schema check
+  precedes ownership (400 before 404, no data exposure). Reviewed
+  2027-01-01 against `server/agents/routes.ts`
+  (`POST /:id/runs/:runId/approvals/:approvalId`): `decisionBodySchema`
+  400 precedes the ownership load 404 — the desired ordering already
+  holds; no change warranted absent tightened enumeration-resistance
+  requirements. *Authority ADR risk 4.*
 - [x] **D23 — Pin `packageManager` in `package.json`** (inventory notes
   it unpinned) and confirm CI runs the pinned Node 24 line. Shipped
   2027-01-01: `"packageManager": "npm@11.6.2"` (the npm line bundled
@@ -283,7 +292,16 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
 - [ ] **D24 — Windows/Node 24 re-verification** owed from Plan 01:
   path-length, symlink-privilege, and `jq` skips are probed in tests,
   but the `controlPlaneDb` reset failure seen on Windows was not
-  reproduced or diagnosed in the Linux sandbox.
+  reproduced or diagnosed in the Linux sandbox. Probe inventory
+  2027-01-01: `jq` availability skip (`autoMergeGate.test.ts`
+  `skipIf(jqUnavailable)`), symlink-privilege probe (`deployCli.test.ts`
+  `canSymlink` + `skipIf`), path-length now unit-probed portably
+  (`publishPath` 512-char cap, `publishReservedPrefix.test.ts`).
+  `controlPlaneDb` no longer exists in the tree (searched
+  src/packages/scripts, .ts/.mjs) — its reset failure cannot be
+  reproduced against current code. **Still owed:** an actual Windows /
+  Node 24 run of the suite; this sandbox is Linux/Node 22, so the item
+  stays open with the probe inventory as evidence.
 
 ## E. Evidence, hardening and release gates (people / hardware / hosted)
 
