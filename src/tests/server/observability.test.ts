@@ -16,7 +16,7 @@ import {
   evaluationDatasets, evaluationRuns, executionRuns,
   runEvents, runToolCalls,
 } from '../../../server/db/agentSchema';
-import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { createAgentTestDb, seedRunProfilePin, type AgentTestDb } from '../helpers/agentDb';
 
 function ok<T>(outcome: ObservabilityOutcome<T>): T {
   if (outcome.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(outcome)}`);
@@ -60,6 +60,7 @@ async function seedRun(
 ) {
   runCounter += 1;
   const id = overrides.id ?? `run-${runCounter}`;
+  const pin = await seedRunProfilePin(testDb.db, agent.id, agent.workspaceId);
   await testDb.db.insert(executionRuns).values({
     id,
     workspaceId: agent.workspaceId,
@@ -73,6 +74,8 @@ async function seedRun(
     startedBy: OWNER,
     startedAt: at(-30 * 60 * 1000),
     finishedAt: at(-30 * 60 * 1000 + 1000),
+    profileVersionId: pin.profileVersionId,
+    manifestDigest: pin.manifestDigest,
     ...overrides,
   });
   return id;

@@ -10,7 +10,7 @@ import { OutboundUrlError, validateOutboundUrl } from '../../../server/agents/ou
 import {
   executionRuns, runEvents, runToolCalls,
 } from '../../../server/db/agentSchema';
-import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { createAgentTestDb, seedRunProfilePin, type AgentTestDb } from '../helpers/agentDb';
 
 /**
  * A7 formal probe (Plan 12): trust-boundary controls as executable
@@ -62,6 +62,7 @@ async function seedRun(
 ) {
   runCounter += 1;
   const id = overrides.id ?? `run-${runCounter}`;
+  const pin = await seedRunProfilePin(testDb.db, agent.id, agent.workspaceId);
   await testDb.db.insert(executionRuns).values({
     id,
     workspaceId: agent.workspaceId,
@@ -75,6 +76,8 @@ async function seedRun(
     startedBy: OWNER,
     startedAt: at(-30 * 60 * 1000),
     finishedAt: at(-30 * 60 * 1000 + 1000),
+    profileVersionId: pin.profileVersionId,
+    manifestDigest: pin.manifestDigest,
     ...overrides,
   });
   return id;

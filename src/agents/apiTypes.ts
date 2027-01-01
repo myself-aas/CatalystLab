@@ -47,7 +47,28 @@ export interface AgentProfileSummary {
   createdAt: string;
 }
 
-/** Immutable profile snapshot: published agent version + digests. */
+export interface ProfileGrantSnapshot {
+  toolId: string;
+  scopes: string[];
+}
+
+export interface McpPin {
+  serverId: string;
+  toolId: string;
+  schemaHash: string;
+}
+
+/** Immutable execution config captured with a profile version (D1 compare). */
+export interface ProfileConfigSnapshot {
+  workerType: string;
+  model: { provider: string; modelId: string };
+  agentVersion: number;
+  grants: ProfileGrantSnapshot[];
+  mcpPins: McpPin[];
+  skillPins: string[];
+}
+
+/** Immutable profile snapshot: published agent version + digests + config. */
 export interface ProfileVersionSummary {
   id: string;
   profileId: string;
@@ -58,6 +79,7 @@ export interface ProfileVersionSummary {
   agentVersion: number;
   manifestDigest: string;
   configSha256: string;
+  config: ProfileConfigSnapshot;
   createdAt: string;
 }
 

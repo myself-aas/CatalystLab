@@ -21,6 +21,76 @@ function shortDigest(digest: string): string {
   return `${digest.slice(0, 12)}…`;
 }
 
+function formatGrants(version: ProfileVersionSummary): string {
+  const grants = version.config?.grants ?? [];
+  if (grants.length === 0) return 'none';
+  return grants.map((grant) => `${grant.toolId} (${grant.scopes.join(', ') || 'no scopes'})`).join('; ');
+}
+
+function formatMcpPins(version: ProfileVersionSummary): string {
+  const pins = version.config?.mcpPins ?? [];
+  if (pins.length === 0) return 'none';
+  return pins.map((pin) => `${pin.serverId}/${pin.toolId} @ ${shortDigest(pin.schemaHash)}`).join('; ');
+}
+
+function formatSkillPins(version: ProfileVersionSummary): string {
+  const pins = version.config?.skillPins ?? [];
+  return pins.length === 0 ? 'none' : pins.join(', ');
+}
+
+/**
+ * D1: side-by-side compare of two immutable profile versions. Changed
+ * cells are marked visually and for assistive tech; identical rows are
+ * shown unmarked so reviewers can confirm nothing moved.
+ */
+function ProfileVersionCompare({ profileName, versions }: { profileName: string; versions: ProfileVersionSummary[] }) {
+  const [older, newer] = [...versions].sort((a, b) => a.version - b.version);
+  const rows: { label: string; values: [string, string] }[] = [
+    { label: 'Worker', values: [older.workerType, newer.workerType] },
+    { label: 'Model', values: [`${older.modelProvider} / ${older.modelId}`, `${newer.modelProvider} / ${newer.modelId}`] },
+    { label: 'Agent version', values: [`v${older.agentVersion}`, `v${newer.agentVersion}`] },
+    { label: 'Manifest digest', values: [shortDigest(older.manifestDigest), shortDigest(newer.manifestDigest)] },
+    { label: 'Config SHA-256', values: [shortDigest(older.configSha256), shortDigest(newer.configSha256)] },
+    { label: 'Tool grants', values: [formatGrants(older), formatGrants(newer)] },
+    { label: 'MCP pins', values: [formatMcpPins(older), formatMcpPins(newer)] },
+    { label: 'Skill pins', values: [formatSkillPins(older), formatSkillPins(newer)] },
+  ];
+  return (
+    <div className="studio-compare" role="group" aria-label={`Comparing ${profileName} v${older.version} with v${newer.version}`}>
+      <p className="studio-panel-note">
+        Comparing v{older.version} (agent v{older.agentVersion}) with v{newer.version} (agent v{newer.agentVersion}).
+      </p>
+      <table className="studio-compare-table">
+        <thead>
+          <tr>
+            <th scope="col">Field</th>
+            <th scope="col">v{older.version}</th>
+            <th scope="col">v{newer.version}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const changed = row.values[0] !== row.values[1];
+            return (
+              <tr key={row.label}>
+                <th scope="row">{row.label}</th>
+                <td className={changed ? 'studio-compare-changed' : undefined}>
+                  {row.values[0]}
+                  {changed && <span className="studio-sr-only"> (changed)</span>}
+                </td>
+                <td className={changed ? 'studio-compare-changed' : undefined}>
+                  {row.values[1]}
+                  {changed && <span className="studio-sr-only"> (changed)</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 interface ProfileItemProps {
   profile: AgentProfileSummary;
   agentId: string;
@@ -52,6 +122,14 @@ function ProfileItem({ profile, agentId, owner, canSnapshot, profilesKey }: Prof
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pinVersionId, setPinVersionId] = useState('');
   const [pinPurpose, setPinPurpose] = useState<ProfilePinPurpose>('release');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+
+  function toggleCompare(versionId: string) {
+    setCompareIds((current) => {
+      if (current.includes(versionId)) return current.filter((id) => id !== versionId);
+      return current.length >= 2 ? current : [...current, versionId];
+    });
+  }
 
   const selectedPinVersion = pinVersionId || versions[versions.length - 1]?.id || '';
 
@@ -150,9 +228,25 @@ function ProfileItem({ profile, agentId, owner, canSnapshot, profilesKey }: Prof
                 v{version.version} · agent v{version.agentVersion} · {version.workerType} ·{' '}
                 <code>digest {shortDigest(version.manifestDigest)}</code>
               </span>
+              <label className="studio-compare-toggle">
+                <input
+                  type="checkbox"
+                  checked={compareIds.includes(version.id)}
+                  disabled={!compareIds.includes(version.id) && compareIds.length >= 2}
+                  onChange={() => toggleCompare(version.id)}
+                />
+                Compare
+              </label>
             </li>
           ))}
         </ul>
+      )}
+
+      {compareIds.length === 2 && (
+        <ProfileVersionCompare
+          profileName={profile.name}
+          versions={versions.filter((version) => compareIds.includes(version.id))}
+        />
       )}
 
       <div className="studio-profile-actions">

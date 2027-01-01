@@ -41,12 +41,30 @@ const state = {
   jobs: [] as FakeJob[],
   approvals: [] as Array<{ jobId: string; decision: string; scopeHash: string }>,
   installations: {} as Record<string, FakeInstallation>,
+  profiles: [] as Array<{ id: string; agentId: string; name: string; description: string; latestVersionId: string | null; createdAt: string }>,
+  profileVersions: [] as Array<Record<string, unknown>>,
   failProbe: false,
   nextJob: 1,
 };
 
 function resetState() {
   state.versions = [{ version: 2 }, { version: 1 }];
+  state.profiles = [{
+    id: 'profile-1', agentId: 'agent-1', name: 'Release',
+    description: '', latestVersionId: 'pv-2', createdAt: '2026-12-30T00:00:00.000Z',
+  }];
+  state.profileVersions = [
+    {
+      id: 'pv-1', profileId: 'profile-1', version: 1, workerType: 'in-process-simulation',
+      modelProvider: 'deterministic', modelId: 'deterministic', agentVersion: 1,
+      manifestDigest: 'c'.repeat(64), configSha256: 'd'.repeat(64), createdAt: '2026-12-30T00:00:00.000Z',
+    },
+    {
+      id: 'pv-2', profileId: 'profile-1', version: 2, workerType: 'in-process-simulation',
+      modelProvider: 'deterministic', modelId: 'deterministic', agentVersion: 2,
+      manifestDigest: 'e'.repeat(64), configSha256: 'f'.repeat(64), createdAt: '2026-12-30T01:00:00.000Z',
+    },
+  ];
   state.jobs = [];
   state.approvals = [];
   state.installations = {};
@@ -79,6 +97,12 @@ function fakeFetch(url: string): unknown {
       versions: state.versions.map((v) => ({ version: v.version, manifest: {}, publishedAt: '2026-12-30T00:00:00.000Z' })),
     };
   }
+  if (url === '/api/agents/agent-1/profiles') {
+    return { ok: true, profiles: state.profiles };
+  }
+  if (/^\/api\/agents\/agent-1\/profiles\/[^/]+\/versions$/.test(url)) {
+    return { ok: true, versions: state.profileVersions };
+  }
   if (url === '/api/agents/agent-1/deployments') {
     return {
       ok: true,
@@ -109,7 +133,7 @@ function fakeMutate(url: string, _method: string, body?: unknown): unknown {
       id: `job-${state.nextJob}`,
       agentId: 'agent-1',
       version: typeof payload.version === 'number' ? payload.version : 2,
-      profileVersionId: null,
+      profileVersionId: typeof payload.profileVersionId === 'string' ? payload.profileVersionId : null,
       targetKind,
       targetConfig,
       state: 'planned',
@@ -194,6 +218,25 @@ describe('DeployPanel', () => {
     expect(await screen.findByText(/Publish an agent version/)).toBeTruthy();
     const create = screen.getByRole('button', { name: 'Create deployment plan' }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
+  });
+
+  it('sends the chosen profile version when creating a pinned deployment plan (D3)', async () => {
+    renderPanel();
+    const profileSelect = await screen.findByLabelText('Execution profile');
+    fireEvent.change(profileSelect, { target: { value: 'profile-1' } });
+    // Latest version is preselected from the profile's latestVersionId.
+    const versionSelect = await screen.findByLabelText('Profile version') as HTMLSelectElement;
+    await waitFor(() => expect(versionSelect.value).toBe('pv-2'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create deployment plan' }));
+    await waitFor(() => expect(state.jobs).toHaveLength(1));
+    expect(state.jobs[0].profileVersionId).toBe('pv-2');
+  });
+
+  it('omits profileVersionId when no profile is pinned', async () => {
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Create deployment plan' }));
+    await waitFor(() => expect(state.jobs).toHaveLength(1));
+    expect(state.jobs[0].profileVersionId).toBeNull();
   });
 
   it('labels the simulation and reveals only the chosen target fields', async () => {

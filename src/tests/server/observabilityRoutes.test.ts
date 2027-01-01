@@ -8,7 +8,7 @@ import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentManifest } from '../../agents/manifest';
 import { eq } from 'drizzle-orm';
 import { agents, executionRuns } from '../../../server/db/agentSchema';
-import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { createAgentTestDb, seedRunProfilePin, type AgentTestDb } from '../helpers/agentDb';
 
 let server: Server;
 let baseUrl: string;
@@ -78,7 +78,12 @@ async function createAgent(user = 'a'): Promise<{ agentId: string; workspaceId: 
 }
 
 let runCounter = 0;
+const failedRunPins = new Map<string, { profileVersionId: string; manifestDigest: string }>();
 async function seedFailedRuns(agentId: string, workspaceId: string, count: number) {
+  if (!failedRunPins.has(agentId)) {
+    failedRunPins.set(agentId, await seedRunProfilePin(testDb.db, agentId, workspaceId));
+  }
+  const pin = failedRunPins.get(agentId)!;
   for (let i = 0; i < count; i++) {
     runCounter += 1;
     await testDb.db.insert(executionRuns).values({
@@ -94,6 +99,8 @@ async function seedFailedRuns(agentId: string, workspaceId: string, count: numbe
       startedBy: 'supabase:a',
       startedAt: at(-30 * 60 * 1000),
       finishedAt: at(-30 * 60 * 1000 + 1000),
+      profileVersionId: pin.profileVersionId,
+      manifestDigest: pin.manifestDigest,
     });
   }
 }
@@ -200,6 +207,7 @@ describe('observability routes', () => {
 
   it('serves a trace for a seeded run and 404s unknown runs', async () => {
     const { agentId, workspaceId } = await createAgent();
+    const pin = await seedRunProfilePin(testDb.db, agentId, workspaceId);
     await testDb.db.insert(executionRuns).values({
       id: 'route-trace-run',
       workspaceId,
@@ -213,6 +221,8 @@ describe('observability routes', () => {
       startedBy: 'supabase:a',
       startedAt: at(-60000),
       finishedAt: at(-59000),
+      profileVersionId: pin.profileVersionId,
+      manifestDigest: pin.manifestDigest,
     });
     const traceRes = await call(`/api/agents/${agentId}/observability/traces/route-trace-run`);
     expect(traceRes.status).toBe(200);

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type {
-  AgentVersionSummary, DeploymentDetailResponse, DeploymentJobState,
+  AgentProfileSummary, AgentVersionSummary, DeploymentDetailResponse, DeploymentJobState,
   DeploymentListResponse, DeploymentReconcileResponse, DeploymentResponse,
-  DeploymentTargetKind,
+  DeploymentTargetKind, ProfileListResponse, ProfileVersionsResponse,
 } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 
@@ -57,6 +57,8 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
 
   const [targetKind, setTargetKind] = useState<DeploymentTargetKind>('website_widget');
   const [version, setVersion] = useState<number | ''>('');
+  const [profileId, setProfileId] = useState('');
+  const [profileVersionId, setProfileVersionId] = useState('');
   const [origin, setOrigin] = useState('');
   const [endpointUrl, setEndpointUrl] = useState('');
   const [image, setImage] = useState('');
@@ -73,7 +75,28 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
   );
   const detail = detailData?.deployment ?? null;
 
-  const createDisabled = busy || !versionsData || versions.length === 0;
+  // Execution profile pin (D3): optional profile + one of its immutable
+  // versions; the server re-validates ownership before planning.
+  const profilesKey = [`/api/agents/${encodedAgentId}/profiles`, owner] as const;
+  const { data: profilesData } = useSWR<ProfileListResponse>(
+    profilesKey, ([url]) => workspaceFetcher<ProfileListResponse>(url),
+  );
+  const profiles: AgentProfileSummary[] = profilesData?.profiles ?? [];
+  const selectedProfile = profiles.find((entry) => entry.id === profileId) ?? null;
+  const profileVersionsKey = selectedProfile
+    ? [`/api/agents/${encodedAgentId}/profiles/${encodeURIComponent(selectedProfile.id)}/versions`, owner] as const
+    : null;
+  const { data: profileVersionsData } = useSWR<ProfileVersionsResponse>(
+    profileVersionsKey, ([url]) => workspaceFetcher<ProfileVersionsResponse>(url),
+  );
+  const profileVersions = profileVersionsData?.versions ?? [];
+  const effectiveProfileVersionId = profileVersionId
+    || selectedProfile?.latestVersionId
+    || profileVersions[profileVersions.length - 1]?.id
+    || '';
+
+  const createDisabled = busy || !versionsData || versions.length === 0
+    || (!!selectedProfile && !effectiveProfileVersionId);
 
   async function refreshDetailAndList() {
     await mutate(deploymentsKey);
@@ -95,6 +118,7 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
         idempotencyKey: newIdempotencyKey(),
       };
       if (version !== '') body['version'] = version;
+      if (selectedProfile && effectiveProfileVersionId) body['profileVersionId'] = effectiveProfileVersionId;
       const response = await workspaceMutation<DeploymentResponse>(
         `/api/agents/${encodedAgentId}/deployments`, 'POST', body,
       );
@@ -185,6 +209,35 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
             ))}
           </select>
         </label>
+        <label>
+          Execution profile (optional)
+          <select
+            aria-label="Execution profile"
+            value={profileId}
+            onChange={(event) => { setProfileId(event.target.value); setProfileVersionId(''); }}
+          >
+            <option value="">No profile pin</option>
+            {profiles.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.name}</option>
+            ))}
+          </select>
+        </label>
+        {selectedProfile && (
+          <label>
+            Profile version
+            <select
+              aria-label="Profile version"
+              value={effectiveProfileVersionId}
+              onChange={(event) => setProfileVersionId(event.target.value)}
+            >
+              {[...profileVersions].sort((a, b) => b.version - a.version).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  v{entry.version} · agent v{entry.agentVersion} · {entry.workerType}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {targetKind === 'website_widget' && (
           <label>
             Website origin (optional)

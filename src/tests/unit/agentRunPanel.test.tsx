@@ -161,6 +161,14 @@ function installServer(
       agentVersion: 2,
       manifestDigest: SEEDED_DIGEST,
       configSha256: 'b'.repeat(64),
+      config: {
+        workerType: 'in-process-simulation',
+        model: { provider: 'deterministic', modelId: 'deterministic' },
+        agentVersion: 2,
+        grants: [],
+        mcpPins: [],
+        skillPins: [],
+      },
       createdAt: '2026-12-30T02:00:00.000Z',
     }] : [],
     decisionCalls: [],
@@ -546,6 +554,16 @@ describe('run panel profile pinning', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Start run' }));
     await waitFor(() => expect(server.startCalls).toHaveLength(1));
     expect(server.startCalls[0]).toMatchObject({ profileVersionId: SEEDED_VERSION_ID });
+  });
+
+  it('shows the pinned badge and digest note for a pinned run (D2)', async () => {
+    const pinned = makeRun({ profileVersionId: SEEDED_VERSION_ID, manifestDigest: SEEDED_DIGEST });
+    installServer(supportManifest(), [pinned]);
+    renderEditor();
+    expect(await screen.findByText(/Pinned to an immutable profile version/)).toBeInTheDocument();
+    expect(screen.getByText(/manifest digest/)).toBeInTheDocument();
+    // Recent-runs list carries the pinned marker too.
+    expect(screen.getAllByText(/pinned/i).length).toBeGreaterThanOrEqual(2);
   });
 
   it('omits profileVersionId from the body when the default option is chosen', async () => {

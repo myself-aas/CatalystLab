@@ -144,8 +144,10 @@ export async function createRunRecord(
     state: Record<string, string>;
     startedBy: string;
     startedAt: Date;
-    profileVersionId?: string | null;
-    manifestDigest?: string | null;
+    // Mandatory since D4 (migration 016): runtime resolves/auto-creates
+    // the pin before calling, so a run row can never be unpinned.
+    profileVersionId: string;
+    manifestDigest: string;
     idempotencyKey?: string | null;
   },
 ): Promise<void> {
@@ -163,8 +165,8 @@ export async function createRunRecord(
     tokensUsed: 0,
     startedBy: input.startedBy,
     startedAt: input.startedAt,
-    profileVersionId: input.profileVersionId ?? null,
-    manifestDigest: input.manifestDigest ?? null,
+    profileVersionId: input.profileVersionId,
+    manifestDigest: input.manifestDigest,
     idempotencyKey: input.idempotencyKey ?? null,
   });
 }

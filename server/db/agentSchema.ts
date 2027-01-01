@@ -110,8 +110,10 @@ export const executionRuns = pgTable(
     output: text('output'),
     leaseToken: text('lease_token'),
     leaseUntil: timestamp('lease_until', { withTimezone: true }),
-    profileVersionId: text('profile_version_id').references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
-    manifestDigest: text('manifest_digest'),
+    // NOT NULL since migration 016 (D4): runtime auto-pins latest or
+    // auto-creates a Default v1; legacy rows backfilled by script + SQL.
+    profileVersionId: text('profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    manifestDigest: text('manifest_digest').notNull(),
     // Slice B: client-supplied idempotency key for run creation; NULL for
     // unkeyed starts. Server-internal — never serialized into run payloads.
     idempotencyKey: text('idempotency_key'),

@@ -8,7 +8,7 @@ import type { ObservabilityOutcome, OtlpTracePayload } from '../../../server/age
 import {
   approvals, executionRuns, runEvents, runToolCalls,
 } from '../../../server/db/agentSchema';
-import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { createAgentTestDb, seedRunProfilePin, type AgentTestDb } from '../helpers/agentDb';
 
 function ok<T>(outcome: ObservabilityOutcome<T>): T {
   if (outcome.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(outcome)}`);
@@ -49,6 +49,7 @@ async function createAgentRow() {
 async function seedRun(agentId: string, workspaceId: string, overrides: Partial<typeof executionRuns.$inferInsert> = {}) {
   const { db } = testDb;
   const id = overrides.id ?? 'run-1';
+  const pin = await seedRunProfilePin(db, agentId, workspaceId);
   await db.insert(executionRuns).values({
     id,
     workspaceId,
@@ -62,6 +63,8 @@ async function seedRun(agentId: string, workspaceId: string, overrides: Partial<
     startedBy: OWNER,
     startedAt: at(0),
     finishedAt: at(3000),
+    profileVersionId: pin.profileVersionId,
+    manifestDigest: pin.manifestDigest,
     ...overrides,
   });
   return id;

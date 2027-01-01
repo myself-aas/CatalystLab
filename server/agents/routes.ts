@@ -479,6 +479,7 @@ function profileVersionSummary(row: ProfileVersionRow): ProfileVersionSummary {
     agentVersion: row.agentVersion,
     manifestDigest: row.manifestDigest,
     configSha256: row.configSha256,
+    config: row.config,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -2436,12 +2437,15 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
           manifestDigest: profilePin?.manifestDigest ?? null,
           idempotencyKey,
         });
+        // Read back the pin runtime actually stored: without an explicit
+        // profileVersionId it auto-pins latest/auto-creates Default (D4).
+        const created = await getRunRecord(tx, runId);
         await insertRunAudit(tx, {
           workspaceId: agent.workspaceId,
           actorId: userId,
           action: 'run.started',
           runId,
-          detail: { agentId, version, profileVersionId: profilePin?.id ?? null },
+          detail: { agentId, version, profileVersionId: created?.profileVersionId ?? profilePin?.id ?? null },
         });
         return { kind: 'ok' as const, runId };
       });

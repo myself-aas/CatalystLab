@@ -167,7 +167,7 @@ describe('pinned runs', () => {
     return { profileId: profile.id, versionId: profileVersion.id, manifestDigest: profileVersion.manifestDigest };
   }
 
-  it('records the exact profile version and digest on a pinned run; legacy runs stay unpinned', async () => {
+  it('records the exact profile version and digest on a pinned run; unpinned starts auto-pin the latest version (D4)', async () => {
     const { agentId } = await createPublishedAgent();
     const { versionId, manifestDigest } = await profileWithVersion(agentId);
 
@@ -182,7 +182,9 @@ describe('pinned runs', () => {
     const legacy = await call(`/api/agents/${agentId}/runs`, json('POST', { input: { question: 'hi' } }));
     expect(legacy.status).toBe(201);
     const legacyBody = await legacy.json() as { run: { profileVersionId: string | null; manifestDigest: string | null } };
-    expect(legacyBody.run).toMatchObject({ profileVersionId: null, manifestDigest: null });
+    // D4: no unpinned runs anymore — the start auto-pins the agent's
+    // latest profile version (the only one here).
+    expect(legacyBody.run).toMatchObject({ profileVersionId: versionId, manifestDigest });
   });
 
   it('rejects unknown and other-agent profile versions with 404', async () => {

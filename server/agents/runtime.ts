@@ -13,6 +13,7 @@ import {
   type ApprovalRecord, type NewRunEvent, type RunCommit, type RunRecord,
 } from './runRepository';
 import type { RunErrorCode, RunStatus } from '../db/agentSchema';
+import { resolveOrCreateRunPin, resolveProfileVersionForAgent } from './profiles';
 
 export type { RunErrorCode, RunStatus } from '../db/agentSchema';
 export type { RunEvent } from './runRepository';
@@ -81,6 +82,29 @@ export async function startRun(
       if (!Object.hasOwn(state, flatKey)) state[flatKey] = value;
     }
   }
+  // Every run pins an immutable profile version (A3; D4 made the column
+  // NOT NULL). Explicit pin wins; a missing digest is re-resolved from
+  // the pinned version; otherwise the agent's latest version is pinned,
+  // auto-creating a Default v1 from this manifest on first run.
+  let pin: { id: string; manifestDigest: string };
+  if (input.profileVersionId) {
+    const resolved = await resolveProfileVersionForAgent(deps.db, input.agentId, input.profileVersionId);
+    if (!resolved && !input.manifestDigest) {
+      throw new Error('Profile version not found for this agent.');
+    }
+    pin = {
+      id: input.profileVersionId,
+      manifestDigest: input.manifestDigest ?? resolved?.manifestDigest ?? '',
+    };
+  } else {
+    pin = await resolveOrCreateRunPin(deps.db, {
+      userId: input.startedBy,
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      manifest: input.manifest,
+      agentVersion: input.version,
+    });
+  }
   const runId = randomUUID();
   await createRunRecord(deps.db, {
     id: runId,
@@ -92,8 +116,8 @@ export async function startRun(
     state,
     startedBy: input.startedBy,
     startedAt: (deps.now ?? defaultNow)(),
-    profileVersionId: input.profileVersionId ?? null,
-    manifestDigest: input.manifestDigest ?? null,
+    profileVersionId: pin.id,
+    manifestDigest: pin.manifestDigest,
     idempotencyKey: input.idempotencyKey ?? null,
   });
   return runId;

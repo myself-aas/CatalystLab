@@ -40,6 +40,16 @@ Sequencing is decision MP-3 in `master-plan-checklist.md`.
    executing from their stored manifest snapshot; the pin is the
    reproducibility record. Blocked by: nothing technical — deferred pending
    the backfill + worker (Plan 03 runtime remainder).
+
+   **Resolved 2027-01-01:** every run start now pins an immutable profile
+   version. `runtime.startRun` honours an explicit pin (cross-agent pins
+   rejected), else pins the agent's latest version, else auto-creates a
+   "Default" profile v1 from the run's own manifest (audited) — so the
+   legacy start path pins too. Migration `016` backfills history from
+   existing versions and sets both columns `NOT NULL`;
+   `npm run db:backfill-run-pins` covers agents whose runs predate every
+   profile version (run before applying 016 there). Matches A3's
+   "retained for the life of the tenant" requirement.
 7. **Pin content.** MCP-server and skill pin sets are typed and stored empty
    in 03b; their content arrives with Plans 04 (connections) and 05
    (skills). Versions created now are superseded by later versions carrying
