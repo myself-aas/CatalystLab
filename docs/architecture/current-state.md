@@ -758,6 +758,23 @@ what is actually unblockable from code:
   `frontend-browser-audit.mjs` (evidence: CI Chromium job). Approval
   route observation: body-schema validation precedes ownership check
   (400 before 404; no exposure).
+- **Env/seed definitions — shipped.** Four templates (base/local/
+  staging/prod) share one 18-key set; `check:env` enforces parity,
+  canonical-origin pins, and a code census (every `process.env` /
+  `import.meta.env` read in app code must be documented — it caught
+  undocumented `PREVIEW_FRAME_ANCESTORS`). `db:seed:local` seeds an
+  idempotent demo org/workspace/membership + agent into local Postgres
+  after `db:migrate` (refuses `NODE_ENV=production`). Hosted staging
+  remains `[!]` — no hosted environment exists.
+- **A2 authority ADR — finalized.** `docs/architecture/authority-decision.md`:
+  one authority per domain (Supabase Auth identity; Postgres designated
+  application data — migrations 001–015 still not applied live; D1
+  designated but `REPLACE_WITH_D1_UUID` placeholder unprovisioned;
+  Supabase Storage assets; four-template configuration authority;
+  commerce authority none per MP-4). App-layer tenancy is the current
+  control; enabling Postgres RLS policies is recorded as a precondition
+  for applying migrations to any hosted database. All MP-5 verify items
+  dispositioned; OAuth secret rotation recorded as an owner action.
 - **Pentest-adjacent evidence:** `npm audit` = 0 vulnerabilities at
   every severity (2026-12-31, with the OCR dependencies installed).
   Self-assessment only — the independent pentest + retest gate remains

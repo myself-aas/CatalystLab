@@ -25,6 +25,7 @@
     "db:migrate": "node scripts/migrate-db.mjs",
     "db:migrate:control": "tsx scripts/control-plane-db.ts migrate",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed:local": "tsx scripts/seed-local.ts",
     "db:reset": "tsx scripts/control-plane-db.ts reset",
     "db:plans": "tsx scripts/control-plane-db.ts plans",
     "build": "tsx scripts/build-registry.ts --check && vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",

@@ -85,7 +85,9 @@ describe('authentication routing', () => {
     advanceToPassword();
     input('password', 'password123');
     fireEvent.submit(document.querySelector('form.workspace-auth-form')!);
-    expect(await screen.findByRole('heading', { name: 'Check your email.' })).toHaveFocus();
+    const confirmationHeading = await screen.findByRole('heading', { name: 'Check your email.' });
+    // Focus lands in a post-mount effect; findByRole alone races it.
+    await waitFor(() => expect(confirmationHeading).toHaveFocus());
     expect(screen.getByText('person@example.com')).toBeInTheDocument();
     expect(screen.getByText(/spam or junk folder/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Resend confirmation email' })).toBeDisabled();
