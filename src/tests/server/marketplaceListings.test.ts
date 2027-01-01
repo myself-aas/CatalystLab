@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { AgentManifest } from '../../agents/manifest';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import type { AgentDb } from '../../../server/agents/db';
@@ -108,6 +108,13 @@ afterAll(async () => {
   await testDb.close();
 });
 
+// `npm test` runs with --sequence.shuffle: tests must not depend on
+// listings created by earlier tests (the unique live-listing index and
+// the stale "Concierge" listing made outcomes order-dependent).
+beforeEach(async () => {
+  await testDb.exec('DELETE FROM marketplace_listings');
+});
+
 describe('cost disclosure derivation', () => {
   it('tiers manifests by consequential tools, then model use, then neither', () => {
     expect(deriveCostDisclosure(consequentialManifest())).toMatchObject({
@@ -135,6 +142,9 @@ describe('listing creation', () => {
 
   it('refuses duplicates, unpublished agents, viewers, and foreign tenancy', async () => {
     const { db } = testDb;
+    ok(await createListing(db, 'owner-1', 'ws-1', {
+      agentId: 'agent-1', title: 'Concierge',
+    }));
     expect((await createListing(db, 'owner-1', 'ws-1', {
       agentId: 'agent-1', title: 'Dup',
     })).kind).toBe('conflict');
@@ -224,6 +234,9 @@ describe('publisher-review flow', () => {
 
   it('lists workspace listings for the agent and stays tenant-scoped', async () => {
     const { db } = testDb;
+    ok(await createListing(db, 'owner-1', 'ws-1', {
+      agentId: 'agent-1', title: 'Concierge', category: 'Travel',
+    }));
     const mine = ok(await listListings(db, 'viewer-1', 'ws-1', 'agent-1'));
     expect(mine.some((row) => row.title === 'Concierge')).toBe(true);
     expect((await listListings(db, 'owner-2', 'ws-2')).kind).toBe('ok');

@@ -53,8 +53,11 @@ describe('GenUiPanel', () => {
     render(<GenUiPanel />);
     fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'openui' } });
     fireEvent.click(screen.getByLabelText(/malformed/i));
-    const fallback = await screen.findByRole('status');
-    expect(fallback).toHaveTextContent(/unknown-component/);
+    // Wait for the validation reason text itself: the Suspense fallback
+    // ("Loading OpenUI renderer…") also has role="status", so
+    // findByRole('status') can resolve with the loading placeholder
+    // before the lazy chunk lands when this test runs first.
+    expect(await screen.findByText(/unknown-component/)).toBeInTheDocument();
   });
 
   it('hotel flow: typed values survive confirmation and land in the action log', () => {
