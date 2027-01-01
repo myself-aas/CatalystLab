@@ -3,6 +3,7 @@ import helmet from 'helmet';
 import zlib from 'node:zlib';
 import { createWorkspaceRouter } from './core/workspaceRoutes';
 import { createAgentRouter } from './agents/routes';
+import { discoveryDocsHandler, openApiHandler } from './discovery';
 import { requestLoggingMiddleware, logger } from './core/logger';
 import { supabaseProjectUrl } from '../src/lib/supabaseShared';
 import { frameAncestorsFromEnv } from './core/frameAncestors';
@@ -154,6 +155,12 @@ export function createApp(): Promise<express.Express> {
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ ok: true, service: 'catalystlab', mode: 'coding-platform', time: new Date().toISOString() });
   });
+
+  // D18: discovery documents for the APIs this deployment operates.
+  // No OAuth AS/PRM metadata is published: no authorization server is
+  // operated here (bearer JWTs are issued by the identity provider).
+  app.get('/api/openapi.json', openApiHandler());
+  app.get('/api/docs', discoveryDocsHandler());
   app.use('/api', (_req, res) => res.status(404).json({ ok: false, error: 'Not found.' }));
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (error && typeof error === 'object' && 'type' in error) {

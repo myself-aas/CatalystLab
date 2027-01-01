@@ -9,6 +9,7 @@ import { logger } from './server/core/logger';
 import { getDb } from './server/db';
 import { startDeploymentWorkers } from './server/agents/deploymentWorkers';
 import { startMaintenanceWorkers } from './server/agents/maintenanceWorkers';
+import { skillIndexHandler } from './server/agents/skillIndex';
 import type { AgentDb } from './server/agents/db';
 import { htmlMetadataFor } from './src/config/site';
 import { PUBLIC_CONFIG_SCRIPT_PATH, publicConfigScript, publicSupabaseConfigFromEnv } from './src/lib/supabaseShared';
@@ -34,6 +35,10 @@ async function startServer(): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(publicConfigScript(publicSupabaseConfigFromEnv(process.env)));
   });
+
+  // D17: skills-discovery index at the well-known location, behind
+  // SKILLS_INDEX=1. Read-only discovery metadata with SHA-256 digests.
+  app.get('/.well-known/agent-skills/index.json', skillIndexHandler());
   const configuredPort = Number.parseInt(process.env.PORT || '', 10);
   const port = Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 3000;
   const host = process.env.HOST || '0.0.0.0';

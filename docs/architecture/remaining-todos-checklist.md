@@ -325,20 +325,37 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   workspace delegated budget), traceparent recorded in the audit
   ledger; A7 probe rows added. Live peers remain gated on A5.
   See `a2a-pilot-decision.md`.
-- [ ] **D17 — Skills-discovery index (A5/A6):** publish
+- [x] **D17 — Skills-discovery index (A5/A6):** publish
   `/.well-known/agent-skills/index.json` (Cloudflare draft v0.2.0)
   behind a flag with artifact SHA-256, landing with the D16 pilot
-  design; DISC-03 digest-mismatch test.
-- [ ] **D18 — Public discovery endpoints (A6):** OpenAPI JSON + human
+  design; DISC-03 digest-mismatch test. Shipped 2027-01-01 behind
+  `SKILLS_INDEX=1` (default off): `npm run skills:index` regenerates
+  the committed index from `.agents/skills/*/SKILL.md` digests;
+  `verifySkillIndex` reports tampered/truncated/missing artifacts
+  (DISC-03 tests cover all three plus the HTTP surface).
+- [x] **D18 — Public discovery endpoints (A6):** OpenAPI JSON + human
   docs for public APIs, OAuth authorization-server / protected-resource
   metadata **only for resources actually operated**, Agent Card
   location; DISC-01/02/04 tests. `robots.txt`/`sitemap.xml` basics
   already shipped. Sequenced after the D16 design by decision record.
-- [ ] **D19 — WebMCP: keep experimental-only.** A spike/consent test is
+  Shipped 2027-01-01: `/api/openapi.json` (OpenAPI 3.1, bearer-JWT
+  security) and `/api/docs` (human index) generated from an
+  operated-route registry that a drift test pins to both routers
+  (DISC-01), renders the same registry as HTML (DISC-02), and
+  documents the Agent Card location (DISC-04). No OAuth AS/PRM
+  metadata is published — no authorization server is operated; the
+  documents say so plainly.
+- [x] **D19 — WebMCP: keep experimental-only.** A spike/consent test is
   allowed; no production surface may depend on the Chrome early-preview
   API. The installed `agent-browser` skill ships a `webmcp-gen`
   specialised guide (build/validate WebMCP tools) — use it for the
-  spike if the binary is installed (G2).
+  spike if the binary is installed (G2). Resolved 2027-01-01 in
+  `webmcp-decision.md`: production dependence stays forbidden; the
+  contained spike (`src/lib/webmcpSpike.ts`, flag + API + explicit
+  consent call, one read-only tool, imported by nothing) plus a
+  ratchet test keeping `modelContext` out of the rest of `src/` are
+  the entire surface. The `webmcp-gen` guide was not used (audit
+  skipped, binary absent — G0/G2).
 - [x] **D20 — Studio rail deviation decision (WS-02):** either build the
   discrete 72px rail element or record the "no counterpart" deviation
   (drawer + tabbed mobile panels) as accepted in an ADR. Resolved

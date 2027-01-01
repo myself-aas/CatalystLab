@@ -63,7 +63,8 @@
     "gates:static": "tsx scripts/gates-static.ts",
     "registry:build": "tsx scripts/build-registry.ts",
     "registry:check": "tsx scripts/build-registry.ts --check",
-    "genui:openui-spec": "tsx scripts/generate-openui-spec.ts"
+    "genui:openui-spec": "tsx scripts/generate-openui-spec.ts",
+    "skills:index": "node scripts/gen-skill-index.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
