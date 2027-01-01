@@ -26,6 +26,7 @@
     "db:migrate:control": "tsx scripts/control-plane-db.ts migrate",
     "db:seed": "tsx scripts/seed.ts",
     "db:seed:local": "tsx scripts/seed-local.ts",
+    "db:backfill-run-pins": "tsx scripts/backfill-run-profile-pins.ts",
     "db:reset": "tsx scripts/control-plane-db.ts reset",
     "db:plans": "tsx scripts/control-plane-db.ts plans",
     "build": "tsx scripts/build-registry.ts --check && vite build && tsx scripts/prerender-public.tsx && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
@@ -60,13 +61,16 @@
     "eval:selection": "tsx scripts/eval-selection.ts",
     "gates:static": "tsx scripts/gates-static.ts",
     "registry:build": "tsx scripts/build-registry.ts",
-    "registry:check": "tsx scripts/build-registry.ts --check"
+    "registry:check": "tsx scripts/build-registry.ts --check",
+    "genui:openui-spec": "tsx scripts/generate-openui-spec.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@codesandbox/sandpack-react": "^2.20.0",
     "@material/web": "^2.5.0",
     "@napi-rs/canvas": "^1.2.1",
+    "@openuidev/lang-core": "^1.4.3",
+    "@openuidev/react-lang": "^1.4.3",
     "@supabase/auth-js": "^2.121.0",
     "@tesseract.js-data/eng": "^1.0.0",
     "clsx": "^2.1.1",

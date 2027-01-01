@@ -1,5 +1,12 @@
 {
   "skills": {
+    "agent-browser": {
+      "commit": "e8d8cd2531f4b945c2d442b23cdadad7f80d3b80",
+      "computedHash": "36cf8ad2cbff53497cd8d3033903cd1f4221f89d26c1c975a7fef01a2e630172",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
     "auditing-terraform-infrastructure-for-security": {
       "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
       "computedHash": "56777a25f98ab6596e899299929e5b71c2eb8ee8ad56c43b5d308b866e8b981f",
@@ -23,6 +30,41 @@
       "source": "obra/superpowers",
       "sourceType": "github"
     },
+    "find-skills": {
+      "commit": "d39719a60cc463f507bec94c362b15b2bdd08a4e",
+      "computedHash": "dbae978a235df400b15918518c12b274a8d31665b0f4114ecfd1154d0e5d6ae1",
+      "skillPath": "skills/find-skills/SKILL.md",
+      "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "719bc4d770751e89b8937629f83a2f87bcdef070",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "generative-ui": {
+      "commit": "61d6aaf5e9708cafdbd530865f37e94c408430fd",
+      "computedHash": "45cc4d396cee67f8a83d36376517cf544a06c32eb3ce665d0e16a58075efb592",
+      "skillPath": "assistant-ui/skills/generative-ui/SKILL.md",
+      "source": "assistant-ui/skills",
+      "sourceType": "github"
+    },
+    "hyperframes": {
+      "commit": "fc432fcf74e412c4b86f7f32dd6f01c092f63a88",
+      "computedHash": "b6bb5ac329241ab87279d5cf1b721d229ea50b3904e800f9a46856caaa7025f5",
+      "skillPath": "skills/hyperframes/SKILL.md",
+      "source": "heygen-com/hyperframes",
+      "sourceType": "github"
+    },
+    "hyperframes-cli": {
+      "commit": "fc432fcf74e412c4b86f7f32dd6f01c092f63a88",
+      "computedHash": "adeed853cede07fbc7e42ff81d6d4b6360ba561a25e758c67318763e4f5c177e",
+      "skillPath": "skills/hyperframes-cli/SKILL.md",
+      "source": "heygen-com/hyperframes",
+      "sourceType": "github"
+    },
     "implementing-infrastructure-as-code-security-scanning": {
       "commit": "87435c9b130524649ac81fbc06a886d074600ba5",
       "computedHash": "4869f5826777b6d49ab36f8d8967e1b7243d6a6f3c9b50eedd5455f6b5f2d144",
@@ -37,6 +79,13 @@
       "installMode": "copy",
       "skillPath": "skills/integrating-sast-into-github-actions-pipeline/SKILL.md",
       "source": "mukul975/Anthropic-Cybersecurity-Skills",
+      "sourceType": "github"
+    },
+    "openui": {
+      "commit": "5e5ff43cb69752fbbd930f81325b678a87f93a63",
+      "computedHash": "fb460b9926ba5a7261ecbb10c95f0a6e7173ba177c86485733e0f21c53004c52",
+      "skillPath": "skills/openui/SKILL.md",
+      "source": "thesysdev/skills",
       "sourceType": "github"
     },
     "performing-security-headers-audit": {

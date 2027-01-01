@@ -11,6 +11,13 @@ Legend: `[x]` done with evidence in-tree · `[ ]` todo · `[!]` blocked (reason
 inline). A checked item names its evidence; simulation evidence is never
 recorded as live or staging proof.
 
+> **Consolidated open work:** `remaining-todos-checklist.md` (same folder)
+> collects every remaining `[!]` below, the deferred remainders inside
+> `[x]` items, the FA register's Not-run/Blocked rows, and the Phase 0–2
+> DEFERRED items into one prioritised checklist (§A unblockers → §B staging
+> leg → §C live legs → §D code slices → §E evidence. Keep both in sync
+> when an item closes.
+
 ## Analysis and recorded decisions
 
 Per annex A1 ("Do not delete or silently supersede any requirement"), the
@@ -202,6 +209,14 @@ replacement is recorded here rather than silently applied:
   validation, text-only rendering, typed confirmed actions); accessible
   fallback; stable keys/streaming updates without focus or value loss
   (Plan 07; SCHEMA gate flipped — evidence in current-state).
+- [x] OpenUI opt-in PoC renderer beside v1 (owner-directed amendment
+  2027-01-01, `generative-ui-decision.md`): custom 7-component library
+  over `genui-*` tokens, lazy chunk (studio static 70/90 kB gzip;
+  OpenUI chunk 39.6 kB gzip), strict host pre-validation (parser
+  errors / Query-Mutation / 64 KB bound reject wholesale), confirm-gated
+  `ApprovalDecision` mapped to the v1 action shape; server prompt spec
+  generated (`genui:openui-spec`). v1 remains authoritative; live
+  generation stays `[!]` (C7).
 
 ## WS-08 SaaS and MCP connect-once
 
