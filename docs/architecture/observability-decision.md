@@ -73,7 +73,9 @@ after Plan 09.
 
 - OTLP collector delivery, sampling, and trace storage beyond the run
   ledger; metrics2/Timeseries store (DuckDB/Parquet considered by spec
-  WS-10 *after baseline* — baseline is these ledger reads).
+  WS-10 *after baseline* — baseline is these ledger reads). Resolved
+  2027-01-01: `analytics-decision.md` keeps ledger reads and records
+  the five measured triggers (T1–T5) that would reopen an OLAP pilot.
 - Workspace-wide aggregation, organization administration UI/RBAC
   surfaces, billing meters (cost stays token counts).
 - Scheduled retention sweeps and alert notification routing (evaluate

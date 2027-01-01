@@ -23,6 +23,66 @@ export interface WorkspaceSummary {
 
 export interface WorkspacesResponse { ok: boolean; workspaces: WorkspaceSummary[] }
 
+/** D14: workspace-wide aggregation + member administration + usage meters. */
+export type WorkspaceRoleSummary = 'owner' | 'editor' | 'viewer';
+
+export interface WorkspaceMemberSummary {
+  userId: string;
+  role: WorkspaceRoleSummary;
+  joinedAt: string;
+}
+
+export interface WorkspaceMembersResponse { ok: boolean; members: WorkspaceMemberSummary[] }
+export interface WorkspaceMemberResponse { ok: boolean; member: WorkspaceMemberSummary }
+
+export interface WorkspaceAgentUsageSummary {
+  agentId: string;
+  agentName: string;
+  runs: number;
+  finishedRuns: number;
+  failedRuns: number;
+  tokens: number;
+  toolCalls: number;
+  toolFailures: number;
+  deployments: number;
+  failedDeployments: number;
+  evaluationRuns: number;
+}
+
+export interface WorkspaceSummaryPayload {
+  workspaceId: string;
+  generatedAt: string;
+  windowHours: number;
+  agents: number;
+  members: number;
+  runs: { started: number; sampled: number; failed: number; errorRate: number };
+  tokens: { total: number };
+  tools: { calls: number; failed: number; failureRate: number };
+  deployments: { jobs: number; failed: number };
+  perAgent: WorkspaceAgentUsageSummary[];
+}
+
+export interface WorkspaceSummaryResponse { ok: boolean; summary: WorkspaceSummaryPayload }
+
+export interface UsageMetersPayload {
+  workspaceId: string;
+  generatedAt: string;
+  windowDays: number;
+  windowStart: string;
+  totals: {
+    runs: number;
+    finishedRuns: number;
+    tokens: number;
+    toolCalls: number;
+    toolFailures: number;
+    deployments: number;
+    evaluationRuns: number;
+  };
+  perAgent: WorkspaceAgentUsageSummary[];
+}
+
+export interface UsageMetersResponse { ok: boolean; meters: UsageMetersPayload }
+
 export interface AgentDetail extends AgentSummary {
   manifest: AgentManifest;
   role: 'owner' | 'editor' | 'viewer';
@@ -47,7 +107,28 @@ export interface AgentProfileSummary {
   createdAt: string;
 }
 
-/** Immutable profile snapshot: published agent version + digests. */
+export interface ProfileGrantSnapshot {
+  toolId: string;
+  scopes: string[];
+}
+
+export interface McpPin {
+  serverId: string;
+  toolId: string;
+  schemaHash: string;
+}
+
+/** Immutable execution config captured with a profile version (D1 compare). */
+export interface ProfileConfigSnapshot {
+  workerType: string;
+  model: { provider: string; modelId: string };
+  agentVersion: number;
+  grants: ProfileGrantSnapshot[];
+  mcpPins: McpPin[];
+  skillPins: string[];
+}
+
+/** Immutable profile snapshot: published agent version + digests + config. */
 export interface ProfileVersionSummary {
   id: string;
   profileId: string;
@@ -58,6 +139,7 @@ export interface ProfileVersionSummary {
   agentVersion: number;
   manifestDigest: string;
   configSha256: string;
+  config: ProfileConfigSnapshot;
   createdAt: string;
 }
 
@@ -167,6 +249,31 @@ export interface CompileRequest {
 export interface CompileResponse {
   ok: boolean;
   result: CompileResult;
+}
+
+/** `POST /api/agents/composer/attachment-scan` request body (D5). */
+export interface AttachmentScanRequest {
+  name: string;
+  type?: string;
+  /** Base64-encoded file bytes; the server stores nothing. */
+  dataBase64: string;
+}
+
+export type AttachmentScanStatus = 'clean' | 'rejected';
+
+/** Server-side scan verdict: deterministic validation, not antivirus. */
+export interface AttachmentScanResult {
+  name: string;
+  size: number;
+  sha256: string | null;
+  status: AttachmentScanStatus;
+  issues: string[];
+}
+
+/** `POST /api/agents/composer/attachment-scan` response body. */
+export interface AttachmentScanResponse {
+  ok: boolean;
+  scan: AttachmentScanResult;
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +409,9 @@ export interface EvaluationRunSummary {
   agentId: string;
   datasetId: string;
   profileVersionId: string;
+  suiteId: string | null;
+  threshold: number | null;
+  thresholdMet: boolean | null;
   criteriaVersion: string;
   status: 'running' | 'completed' | 'failed';
   total: number;
@@ -310,6 +420,39 @@ export interface EvaluationRunSummary {
   mode: 'simulation';
   createdAt: string;
   completedAt: string | null;
+}
+
+/** D10: datasets bound under one pass-rate threshold. */
+export interface EvaluationSuiteSummary {
+  id: string;
+  workspaceId: string;
+  agentId: string;
+  name: string;
+  description: string;
+  passThreshold: number;
+  datasetIds: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EvaluationSuitesResponse { ok: boolean; suites: EvaluationSuiteSummary[] }
+export interface EvaluationSuiteResponse { ok: boolean; suite: EvaluationSuiteSummary }
+
+export interface CreateEvaluationSuiteRequest {
+  name: string;
+  description?: string;
+  passThreshold: number;
+  datasetIds: string[];
+}
+
+export type UpdateEvaluationSuiteRequest = Partial<CreateEvaluationSuiteRequest>;
+
+/** D11: human review outcome on a comparison. */
+export type EvaluationReviewDecision = 'accepted' | 'rejected' | 'changes_requested';
+
+export interface ReviewEvaluationComparisonRequest {
+  decision: EvaluationReviewDecision;
+  note?: string;
 }
 
 export interface EvaluationRunResponse { ok: boolean; run: EvaluationRunSummary }
@@ -336,6 +479,9 @@ export interface EvaluationMetricsSummary {
   unchangedCaseIds: string[];
   baselineRunId: string;
   candidateRunId: string;
+  suiteId: string | null;
+  threshold: number | null;
+  candidateMeetsThreshold: boolean | null;
 }
 
 export interface EvaluationComparisonSummary {
@@ -344,14 +490,89 @@ export interface EvaluationComparisonSummary {
   datasetId: string;
   baselineProfileVersionId: string;
   candidateProfileVersionId: string;
+  suiteId: string | null;
   criteriaVersion: string;
   metrics: EvaluationMetricsSummary;
   verdict: 'improved' | 'regressed' | 'unchanged';
+  reviewerId: string | null;
+  reviewDecision: EvaluationReviewDecision | null;
+  reviewNote: string;
+  reviewedAt: string | null;
   mode: 'simulation';
   createdAt: string;
 }
 
 export interface EvaluationComparisonResponse { ok: boolean; comparison: EvaluationComparisonSummary }
+
+/** D7: persisted marketplace listing pinning a published agent version. */
+export type MarketplaceListingStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'withdrawn';
+export type MarketplaceCostTier = 'none' | 'model' | 'consequential';
+
+export interface MarketplaceListingSummary {
+  id: string;
+  workspaceId: string;
+  publisherId: string;
+  sourceAgentId: string;
+  sourceVersion: number;
+  title: string;
+  description: string;
+  category: string;
+  status: MarketplaceListingStatus;
+  costTier: MarketplaceCostTier;
+  usesConsequentialTools: boolean;
+  costDisclosure: string;
+  reviewerId: string | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceListingsResponse { ok: boolean; listings: MarketplaceListingSummary[] }
+export interface MarketplaceListingResponse { ok: boolean; listing: MarketplaceListingSummary }
+
+export interface CreateMarketplaceListingRequest {
+  version?: number;
+  title: string;
+  description?: string;
+  category?: string;
+}
+
+export interface UpdateMarketplaceListingRequest {
+  title?: string;
+  description?: string;
+  category?: string;
+  version?: number;
+}
+
+export interface ReviewMarketplaceListingRequest {
+  decision: 'approved' | 'rejected';
+  note?: string;
+}
+
+/** D9: sealed deployment credential metadata (never carries the secret). */
+export type DeploymentCredentialKind =
+  | 'registry_token' | 'webhook_signing_key' | 'api_key' | 'basic_auth' | 'custom';
+
+export interface DeploymentCredentialSummary {
+  id: string;
+  workspaceId: string;
+  label: string;
+  kind: DeploymentCredentialKind;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentCredentialsResponse { ok: boolean; credentials: DeploymentCredentialSummary[] }
+export interface DeploymentCredentialResponse { ok: boolean; credential: DeploymentCredentialSummary }
+
+export interface CreateDeploymentCredentialRequest {
+  label: string;
+  kind: DeploymentCredentialKind;
+  secret: string;
+}
 
 // ---------------------------------------------------------------------------
 // Plan 08 deployment control plane (WS-09 mock core). Mirror of the
@@ -544,6 +765,33 @@ export interface AlertEvaluationPayload {
 export interface AlertEvaluationResponse { ok: boolean; evaluation: AlertEvaluationPayload }
 
 export interface AlertResponse { ok: boolean; alert: AlertOccurrenceSummary }
+
+/** D13: alert notification route (where occurrences are delivered). */
+export type AlertNotificationChannelSummary = 'audit' | 'webhook';
+
+export interface AlertNotificationRouteSummary {
+  id: string;
+  workspaceId: string;
+  label: string;
+  channel: AlertNotificationChannelSummary;
+  destination: string;
+  minSeverity: AlertSeveritySummary;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AlertNotificationRoutesResponse { ok: boolean; routes: AlertNotificationRouteSummary[] }
+export interface AlertNotificationRouteResponse { ok: boolean; route: AlertNotificationRouteSummary }
+
+export interface CreateAlertNotificationRouteRequest {
+  label: string;
+  channel: AlertNotificationChannelSummary;
+  destination?: string;
+  minSeverity?: AlertSeveritySummary;
+  enabled?: boolean;
+}
 
 export interface AgentAuditEventSummary {
   id: string;

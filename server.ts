@@ -6,6 +6,11 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createApp } from './server/app';
 import { logger } from './server/core/logger';
+import { getDb } from './server/db';
+import { startDeploymentWorkers } from './server/agents/deploymentWorkers';
+import { startMaintenanceWorkers } from './server/agents/maintenanceWorkers';
+import { skillIndexHandler } from './server/agents/skillIndex';
+import type { AgentDb } from './server/agents/db';
 import { htmlMetadataFor } from './src/config/site';
 import { PUBLIC_CONFIG_SCRIPT_PATH, publicConfigScript, publicSupabaseConfigFromEnv } from './src/lib/supabaseShared';
 import { htmlResponseHeaders, navigationTarget } from './server/publicRoutes';
@@ -30,6 +35,10 @@ async function startServer(): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(publicConfigScript(publicSupabaseConfigFromEnv(process.env)));
   });
+
+  // D17: skills-discovery index at the well-known location, behind
+  // SKILLS_INDEX=1. Read-only discovery metadata with SHA-256 digests.
+  app.get('/.well-known/agent-skills/index.json', skillIndexHandler());
   const configuredPort = Number.parseInt(process.env.PORT || '', 10);
   const port = Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 3000;
   const host = process.env.HOST || '0.0.0.0';
@@ -106,10 +115,39 @@ async function startServer(): Promise<void> {
     logger.info({ host, port, env: process.env.NODE_ENV || 'development' }, `[CatalystLab] Server listening on http://${host}:${port}`);
   });
 
+  // D8: deployment outbox publisher + reconciliation sweeps. Timers are
+  // unref'd; DEPLOYMENT_WORKERS=0 disables (e.g. multi-replica setups
+  // that run a dedicated worker process).
+  const workers = process.env.DEPLOYMENT_WORKERS === '0'
+    ? null
+    : startDeploymentWorkers(getDb() as unknown as AgentDb, {
+        onError: (where, error) => {
+          logger.error({ where, error }, `[CatalystLab] Deployment worker error (${where})`);
+        },
+      });
+  if (workers) {
+    logger.info('[CatalystLab] Deployment outbox publisher + reconciliation sweeps started');
+  }
+
+  // D12/D13: scheduled memory-expiry + retention sweeps and alert
+  // notification delivery. MAINTENANCE_WORKERS=0 disables.
+  const maintenance = process.env.MAINTENANCE_WORKERS === '0'
+    ? null
+    : startMaintenanceWorkers(getDb() as unknown as AgentDb, {
+        onError: (where, error) => {
+          logger.error({ where, error }, `[CatalystLab] Maintenance worker error (${where})`);
+        },
+      });
+  if (maintenance) {
+    logger.info('[CatalystLab] Maintenance sweeps + alert notification delivery started');
+  }
+
   let shuttingDown = false;
   const gracefulShutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    workers?.stop();
+    maintenance?.stop();
     logger.info({ signal }, '[CatalystLab] Graceful shutdown initiated');
     const forceTimer = setTimeout(() => {
       logger.warn({ signal }, '[CatalystLab] Shutdown drain deadline reached; closing remaining sockets');

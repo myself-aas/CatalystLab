@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte } from 'drizzle-orm';
 import type { AgentDb } from './db';
 import type { Outcome, Role } from './repository';
 import {
@@ -591,6 +591,20 @@ function toMemorySummary(row: typeof agentMemoriesTable.$inferSelect): MemorySum
 
 function isExpired(row: typeof agentMemoriesTable.$inferSelect, now: Date): boolean {
   return row.expiresAt !== null && row.expiresAt.getTime() <= now.getTime();
+}
+
+/**
+ * Scheduled memory-expiry sweep (D12): delete every expired memory row
+ * across all workspaces. Reads already purge lazily per agent (the v1
+ * contract); this is the global backstop so expired rows cannot pile
+ * up in agents nobody reads. Returns the number deleted.
+ */
+export async function purgeExpiredMemories(db: AgentDb, at: Date = new Date()): Promise<number> {
+  const deleted = await db
+    .delete(agentMemoriesTable)
+    .where(lte(agentMemoriesTable.expiresAt, at))
+    .returning({ id: agentMemoriesTable.id });
+  return deleted.length;
 }
 
 async function findAgentInWorkspace(db: AgentDb, workspaceId: string, agentId: string): Promise<boolean> {

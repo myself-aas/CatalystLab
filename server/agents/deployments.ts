@@ -22,6 +22,10 @@ import {
   type AdapterPlanInput, type DeploymentAdapter, type WebhookProbe,
 } from './deploymentAdapters';
 import { buildProfileConfig, canonicalStringify, manifestDigest } from './profiles';
+import {
+  CredentialRefsError, extractCredentialRefs, resolveDeploymentCredentials, stripCredentialRefs,
+} from './deploymentCredentials';
+import { createSecretStore, SecretsUnavailableError, type SecretStore } from './secrets';
 
 export type DeploymentOutcome<T> =
   | { kind: 'ok'; value: T }
@@ -34,6 +38,15 @@ export interface DeploymentDeps {
   adapters?: Record<DeploymentTargetKind, DeploymentAdapter>;
   probe?: WebhookProbe;
   now?: () => Date;
+  /** D9: sealed credential store (or factory) for resolving credentialRefs at apply. */
+  secretStore?: SecretStore | (() => Promise<SecretStore>);
+}
+
+export interface ResolvedDeploymentDeps {
+  adapters: Record<DeploymentTargetKind, DeploymentAdapter>;
+  probe: WebhookProbe;
+  now: () => Date;
+  secretStore: () => Promise<SecretStore>;
 }
 
 export interface DeploymentJobRow {
@@ -332,18 +345,20 @@ async function updateStepByKind(
     .where(and(eq(deploymentSteps.jobId, jobId), eq(deploymentSteps.kind, kind)));
 }
 
-function planInputOf(job: typeof deploymentJobs.$inferSelect): AdapterPlanInput {
+export function planInputOf(job: typeof deploymentJobs.$inferSelect): AdapterPlanInput {
   return {
     workspaceId: job.workspaceId,
     agentId: job.agentId,
     version: job.version,
     profileVersionId: job.profileVersionId,
     manifestDigest: job.manifestDigest,
-    config: job.targetConfig,
+    // D9: adapters never see credentialRefs (ids resolve at apply time);
+    // stripping here also keeps derived artifact ids stable.
+    config: stripCredentialRefs(job.targetConfig),
   };
 }
 
-function resolveDeps(deps?: DeploymentDeps): Required<DeploymentDeps> {
+export function resolveDeps(deps?: DeploymentDeps): ResolvedDeploymentDeps {
   return {
     adapters: deps?.adapters ?? deploymentAdapters,
     probe: deps?.probe ?? (async () => ({
@@ -351,6 +366,12 @@ function resolveDeps(deps?: DeploymentDeps): Required<DeploymentDeps> {
       detail: 'simulated probe acknowledged the endpoint (no outbound request was made)',
     })),
     now: deps?.now ?? (() => new Date()),
+    secretStore: async () => {
+      if (!deps?.secretStore) return createSecretStore(null);
+      return typeof deps.secretStore === 'function'
+        ? deps.secretStore()
+        : deps.secretStore;
+    },
   };
 }
 
@@ -418,13 +439,25 @@ export async function planDeployment(
         );
       }
 
+      // D9: validate credentialRefs (ids only) up front; adapters never
+      // see refs (they reject unknown config fields), and the plan hash
+      // below binds the refs alongside the normalized adapter config.
+      let credentialRefs: Record<string, string> | null = null;
+      try {
+        credentialRefs = extractCredentialRefs(input.targetConfig);
+      } catch (error) {
+        if (error instanceof CredentialRefsError) {
+          return { kind: 'invalid', issues: [error.message] } as DeploymentOutcome<DeploymentJobRow>;
+        }
+        throw error;
+      }
       const planInput: AdapterPlanInput = {
         workspaceId: access.workspaceId,
         agentId,
         version,
         profileVersionId,
         manifestDigest: digest,
-        config: input.targetConfig,
+        config: stripCredentialRefs(input.targetConfig),
       };
       const preflight = adapter.preflight(planInput);
       if (!preflight.ok) {
@@ -440,7 +473,7 @@ export async function planDeployment(
         version,
         profileVersionId,
         manifestDigest: digest,
-        config: normalizedConfig,
+        config: credentialRefs ? { ...normalizedConfig, credentialRefs } : normalizedConfig,
         steps: plannedSteps.map((s) => s.kind),
       });
 
@@ -474,7 +507,10 @@ export async function planDeployment(
         version,
         profileVersionId,
         targetKind: input.targetKind,
-        targetConfig: normalizedConfig,
+        // Refs (ids only, never values) persist with the job so the
+        // apply step can resolve them; planInputOf strips them again
+        // before anything adapter-facing.
+        targetConfig: credentialRefs ? { ...normalizedConfig, credentialRefs } : normalizedConfig,
         state: 'planned',
         idempotencyKey: input.idempotencyKey,
         planHash,
@@ -604,8 +640,39 @@ export async function applyDeployment(
       return { kind: 'conflict', reason: 'approval expired' } as DeploymentOutcome<DeploymentDetail>;
     }
 
+    // D9: resolve credentialRefs (ids stored in config) to sealed
+    // values for the adapter seam. Fail-closed: any resolution error
+    // fails the apply step and the job before the adapter runs.
+    let credentials: Record<string, string> | undefined;
+    try {
+      const refs = extractCredentialRefs(job.targetConfig);
+      if (refs) {
+        const store = await resolved.secretStore();
+        credentials = await resolveDeploymentCredentials(tx, store, job.workspaceId, refs);
+      }
+    } catch (error) {
+      const reason = error instanceof SecretsUnavailableError
+        ? 'credential resolution unavailable: secret storage is not configured'
+        : error instanceof Error
+          ? error.message
+          : 'credential resolution failed';
+      const at = resolved.now();
+      await updateStepByKind(tx, job.id, 'apply', { state: 'failed', attempt: 1, detail: reason });
+      await tx.update(deploymentJobs)
+        .set({ state: 'failed', updatedAt: at })
+        .where(eq(deploymentJobs.id, job.id));
+      await insertOutbox(tx, job.workspaceId, job.id, 'deployment.failed', {
+        jobId: job.id,
+        agentId: job.agentId,
+        targetKind: job.targetKind,
+        detail: reason,
+        state: 'failed',
+      });
+      return { kind: 'conflict', reason } as DeploymentOutcome<DeploymentDetail>;
+    }
+
     const adapter = resolved.adapters[job.targetKind];
-    const applied = adapter.apply(planInputOf(job));
+    const applied = adapter.apply({ ...planInputOf(job), ...(credentials ? { credentials } : {}) });
     const at = resolved.now();
     await tx.update(deploymentJobs)
       .set({ state: 'verifying', updatedAt: at })

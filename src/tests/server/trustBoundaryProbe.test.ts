@@ -8,9 +8,12 @@ import {
 } from '../../../server/agents/observability';
 import { OutboundUrlError, validateOutboundUrl } from '../../../server/agents/outboundUrl';
 import {
+  buildAgentCard, parseA2AMessageSend,
+} from '../../../server/agents/a2aPilot';
+import {
   executionRuns, runEvents, runToolCalls,
 } from '../../../server/db/agentSchema';
-import { createAgentTestDb, type AgentTestDb } from '../helpers/agentDb';
+import { createAgentTestDb, seedRunProfilePin, type AgentTestDb } from '../helpers/agentDb';
 
 /**
  * A7 formal probe (Plan 12): trust-boundary controls as executable
@@ -62,6 +65,7 @@ async function seedRun(
 ) {
   runCounter += 1;
   const id = overrides.id ?? `run-${runCounter}`;
+  const pin = await seedRunProfilePin(testDb.db, agent.id, agent.workspaceId);
   await testDb.db.insert(executionRuns).values({
     id,
     workspaceId: agent.workspaceId,
@@ -75,6 +79,8 @@ async function seedRun(
     startedBy: OWNER,
     startedAt: at(-30 * 60 * 1000),
     finishedAt: at(-30 * 60 * 1000 + 1000),
+    profileVersionId: pin.profileVersionId,
+    manifestDigest: pin.manifestDigest,
     ...overrides,
   });
   return id;
@@ -219,5 +225,44 @@ describe('alert evaluation core', () => {
   it('answers missing for a cross-tenant evaluation', async () => {
     const agent = await createAgentRow();
     expect((await evaluateAlerts(testDb.db, OTHER, agent.id, deps)).kind).toBe('missing');
+  });
+});
+
+describe('A2A pilot boundary (D16)', () => {
+  it('agent card carries no draft, config, grant, or secret-shaped fields', () => {
+    const card = buildAgentCard({
+      agentId: 'agent-1', name: 'Support triage', latestVersion: 3,
+      manifest: template('support-triage'),
+    });
+    const serialized = JSON.stringify(card);
+    expect(serialized).not.toMatch(/secret|token|password|credential|sealed|api[_-]?key/i);
+    expect(Object.keys(card).sort()).toEqual([
+      'capabilities', 'defaultInputModes', 'defaultOutputModes', 'description',
+      'name', 'protocolVersion', 'skills', 'supportsAuthenticatedExtendedCard', 'url', 'version',
+    ]);
+    for (const skill of card.skills) {
+      expect(Object.keys(skill).sort()).toEqual(['description', 'id', 'name']);
+    }
+  });
+
+  it('message parsing caps parts, sizes, and rejects non-text payloads', () => {
+    const send = (parts: unknown[], metadata?: Record<string, unknown>) => parseA2AMessageSend({
+      jsonrpc: '2.0', id: 1, method: 'message/send',
+      params: { message: { parts }, ...(metadata ? { metadata } : {}) },
+    });
+    expect(send(Array.from({ length: 9 }, () => ({ kind: 'text', text: 'hi' }))).kind).toBe('invalid');
+    expect(send([{ kind: 'text', text: 'a'.repeat(4001) }]).kind).toBe('invalid');
+    expect(send([{ kind: 'text', text: 'ok' }, { kind: 'data', data: { secret: 'x' } }]).kind).toBe('invalid');
+    expect(send([{ kind: 'text', text: '   ' }]).kind).toBe('invalid');
+    expect(send([{ kind: 'text', text: 'ok' }], { traceparent: 'not a trace id!' }).kind).toBe('invalid');
+    const good = send(
+      [{ kind: 'text', text: 'hello' }, { kind: 'text', text: 'world' }],
+      { traceparent: '00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01' },
+    );
+    expect(good.kind).toBe('ok');
+    if (good.kind === 'ok') {
+      expect(good.value.text).toBe('hello\nworld');
+      expect(good.value.traceparent).toBe('00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01');
+    }
   });
 });

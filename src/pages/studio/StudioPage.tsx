@@ -13,6 +13,7 @@ import { AgentList } from './AgentList';
 import { StudioNotifications } from './StudioNotifications';
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { EvaluationPanel } from './EvaluationPanel';
+import { MarketplacePanel } from './MarketplacePanel';
 import { GenUiPanel } from './GenUiPanel';
 import { KnowledgePanel } from './KnowledgePanel';
 import '../workspace.css';
@@ -152,6 +153,7 @@ export function StudioPage() {
       ) : (
         <div className="workspace-home-content studio-content">
           <AgentList user={user} compilerEnabled={capabilities.compiler === 'deterministic'} />
+          <MarketplacePanel />
           <ConnectionsPanel />
           <KnowledgePanel />
           <EvaluationPanel />

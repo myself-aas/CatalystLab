@@ -837,6 +837,58 @@
   gap: 0.6rem;
 }
 
+.studio-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.studio-compare-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.studio-compare {
+  margin-top: 0.9rem;
+}
+
+.studio-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.studio-compare-table th,
+.studio-compare-table td {
+  border: 1px solid var(--color-line-strong);
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.studio-compare-table .studio-compare-changed {
+  font-weight: 600;
+  background: var(--color-paper-deep);
+}
+
+.studio-run-pin {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+}
+
+.studio-run-pin-badge {
+  font-weight: 600;
+}
+
 .studio-restore-confirm {
   display: inline-flex;
   gap: 0.4rem;

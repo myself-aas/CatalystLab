@@ -3,7 +3,7 @@ import { and, asc, desc, eq, isNull, max } from 'drizzle-orm';
 import type { AgentManifest } from '../../src/agents/manifest';
 import type { AgentDb } from './db';
 import {
-  agentProfiles, agentProfileVersions, agentVersions, agents, auditEvents, memberships, profilePins,
+  agentProfiles, agentProfileVersions, agentVersions, agents, auditEvents, executionRuns, memberships, profilePins,
   type McpPin, type ProfileConfigSnapshot, type ProfileGrantSnapshot, type ProfilePinPurpose,
 } from '../db/agentSchema';
 import type { Outcome, Role } from './repository';
@@ -30,6 +30,8 @@ export interface ProfileVersionRow {
   agentVersion: number;
   manifestDigest: string;
   configSha256: string;
+  /** Immutable config snapshot (model, grants, MCP/skill pins) — D1 compare. */
+  config: ProfileConfigSnapshot;
   createdAt: Date;
 }
 
@@ -149,6 +151,7 @@ function toVersionRow(row: typeof agentProfileVersions.$inferSelect): ProfileVer
     agentVersion: row.agentVersion,
     manifestDigest: row.manifestDigest,
     configSha256: row.configSha256,
+    config: row.config,
     createdAt: row.createdAt,
   };
 }
@@ -413,4 +416,172 @@ export async function deletePin(
     .returning({ id: profilePins.id });
   if (!deleted) return { kind: 'missing' };
   return { kind: 'ok', value: null };
+}
+
+export const DEFAULT_PROFILE_NAME = 'Default';
+
+/**
+ * The most recent profile version across all of an agent's profiles
+ * (created_at desc, then version desc). This is the "latest" A11 allows
+ * as a convenience at run creation — never resolved at replay time.
+ */
+export async function resolveLatestProfileVersionForAgent(
+  db: AgentDb, agentId: string,
+): Promise<{ id: string; manifestDigest: string } | null> {
+  const [row] = await db.select({
+    id: agentProfileVersions.id,
+    manifestDigest: agentProfileVersions.manifestDigest,
+  })
+    .from(agentProfileVersions)
+    .innerJoin(agentProfiles, eq(agentProfiles.id, agentProfileVersions.profileId))
+    .where(eq(agentProfiles.agentId, agentId))
+    .orderBy(desc(agentProfileVersions.createdAt), desc(agentProfileVersions.version))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Run-start pin resolution (D4 tightening of ADR ruling 6): every run
+ * pins an immutable profile version. An explicit pin wins (callers
+ * resolve it via resolveProfileVersionForAgent); otherwise the agent's
+ * latest version is pinned; when the agent has never had a profile
+ * version, a "Default" profile v1 is created from the run's own manifest
+ * snapshot so the NOT NULL pin always holds. Auto-created versions carry
+ * no MCP pins (the explicit snapshot path stays authoritative for those)
+ * and are audited. Concurrent first-runs race on the unique name/version
+ * constraints and fall back to re-resolving the winner's version.
+ */
+export async function resolveOrCreateRunPin(
+  db: AgentDb,
+  input: {
+    userId: string;
+    workspaceId: string;
+    agentId: string;
+    manifest: AgentManifest;
+    agentVersion?: number | null;
+  },
+): Promise<{ id: string; manifestDigest: string }> {
+  const existing = await resolveLatestProfileVersionForAgent(db, input.agentId);
+  if (existing) return existing;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const [profile] = await db.select().from(agentProfiles)
+        .where(and(
+          eq(agentProfiles.agentId, input.agentId),
+          eq(agentProfiles.name, DEFAULT_PROFILE_NAME),
+          isNull(agentProfiles.deletedAt),
+        ))
+        .limit(1);
+      const profileId = profile?.id ?? randomUUID();
+      if (!profile) {
+        await db.insert(agentProfiles).values({
+          id: profileId,
+          agentId: input.agentId,
+          workspaceId: input.workspaceId,
+          name: DEFAULT_PROFILE_NAME,
+          description: 'Auto-created on first run so every run pins an immutable profile version (A3).',
+          createdBy: input.userId,
+        });
+      }
+      const [agentRow] = await db.select({ latestVersion: agents.latestVersion })
+        .from(agents).where(eq(agents.id, input.agentId)).limit(1);
+      const agentVersion = input.agentVersion ?? agentRow?.latestVersion ?? 1;
+      const config = buildProfileConfig(input.manifest, agentVersion, []);
+      const versionId = randomUUID();
+      const [inserted] = await db.insert(agentProfileVersions).values({
+        id: versionId,
+        profileId,
+        workspaceId: input.workspaceId,
+        version: 1,
+        workerType: config.workerType,
+        modelProvider: config.model.provider,
+        modelId: config.model.modelId,
+        agentVersion,
+        manifest: input.manifest,
+        manifestDigest: manifestDigest(input.manifest, config.grants),
+        grants: config.grants,
+        config,
+        configSha256: profileConfigDigest(config),
+        createdBy: input.userId,
+      }).returning();
+      await db.update(agentProfiles)
+        .set({ latestVersionId: versionId, updatedAt: new Date() })
+        .where(eq(agentProfiles.id, profileId));
+      await db.insert(auditEvents).values({
+        id: randomUUID(),
+        workspaceId: input.workspaceId,
+        actorId: input.userId,
+        action: 'profile.versionCreated',
+        targetType: 'agent_profile',
+        targetId: profileId,
+        detail: { version: inserted.version, agentVersion, autoCreated: true, reason: 'run-pin' },
+      });
+      return { id: inserted.id, manifestDigest: inserted.manifestDigest };
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      const winner = await resolveLatestProfileVersionForAgent(db, input.agentId);
+      if (winner) return winner;
+    }
+  }
+  throw new Error('Could not resolve or create a profile pin for this agent.');
+}
+
+export interface RunPinBackfillResult {
+  agents: number;
+  runsPinned: number;
+  profilesCreated: number;
+}
+
+/**
+ * Backfills profile_version_id/manifest_digest on legacy unpinned runs
+ * (migration 016's precondition for agents whose runs predate every
+ * profile version; the SQL in 016 covers agents that already have
+ * versions). Idempotent: pinned runs are never touched. Used by
+ * scripts/backfill-run-profile-pins.ts; exported for tests.
+ */
+export async function backfillRunProfilePins(
+  db: AgentDb,
+  options: { dryRun?: boolean } = {},
+): Promise<RunPinBackfillResult> {
+  const unpinned = await db.select({
+    id: executionRuns.id,
+    workspaceId: executionRuns.workspaceId,
+    agentId: executionRuns.agentId,
+    version: executionRuns.version,
+    manifest: executionRuns.manifest,
+    startedBy: executionRuns.startedBy,
+    startedAt: executionRuns.startedAt,
+  })
+    .from(executionRuns)
+    .where(isNull(executionRuns.profileVersionId))
+    .orderBy(asc(executionRuns.startedAt));
+  const byAgent = new Map<string, typeof unpinned>();
+  for (const run of unpinned) {
+    const list = byAgent.get(run.agentId) ?? [];
+    list.push(run);
+    byAgent.set(run.agentId, list);
+  }
+  let profilesCreated = 0;
+  for (const [agentId, runs] of byAgent) {
+    const hadVersion = await resolveLatestProfileVersionForAgent(db, agentId);
+    if (options.dryRun) continue;
+    const earliest = runs[0];
+    const pin = hadVersion
+      ? hadVersion
+      : await resolveOrCreateRunPin(db, {
+          userId: earliest.startedBy,
+          workspaceId: earliest.workspaceId,
+          agentId,
+          manifest: earliest.manifest,
+          agentVersion: earliest.version,
+        });
+    if (!hadVersion) profilesCreated += 1;
+    for (const run of runs) {
+      await db.update(executionRuns)
+        .set({ profileVersionId: pin.id, manifestDigest: pin.manifestDigest })
+        .where(eq(executionRuns.id, run.id));
+    }
+  }
+  return { agents: byAgent.size, runsPinned: options.dryRun ? 0 : unpinned.length, profilesCreated };
 }

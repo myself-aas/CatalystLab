@@ -14,17 +14,23 @@ import type {
   AgentDetail, AgentSummary, AgentVersionSummary, EvaluationCaseResponse,
   EvaluationCasesResponse, EvaluationComparisonResponse, EvaluationDatasetResponse,
   EvaluationDatasetsResponse, EvaluationRunResponse, EvaluationResultsResponse,
+  EvaluationSuiteResponse, EvaluationSuitesResponse,
+  MarketplaceListingResponse, MarketplaceListingsResponse,
   KnowledgeSourceResponse, KnowledgeSourcesResponse, MemoriesResponse, MemoryResponse,
   RunDetail, RunSummary,
   DeploymentApprovalResponse, DeploymentApprovalSummary, DeploymentDetailPayload,
   DeploymentDetailResponse, DeploymentInstallationSummary, DeploymentJobSummary,
   DeploymentCenterResponse, DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
   DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
-  DeploymentTargetKind,
-  AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
+  DeploymentTargetKind, DeploymentCredentialResponse, DeploymentCredentialsResponse,
+  AlertEvaluationResponse, AlertNotificationRouteResponse, AlertNotificationRoutesResponse,
+  AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
-  TraceResponse, WorkspacesResponse,
+  TraceResponse, UsageMetersResponse, WorkspaceMemberResponse, WorkspaceMembersResponse,
+  WorkspaceSummaryResponse, WorkspacesResponse,
+  AttachmentScanResponse,
 } from '../../src/agents/apiTypes';
+import { scanAttachment } from './attachmentScan';
 import {
   archiveAgent, createAgent, getAgent, listAgents, listUserWorkspaces, listVersions, publishAgent,
   restoreVersion, saveDraft, type AgentRow, type Outcome,
@@ -61,19 +67,30 @@ import {
   listMemories, putMemory, UnsupportedKnowledgeKindError,
 } from './knowledge';
 import {
-  compareProfileVersions, createCase, createDataset, deleteDataset,
-  getEvaluationRun, listCaseResults, listCases, listDatasets, runEvaluation,
+  compareProfileVersions, createCase, createDataset, createSuite, deleteDataset, deleteSuite,
+  getEvaluationRun, getSuite, listCaseResults, listCases, listDatasets, listSuites,
+  reviewComparison, runEvaluation, updateSuite,
   type EvaluationCaseResultSummary as EvaluationResultRow,
   type EvaluationCaseSummary as EvaluationCaseRow,
   type EvaluationComparisonSummary as EvaluationComparisonRow,
   type EvaluationDatasetSummary as EvaluationDatasetRow,
   type EvaluationRunSummary as EvaluationRunRow,
+  type EvaluationSuiteSummary as EvaluationSuiteRow,
 } from './evaluations';
+import {
+  cloneListing, createListing, deleteListing, getListing, listListings, reviewListing,
+  submitListing, updateListing, withdrawListing,
+  type MarketplaceListingSummary as MarketplaceListingRow,
+} from './marketplace';
+import {
+  createDeploymentCredential, deleteDeploymentCredential, listDeploymentCredentials,
+  type DeploymentCredentialSummary as DeploymentCredentialRow,
+} from './deploymentCredentials';
 import { OutboundUrlError } from './outboundUrl';
 import {
   getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
 } from './providerAdapters';
-import { secretStoreFromEnv, type SecretStore } from './secrets';
+import { secretStoreFromEnv, SecretsUnavailableError, type SecretStore } from './secrets';
 import {
   applyDeployment, approveDeployment, getDeployment, listDeployments, listWorkspaceDeployments,
   planDeployment, reconcileDeployment, rollbackDeployment, uninstallDeployment,
@@ -88,6 +105,20 @@ import {
   getRunTrace, listAgentAudit, listAlerts, purgeRetention,
   type ObservabilityDeps, type ObservabilityOutcome,
 } from './observability';
+import {
+  createAlertNotificationRoute, deleteAlertNotificationRoute, listAlertNotificationRoutes,
+  type AlertRouteSummary as AlertRouteRow,
+} from './alertNotifications';
+import {
+  addWorkspaceMember, getUsageMeters, getWorkspaceRole, getWorkspaceSummary,
+  listWorkspaceMembers, removeWorkspaceMember, roleAtLeast, setMemberRole,
+  usageMetersToCsv,
+  type WorkspaceMemberSummary as WorkspaceMemberRow,
+} from './workspaceObservability';
+import {
+  a2aPilotEnabled, buildAgentCard, countA2ARunsLastHour, parseA2AMessageSend,
+  A2A_MAX_RUNS_PER_HOUR,
+} from './a2aPilot';
 import type { AgentDb } from './db';
 
 export interface AgentRouterDependencies {
@@ -155,6 +186,23 @@ const retentionBodySchema = z.strictObject({
   retentionDays: z.number().int().min(1).max(3650).optional(),
 });
 
+const addMemberBodySchema = z.strictObject({
+  userId: z.string().trim().min(1).max(128),
+  role: z.enum(['owner', 'editor', 'viewer']),
+});
+
+const setMemberRoleBodySchema = z.strictObject({
+  role: z.enum(['owner', 'editor', 'viewer']),
+});
+
+const createAlertRouteBodySchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  channel: z.enum(['audit', 'webhook']),
+  destination: z.string().max(2000).optional(),
+  minSeverity: z.enum(['warning', 'critical']).optional(),
+  enabled: z.boolean().optional(),
+});
+
 const eraseBodySchema = z.strictObject({
   confirm: z.string(),
 });
@@ -179,6 +227,14 @@ const compileBodySchema = z.strictObject({
   base: z.unknown().optional(),
   answers: z.record(z.string(), z.string().max(200)).optional(),
   selectionNodeId: z.string().min(1).max(80).optional(),
+});
+
+// D5: one composer attachment per request. The 2MB decoded cap mirrors
+// attachmentScan; base64 inflates by 4/3, hence the parser's 4mb ceiling.
+const attachmentScanBodySchema = z.strictObject({
+  name: z.string().min(1).max(255),
+  type: z.string().max(200).optional(),
+  dataBase64: z.string().min(1).max(3_000_000),
 });
 
 const profileBodySchema = z.strictObject({
@@ -281,12 +337,58 @@ const createCaseBodySchema = z.strictObject({
 const runEvaluationBodySchema = z.strictObject({
   datasetId: z.string().min(1).max(64),
   profileVersionId: z.string().min(1).max(64),
+  suiteId: z.string().min(1).max(64).optional(),
 });
 
 const compareEvaluationsBodySchema = z.strictObject({
   datasetId: z.string().min(1).max(64),
   baselineProfileVersionId: z.string().min(1).max(64),
   candidateProfileVersionId: z.string().min(1).max(64),
+  suiteId: z.string().min(1).max(64).optional(),
+});
+
+const createSuiteBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).optional(),
+  passThreshold: z.number().min(0).max(1),
+  datasetIds: z.array(z.string().min(1).max(64)).min(1).max(50),
+});
+
+const updateSuiteBodySchema = z.strictObject({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(500).optional(),
+  passThreshold: z.number().min(0).max(1).optional(),
+  datasetIds: z.array(z.string().min(1).max(64)).min(1).max(50).optional(),
+});
+
+const reviewComparisonBodySchema = z.strictObject({
+  decision: z.enum(['accepted', 'rejected', 'changes_requested']),
+  note: z.string().max(2000).optional(),
+});
+
+const createListingBodySchema = z.strictObject({
+  version: z.number().int().min(1).optional(),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().max(2000).optional(),
+  category: z.string().trim().min(1).max(60).optional(),
+});
+
+const updateListingBodySchema = z.strictObject({
+  title: z.string().trim().min(1).max(120).optional(),
+  description: z.string().max(2000).optional(),
+  category: z.string().trim().min(1).max(60).optional(),
+  version: z.number().int().min(1).optional(),
+});
+
+const reviewListingBodySchema = z.strictObject({
+  decision: z.enum(['approved', 'rejected']),
+  note: z.string().max(2000).optional(),
+});
+
+const createDeploymentCredentialBodySchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  kind: z.enum(['registry_token', 'webhook_signing_key', 'api_key', 'basic_auth', 'custom']),
+  secret: z.string().min(1).max(4096),
 });
 
 /** URL-shaped connection summary (never carries sealed material). */
@@ -394,6 +496,9 @@ function toEvaluationRunUrl(row: EvaluationRunRow) {
     agentId: row.agentId,
     datasetId: row.datasetId,
     profileVersionId: row.profileVersionId,
+    suiteId: row.suiteId,
+    threshold: row.threshold,
+    thresholdMet: row.thresholdMet,
     criteriaVersion: row.criteriaVersion,
     status: row.status,
     total: row.total,
@@ -427,8 +532,86 @@ function toComparisonUrl(row: EvaluationComparisonRow) {
     criteriaVersion: row.criteriaVersion,
     metrics: row.metrics,
     verdict: row.verdict,
+    suiteId: row.suiteId,
+    reviewerId: row.reviewerId,
+    reviewDecision: row.reviewDecision,
+    reviewNote: row.reviewNote,
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
     mode: row.mode,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toSuiteUrl(row: EvaluationSuiteRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    name: row.name,
+    description: row.description,
+    passThreshold: row.passThreshold,
+    datasetIds: row.datasetIds,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toListingUrl(row: MarketplaceListingRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    publisherId: row.publisherId,
+    sourceAgentId: row.sourceAgentId,
+    sourceVersion: row.sourceVersion,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    status: row.status,
+    costTier: row.costTier,
+    usesConsequentialTools: row.usesConsequentialTools,
+    costDisclosure: row.costDisclosure,
+    reviewerId: row.reviewerId,
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    reviewNote: row.reviewNote,
+    submittedAt: row.submittedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toAlertRouteUrl(row: AlertRouteRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    label: row.label,
+    channel: row.channel,
+    destination: row.destination,
+    minSeverity: row.minSeverity,
+    enabled: row.enabled,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMemberUrl(row: WorkspaceMemberRow) {
+  return {
+    userId: row.userId,
+    role: row.role,
+    joinedAt: row.joinedAt.toISOString(),
+  };
+}
+
+/** Credential metadata only — sealed envelopes and values never leave the server. */
+function toCredentialUrl(row: DeploymentCredentialRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    label: row.label,
+    kind: row.kind,
+    createdBy: row.createdBy,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -479,6 +662,7 @@ function profileVersionSummary(row: ProfileVersionRow): ProfileVersionSummary {
     agentVersion: row.agentVersion,
     manifestDigest: row.manifestDigest,
     configSha256: row.configSha256,
+    config: row.config,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -816,6 +1000,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     adapters: dependencies.deploymentAdapters,
     probe: dependencies.deploymentProbe,
     now: dependencies.deploymentNow ?? dependencies.runtime?.now,
+    secretStore: () => secretsFor(),
   });
   const observabilityDeps = (): ObservabilityDeps => ({
     now: dependencies.observabilityNow ?? dependencies.runtime?.now,
@@ -907,6 +1092,28 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'agent creation');
+    }
+  });
+
+  // Composer attachment scan (D5, WS-03): deterministic server-side
+  // validation of one file (type/size/content sniffing + SHA-256). The
+  // bytes are never stored and this is not antivirus. Mounts its own
+  // capped parser (the guards skip this path — see requestGuards).
+  // Registered before '/:id' alongside '/compile'.
+  router.post('/composer/attachment-scan', express.json({ limit: '4mb' }), async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = attachmentScanBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Attachment check details are invalid.');
+      return;
+    }
+    try {
+      const scan = scanAttachment(body.data);
+      const payload: AttachmentScanResponse = { ok: true, scan };
+      res.json(payload);
+    } catch (error) {
+      serverError(res, error, 'attachment scan');
     }
   });
 
@@ -1028,6 +1235,155 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     const { status, error } = errorMessage(outcome);
     res.status(status).json({ ok: false, error });
   };
+
+  router.get('/workspaces/:workspaceId/observability', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const windowRaw = Number(req.query.windowHours);
+      const outcome = await getWorkspaceSummary(
+        db, userId, pathParam(req, 'workspaceId'),
+        Number.isFinite(windowRaw) && windowRaw > 0 ? { windowHours: windowRaw } : {},
+      );
+      sendConnectionOutcome(res, outcome, (summary) => {
+        const payload: WorkspaceSummaryResponse = {
+          ok: true,
+          summary: {
+            ...summary,
+            generatedAt: summary.generatedAt.toISOString(),
+          },
+        };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'workspace observability');
+    }
+  });
+
+  router.get('/workspaces/:workspaceId/usage-meters', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = pathParam(req, 'workspaceId');
+      const windowRaw = Number(req.query.windowDays);
+      const deps = Number.isFinite(windowRaw) && windowRaw > 0 ? { windowDays: windowRaw } : {};
+      if (req.query.format === 'csv') {
+        const role = await getWorkspaceRole(db, userId, workspaceId);
+        if (!role) {
+          res.status(404).json({ ok: false, error: 'Not found.' });
+          return;
+        }
+        if (!roleAtLeast(role, 'editor')) {
+          res.status(403).json({ ok: false, error: 'Your role cannot export usage meters.' });
+          return;
+        }
+        const outcome = await getUsageMeters(db, userId, workspaceId, deps);
+        if (outcome.kind !== 'ok') {
+          res.status(404).json({ ok: false, error: 'Not found.' });
+          return;
+        }
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="usage-meters.csv"');
+        res.send(usageMetersToCsv(outcome.value));
+        return;
+      }
+      sendConnectionOutcome(res, await getUsageMeters(db, userId, workspaceId, deps), (meters) => {
+        const payload: UsageMetersResponse = {
+          ok: true,
+          meters: {
+            ...meters,
+            generatedAt: meters.generatedAt.toISOString(),
+            windowStart: meters.windowStart.toISOString(),
+          },
+        };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'usage meters');
+    }
+  });
+
+  router.get('/workspaces/:workspaceId/members', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendConnectionOutcome(
+        res,
+        await listWorkspaceMembers(database(), userId, pathParam(req, 'workspaceId')),
+        (rows) => {
+          const payload: WorkspaceMembersResponse = { ok: true, members: rows.map(toMemberUrl) };
+          res.json(payload);
+        },
+      );
+    } catch (error) {
+      serverError(res, error, 'workspace member list');
+    }
+  });
+
+  router.post('/workspaces/:workspaceId/members', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = addMemberBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Member details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await addWorkspaceMember(database(), userId, pathParam(req, 'workspaceId'), {
+        targetUserId: body.data.userId,
+        role: body.data.role,
+      });
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: WorkspaceMemberResponse = { ok: true, member: toMemberUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'That user is already a member of this workspace.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member add');
+    }
+  });
+
+  router.patch('/workspaces/:workspaceId/members/:memberUserId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = setMemberRoleBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Member role is invalid.');
+      return;
+    }
+    try {
+      const outcome = await setMemberRole(
+        database(), userId, pathParam(req, 'workspaceId'), pathParam(req, 'memberUserId'), body.data.role,
+      );
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: WorkspaceMemberResponse = { ok: true, member: toMemberUrl(row) };
+        res.json(payload);
+      }, { conflict: 'The last workspace owner cannot be demoted.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member role');
+    }
+  });
+
+  router.delete('/workspaces/:workspaceId/members/:memberUserId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Member removal details are invalid.');
+      return;
+    }
+    try {
+      const outcome = await removeWorkspaceMember(
+        database(), userId, pathParam(req, 'workspaceId'), pathParam(req, 'memberUserId'),
+      );
+      sendConnectionOutcome(res, outcome, () => {
+        res.json({ ok: true });
+      }, { conflict: 'The last workspace owner cannot be removed.' });
+    } catch (error) {
+      serverError(res, error, 'workspace member remove');
+    }
+  });
 
   router.get('/connections', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
@@ -1212,6 +1568,66 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'connection disconnect');
+    }
+  });
+
+  router.get('/deployment-credentials', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential list');
+      sendConnectionOutcome(res, await listDeploymentCredentials(db, userId, workspaceId), (rows) => {
+        const payload: DeploymentCredentialsResponse = { ok: true, credentials: rows.map(toCredentialUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment credential list');
+    }
+  });
+
+  router.post('/deployment-credentials', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createDeploymentCredentialBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Credential details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential create');
+      sendConnectionOutcome(res, await createDeploymentCredential(
+        db, await secretsFor(), userId, workspaceId, body.data,
+      ), (row) => {
+        const payload: DeploymentCredentialResponse = { ok: true, credential: toCredentialUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      if (error instanceof SecretsUnavailableError) {
+        res.status(503).json({ ok: false, error: 'Secret storage is not configured.' });
+        return;
+      }
+      serverError(res, error, 'deployment credential create');
+    }
+  });
+
+  router.delete('/deployment-credentials/:credentialId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential delete');
+      sendConnectionOutcome(res, await deleteDeploymentCredential(
+        db, userId, workspaceId, pathParam(req, 'credentialId'),
+      ), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment credential delete');
     }
   });
 
@@ -1691,6 +2107,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
         agentId: pathParam(req, 'agentId'),
         datasetId: body.data.datasetId,
         profileVersionId: body.data.profileVersionId,
+        suiteId: body.data.suiteId,
       });
       sendConnectionOutcome(res, outcome, (row) => {
         const payload: EvaluationRunResponse = { ok: true, run: toEvaluationRunUrl(row) };
@@ -1752,6 +2169,299 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'evaluation comparison');
+    }
+  });
+
+  // D11: human review of a comparison's machine verdict.
+  router.post('/:agentId/evaluation-comparisons/:comparisonId/review', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = reviewComparisonBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Review details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await reviewComparison(
+        db, userId, workspaceId, pathParam(req, 'comparisonId'), body.data,
+      ), (row) => {
+        const payload: EvaluationComparisonResponse = { ok: true, comparison: toComparisonUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'comparison review');
+    }
+  });
+
+  // D10: evaluation suites (dataset bindings under one pass threshold).
+  router.get('/:agentId/evaluation-suites', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listSuites(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: EvaluationSuitesResponse = { ok: true, suites: rows.map(toSuiteUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite list');
+    }
+  });
+
+  router.post('/:agentId/evaluation-suites', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createSuiteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Suite details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createSuite(
+        db, userId, workspaceId, pathParam(req, 'agentId'), body.data,
+      ), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite create');
+    }
+  });
+
+  router.get('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await getSuite(db, userId, workspaceId, pathParam(req, 'suiteId')), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite load');
+    }
+  });
+
+  router.put('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = updateSuiteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Suite details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await updateSuite(
+        db, userId, workspaceId, pathParam(req, 'suiteId'), body.data,
+      ), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite update');
+    }
+  });
+
+  router.delete('/:agentId/evaluation-suites/:suiteId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Suite delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteSuite(db, userId, workspaceId, pathParam(req, 'suiteId')), (row) => {
+        const payload: EvaluationSuiteResponse = { ok: true, suite: toSuiteUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'suite delete');
+    }
+  });
+
+  router.get('/:agentId/marketplace-listings', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listListings(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: MarketplaceListingsResponse = { ok: true, listings: rows.map(toListingUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace list');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Listing details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createListing(
+        db, userId, workspaceId, { agentId: pathParam(req, 'agentId'), ...body.data },
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'This version already has a marketplace listing.' });
+    } catch (error) {
+      serverError(res, error, 'marketplace create');
+    }
+  });
+
+  router.get('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await getListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace load');
+    }
+  });
+
+  router.put('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = updateListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Listing details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await updateListing(
+        db, userId, workspaceId, pathParam(req, 'listingId'), body.data,
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace update');
+    }
+  });
+
+  router.delete('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Listing delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteListing(db, userId, workspaceId, pathParam(req, 'listingId')), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace delete');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/submit', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await submitListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace submit');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/withdraw', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await withdrawListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace withdraw');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/review', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = reviewListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Review details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await reviewListing(
+        db, userId, workspaceId, pathParam(req, 'listingId'), body.data,
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace review');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/clone', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await cloneListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: { ok: boolean; agent: AgentDetail } = { ok: true, agent: detail(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace clone');
     }
   });
 
@@ -2155,6 +2865,73 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
   });
 
+  router.get('/:id/observability/alert-routes', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listAlertNotificationRoutes(db, userId, workspaceId), (rows) => {
+        const payload: AlertNotificationRoutesResponse = { ok: true, routes: rows.map(toAlertRouteUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route list');
+    }
+  });
+
+  router.post('/:id/observability/alert-routes', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createAlertRouteBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Alert route details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      const outcome = await createAlertNotificationRoute(db, userId, workspaceId, body.data);
+      if (outcome.kind === 'invalid') {
+        res.status(422).json({
+          ok: false,
+          error: outcome.issues.map((issue) => issue.message).join('; ') || 'Alert route is invalid.',
+        });
+        return;
+      }
+      sendConnectionOutcome(res, outcome, (row) => {
+        const payload: AlertNotificationRouteResponse = { ok: true, route: toAlertRouteUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route create');
+    }
+  });
+
+  router.delete('/:id/observability/alert-routes/:routeId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Alert route delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'id'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteAlertNotificationRoute(
+        db, userId, workspaceId, pathParam(req, 'routeId'),
+      ), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'alert route delete');
+    }
+  });
+
   router.get('/:id/observability/export', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
@@ -2339,6 +3116,148 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     }
   });
 
+  // D16: A2A pilot — allowlisted Agent Card + message/send onto the run
+  // machinery. Disabled unless A2A_PILOT=1; see a2a-pilot-decision.md.
+  router.get('/:id/agent-card.json', async (req: Request, res: Response) => {
+    if (!a2aPilotEnabled()) {
+      res.status(404).json({ ok: false, error: 'Not found.' });
+      return;
+    }
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const dbh = database();
+      const agentId = pathParam(req, 'id');
+      const agentOutcome = await getAgent(dbh, userId, agentId);
+      if (agentOutcome.kind !== 'ok') {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      const agent = agentOutcome.value;
+      if (agent.latestVersion === null) {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      const latestVersion = agent.latestVersion;
+      const manifest = await getVersionManifest(dbh, agentId, latestVersion);
+      if (!manifest) {
+        res.status(404).json({ ok: false, error: 'Not found.' });
+        return;
+      }
+      res.json(buildAgentCard({
+        agentId, name: manifest.name, latestVersion, manifest,
+      }));
+    } catch (error) {
+      serverError(res, error, 'agent card');
+    }
+  });
+
+  router.post('/:id/a2a/messages', async (req: Request, res: Response) => {
+    if (!a2aPilotEnabled()) {
+      res.status(404).json({ ok: false, error: 'Not found.' });
+      return;
+    }
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const rpcId = (req.body as { id?: unknown } | null)?.id ?? null;
+    const rpcError = (code: number, message: string) => {
+      res.json({ jsonrpc: '2.0', id: rpcId, error: { code, message } });
+    };
+    const parsed = parseA2AMessageSend(req.body);
+    if (parsed.kind === 'invalid') {
+      const method = (req.body as { method?: unknown } | null)?.method;
+      rpcError(method !== 'message/send' ? -32601 : -32602, parsed.message);
+      return;
+    }
+    const agentId = pathParam(req, 'id');
+    try {
+      const dbh = database();
+      const agentOutcome = await getAgent(dbh, userId, agentId);
+      if (agentOutcome.kind !== 'ok') {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const agent = agentOutcome.value;
+      if (agent.latestVersion === null) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const latestVersion = agent.latestVersion;
+      if (agent.role === 'viewer') {
+        res.status(403).json({ ok: false, error: 'Your role cannot run this agent.' });
+        return;
+      }
+      const manifest = await getVersionManifest(dbh, agentId, latestVersion);
+      if (!manifest || checkManifest(manifest).length > 0) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      const trigger = manifest.workflow.nodes.find(
+        (node): node is Extract<AgentNode, { kind: 'trigger' }> => node.kind === 'trigger',
+      );
+      if (!trigger) {
+        rpcError(-32004, 'Agent not available.');
+        return;
+      }
+      if (trigger.config.inputKeys.length > 1) {
+        rpcError(-32602, 'The A2A pilot supports agents with a single text input.');
+        return;
+      }
+      const input: Record<string, string> = trigger.config.inputKeys.length === 1
+        ? { [trigger.config.inputKeys[0]]: parsed.value.text }
+        : {};
+      const started = await dbh.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${agent.workspaceId}))`);
+        if ((await countA2ARunsLastHour(tx, agent.workspaceId, new Date())) >= A2A_MAX_RUNS_PER_HOUR) {
+          return { kind: 'budget' as const };
+        }
+        const active = await countActiveRuns(tx, agent.workspaceId);
+        if (active >= MAX_ACTIVE_RUNS_PER_WORKSPACE) return { kind: 'limit' as const };
+        const runId = await startRun(runtimeFor(tx), {
+          workspaceId: agent.workspaceId,
+          agentId,
+          version: latestVersion,
+          manifest,
+          startedBy: `a2a:${userId}`,
+          input,
+        });
+        await insertRunAudit(tx, {
+          workspaceId: agent.workspaceId,
+          actorId: `a2a:${userId}`,
+          action: 'a2a.message_received',
+          runId,
+          detail: {
+            agentId,
+            traceparent: parsed.value.traceparent,
+            messageId: parsed.value.messageId,
+          },
+        });
+        return { kind: 'ok' as const, runId };
+      });
+      if (started.kind === 'budget') {
+        rpcError(-32029, 'A2A pilot budget exceeded for this workspace.');
+        return;
+      }
+      if (started.kind === 'limit') {
+        rpcError(-32029, 'This workspace has reached its active run limit.');
+        return;
+      }
+      await advanceRun(runtimeFor(dbh), started.runId);
+      res.json({
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          kind: 'task',
+          id: started.runId,
+          contextId: agentId,
+          status: { state: 'submitted' },
+        },
+      });
+    } catch (error) {
+      serverError(res, error, 'a2a message');
+    }
+  });
+
   router.post('/:id/runs', async (req: Request, res: Response) => {
     const userId = await resolveUser(req, res);
     if (!userId) return;
@@ -2436,12 +3355,15 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
           manifestDigest: profilePin?.manifestDigest ?? null,
           idempotencyKey,
         });
+        // Read back the pin runtime actually stored: without an explicit
+        // profileVersionId it auto-pins latest/auto-creates Default (D4).
+        const created = await getRunRecord(tx, runId);
         await insertRunAudit(tx, {
           workspaceId: agent.workspaceId,
           actorId: userId,
           action: 'run.started',
           runId,
-          detail: { agentId, version, profileVersionId: profilePin?.id ?? null },
+          detail: { agentId, version, profileVersionId: created?.profileVersionId ?? profilePin?.id ?? null },
         });
         return { kind: 'ok' as const, runId };
       });

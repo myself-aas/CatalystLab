@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import type { AgentManifest } from '../../src/agents/manifest';
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -110,8 +110,10 @@ export const executionRuns = pgTable(
     output: text('output'),
     leaseToken: text('lease_token'),
     leaseUntil: timestamp('lease_until', { withTimezone: true }),
-    profileVersionId: text('profile_version_id').references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
-    manifestDigest: text('manifest_digest'),
+    // NOT NULL since migration 016 (D4): runtime auto-pins latest or
+    // auto-creates a Default v1; legacy rows backfilled by script + SQL.
+    profileVersionId: text('profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    manifestDigest: text('manifest_digest').notNull(),
     // Slice B: client-supplied idempotency key for run creation; NULL for
     // unkeyed starts. Server-internal — never serialized into run payloads.
     idempotencyKey: text('idempotency_key'),
@@ -393,6 +395,9 @@ export type EvaluationRunStatus = 'running' | 'completed' | 'failed';
 export type EvaluationCaseStatus = 'passed' | 'failed' | 'error';
 export type EvaluationVerdict = 'improved' | 'regressed' | 'unchanged';
 
+/** Human review outcome on a comparison (D11); null until reviewed. */
+export type EvaluationReviewDecision = 'accepted' | 'rejected' | 'changes_requested';
+
 export const knowledgeSources = pgTable(
   'knowledge_sources',
   {
@@ -450,6 +455,73 @@ export const agentMemories = pgTable(
   ],
 );
 
+// D10 (migration 017): a suite binds datasets under one pass threshold.
+export const evaluationSuites = pgTable(
+  'evaluation_suites',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    name: varchar('name', { length: 80 }).notNull(),
+    description: text('description').notNull().default(''),
+    passThreshold: numeric('pass_threshold', { precision: 5, scale: 4 }).notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdBy: text('created_by').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('evaluation_suites_agent_created_at_idx').on(table.agentId, table.createdAt),
+  ],
+);
+
+export const evaluationSuiteDatasets = pgTable(
+  'evaluation_suite_datasets',
+  {
+    suiteId: text('suite_id').notNull().references(() => evaluationSuites.id, { onDelete: 'restrict' }),
+    datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.suiteId, table.datasetId] }),
+    index('evaluation_suite_datasets_dataset_idx').on(table.datasetId),
+  ],
+);
+
+export type MarketplaceListingStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'withdrawn';
+export type MarketplaceCostTier = 'none' | 'model' | 'consequential';
+
+export const marketplaceListings = pgTable(
+  'marketplace_listings',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    publisherId: text('publisher_id').notNull(),
+    sourceAgentId: text('source_agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    sourceVersion: integer('source_version').notNull(),
+    title: varchar('title', { length: 120 }).notNull(),
+    description: text('description').notNull().default(''),
+    category: varchar('category', { length: 60 }).notNull().default('General'),
+    status: varchar('status', { length: 20 }).$type<MarketplaceListingStatus>().notNull().default('draft'),
+    costTier: varchar('cost_tier', { length: 20 }).$type<MarketplaceCostTier>().notNull().default('model'),
+    usesConsequentialTools: boolean('uses_consequential_tools').notNull().default(false),
+    costDisclosure: text('cost_disclosure').notNull().default(''),
+    reviewerId: text('reviewer_id'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewNote: text('review_note').notNull().default(''),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('marketplace_listings_agent_created_at_idx').on(table.sourceAgentId, table.createdAt),
+    index('marketplace_listings_workspace_status_idx').on(table.workspaceId, table.status, table.updatedAt),
+    uniqueIndex('marketplace_listings_one_live_per_version_idx')
+      .on(table.workspaceId, table.sourceAgentId, table.sourceVersion)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
 export const evaluationDatasets = pgTable(
   'evaluation_datasets',
   {
@@ -493,6 +565,10 @@ export const evaluationRuns = pgTable(
     agentId: text('agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
     datasetId: text('dataset_id').notNull().references(() => evaluationDatasets.id, { onDelete: 'restrict' }),
     profileVersionId: text('profile_version_id').notNull().references(() => agentProfileVersions.id, { onDelete: 'restrict' }),
+    // D10: suite the run executed under + threshold snapshot at run time.
+    suiteId: text('suite_id').references(() => evaluationSuites.id, { onDelete: 'restrict' }),
+    threshold: numeric('threshold', { precision: 5, scale: 4 }),
+    thresholdMet: boolean('threshold_met'),
     criteriaVersion: text('criteria_version').notNull(),
     status: text('status').$type<EvaluationRunStatus>().notNull().default('running'),
     total: integer('total').notNull().default(0),
@@ -535,7 +611,12 @@ export const evaluationComparisons = pgTable(
     criteriaVersion: text('criteria_version').notNull(),
     metrics: jsonb('metrics').$type<Record<string, unknown>>().notNull(),
     verdict: text('verdict').$type<EvaluationVerdict>().notNull(),
+    // D10/D11: suite binding + human review workflow (reviewer_id since 011).
+    suiteId: text('suite_id').references(() => evaluationSuites.id, { onDelete: 'restrict' }),
     reviewerId: text('reviewer_id'),
+    reviewDecision: text('review_decision').$type<EvaluationReviewDecision>(),
+    reviewNote: text('review_note').notNull().default(''),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -668,10 +749,48 @@ export const deploymentOutbox = pgTable(
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     attempts: integer('attempts').notNull().default(0),
+    // D8 delivery state: backoff scheduling, last failure, dead-letter,
+    // and multi-instance claim fields (see migration 019).
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+    deadAt: timestamp('dead_at', { withTimezone: true }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    claimToken: text('claim_token'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('deployment_outbox_aggregate_created_at_idx').on(table.aggregateId, table.createdAt),
+    index('deployment_outbox_claim_idx')
+      .on(table.nextAttemptAt, table.createdAt)
+      .where(sql`${table.publishedAt} IS NULL AND ${table.deadAt} IS NULL`),
+  ],
+);
+
+export type DeploymentCredentialKind =
+  | 'registry_token' | 'webhook_signing_key' | 'api_key' | 'basic_auth' | 'custom';
+
+/**
+ * D9 credential material for external deployment applies. Only the
+ * sealed AEAD envelope is stored; jobs reference rows by id
+ * (credentialRefs in target_config) and resolution happens at apply.
+ */
+export const deploymentCredentials = pgTable(
+  'deployment_credentials',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    label: varchar('label', { length: 80 }).notNull(),
+    kind: varchar('kind', { length: 40 }).$type<DeploymentCredentialKind>().notNull(),
+    secretSealed: jsonb('secret_sealed').$type<SealedEnvelope>().notNull(),
+    createdBy: text('created_by').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('deployment_credentials_workspace_created_at_idx')
+      .on(table.workspaceId, table.createdAt)
+      .where(sql`${table.deletedAt} IS NULL`),
   ],
 );
 
@@ -705,5 +824,52 @@ export const alertOccurrences = pgTable(
   (table) => [
     index('alert_occurrences_agent_created_at_idx').on(table.agentId, table.createdAt),
     index('alert_occurrences_workspace_state_idx').on(table.workspaceId, table.state),
+  ],
+);
+
+export type AlertNotificationChannel = 'audit' | 'webhook';
+export type AlertNotificationEvent = 'firing' | 'resolved';
+export type AlertNotificationDeliveryStatus = 'pending' | 'delivered' | 'failed' | 'dead';
+
+/** D13: where alert occurrences are routed (per workspace). */
+export const alertNotificationRoutes = pgTable(
+  'alert_notification_routes',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    label: varchar('label', { length: 80 }).notNull(),
+    channel: text('channel').$type<AlertNotificationChannel>().notNull(),
+    destination: text('destination').notNull().default(''),
+    minSeverity: text('min_severity').$type<AlertSeverity>().notNull().default('warning'),
+    enabled: boolean('enabled').notNull().default(true),
+    createdBy: text('created_by').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_notification_routes_workspace_idx').on(table.workspaceId, table.createdAt),
+  ],
+);
+
+/** D13: one delivery attempt series per (occurrence, route, event). */
+export const alertNotificationDeliveries = pgTable(
+  'alert_notification_deliveries',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    occurrenceId: text('occurrence_id').notNull().references(() => alertOccurrences.id, { onDelete: 'restrict' }),
+    routeId: text('route_id').notNull().references(() => alertNotificationRoutes.id, { onDelete: 'restrict' }),
+    event: text('event').$type<AlertNotificationEvent>().notNull(),
+    status: text('status').$type<AlertNotificationDeliveryStatus>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('alert_notification_deliveries_due_idx').on(table.nextAttemptAt, table.createdAt),
   ],
 );

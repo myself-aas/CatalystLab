@@ -110,17 +110,19 @@ describe('execution profile schema (migration 009)', () => {
     await expect(db.execute(sql`INSERT INTO profile_pins (id, profile_id, version_id, purpose, created_by) VALUES ('pin-x', ${profileId}, ${versionId}, 'bogus', 'supabase:a')`)).rejects.toThrow();
   });
 
-  it('adds nullable run pin columns that accept and reject profile version references', async () => {
+  it('requires run pin columns (NOT NULL since migration 016) and rejects bogus references', async () => {
     const { db } = testDb;
     const agent = ok(await createAgent(db, 'supabase:a', template('support-triage')));
     const { versionId } = await seedProfile(agent.id, agent.workspaceId);
     const manifestJson = JSON.stringify(template('support-triage'));
-    await db.execute(sql`INSERT INTO execution_runs (id, workspace_id, agent_id, manifest, mode, status, started_by) VALUES ('run-legacy', ${agent.workspaceId}, ${agent.id}, ${manifestJson}::jsonb, 'simulation', 'queued', 'supabase:a')`);
+    // Legacy unpinned inserts — the shape the pre-016 schema allowed — are
+    // now rejected; runtime auto-pins instead (see runProfilePins tests).
+    await expect(db.execute(sql`INSERT INTO execution_runs (id, workspace_id, agent_id, manifest, mode, status, started_by) VALUES ('run-legacy', ${agent.workspaceId}, ${agent.id}, ${manifestJson}::jsonb, 'simulation', 'queued', 'supabase:a')`)).rejects.toThrow();
     await db.execute(sql`INSERT INTO execution_runs (id, workspace_id, agent_id, manifest, mode, status, started_by, profile_version_id, manifest_digest) VALUES ('run-pinned', ${agent.workspaceId}, ${agent.id}, ${manifestJson}::jsonb, 'simulation', 'queued', 'supabase:a', ${versionId}, 'digest-1')`);
     const runs = await rows(db, sql`SELECT id, profile_version_id, manifest_digest FROM execution_runs ORDER BY id`);
-    expect(runs[0]).toMatchObject({ id: 'run-legacy', profile_version_id: null, manifest_digest: null });
-    expect(runs[1]).toMatchObject({ id: 'run-pinned', profile_version_id: versionId, manifest_digest: 'digest-1' });
-    await expect(db.execute(sql`INSERT INTO execution_runs (id, workspace_id, agent_id, manifest, mode, status, started_by, profile_version_id) VALUES ('run-bogus', ${agent.workspaceId}, ${agent.id}, ${manifestJson}::jsonb, 'simulation', 'queued', 'supabase:a', 'pv-nope')`)).rejects.toThrow();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ id: 'run-pinned', profile_version_id: versionId, manifest_digest: 'digest-1' });
+    await expect(db.execute(sql`INSERT INTO execution_runs (id, workspace_id, agent_id, manifest, mode, status, started_by, profile_version_id, manifest_digest) VALUES ('run-bogus', ${agent.workspaceId}, ${agent.id}, ${manifestJson}::jsonb, 'simulation', 'queued', 'supabase:a', 'pv-nope', 'digest-x')`)).rejects.toThrow();
   });
 });
 

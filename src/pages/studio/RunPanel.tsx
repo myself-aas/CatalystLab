@@ -306,6 +306,14 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
         )}
       </div>
 
+      {run?.profileVersionId && (
+        <p className="studio-run-pin" role="status">
+          Pinned to an immutable profile version
+          {run.manifestDigest ? <> · manifest digest <code>{run.manifestDigest.slice(0, 12)}…</code></> : null}
+          {' '}— this run executes exactly that snapshot.
+        </p>
+      )}
+
       {run?.approval && run.status === 'waiting_approval' && (
         <ConfirmationCard
           key={run.approval.id}
@@ -374,6 +382,7 @@ export function RunPanel({ draft, agentId, owner, run, runId, onRunIdChange }: R
                   onClick={() => onRunIdChange(entry.id)}
                 >
                   {new Date(entry.startedAt).toLocaleString()} · {RUN_STATUS_UI[entry.status].label}
+                  {entry.profileVersionId ? <span className="studio-run-pin-badge"> · pinned</span> : null}
                 </button>
               </li>
             ))}

@@ -8,6 +8,7 @@ import { toolMeta } from '../../agents/toolCatalog';
 import type { AgentSummary, WorkspacesResponse } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import { PromptCreatePanel } from './PromptCreate';
+import { WorkspacePanel } from './WorkspacePanel';
 
 interface AgentsResponse { ok: boolean; agents: AgentSummary[] }
 interface CreatedResponse { ok: boolean; agent: { id: string } }
@@ -427,6 +428,14 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
             />
           </label>
         </div>
+      )}
+
+      {selectedWorkspace !== 'all' && (
+        <WorkspacePanel
+          workspaceId={selectedWorkspace}
+          owner={user.id}
+          role={(workspacesData?.workspaces ?? []).find((w) => w.id === selectedWorkspace)?.role ?? 'viewer'}
+        />
       )}
 
       {isLoading ? (

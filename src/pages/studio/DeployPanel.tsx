@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type {
-  AgentVersionSummary, DeploymentDetailResponse, DeploymentJobState,
+  AgentProfileSummary, AgentVersionSummary, DeploymentCredentialKind, DeploymentCredentialResponse,
+  DeploymentCredentialsResponse, DeploymentDetailResponse, DeploymentJobState,
   DeploymentListResponse, DeploymentReconcileResponse, DeploymentResponse,
-  DeploymentTargetKind,
+  DeploymentTargetKind, ProfileListResponse, ProfileVersionsResponse,
 } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 
@@ -57,6 +58,8 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
 
   const [targetKind, setTargetKind] = useState<DeploymentTargetKind>('website_widget');
   const [version, setVersion] = useState<number | ''>('');
+  const [profileId, setProfileId] = useState('');
+  const [profileVersionId, setProfileVersionId] = useState('');
   const [origin, setOrigin] = useState('');
   const [endpointUrl, setEndpointUrl] = useState('');
   const [image, setImage] = useState('');
@@ -64,6 +67,20 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  // D9: sealed deployment credentials. Values are sealed server-side on
+  // create and never returned; plans carry only credentialRefs (ids),
+  // which the plan hash binds and the apply step resolves.
+  const credentialsKey = ['/api/agents/deployment-credentials', owner] as const;
+  const { data: credentialsData } = useSWR<DeploymentCredentialsResponse>(
+    credentialsKey, ([url]) => workspaceFetcher<DeploymentCredentialsResponse>(url),
+  );
+  const credentials = credentialsData?.credentials ?? [];
+  const [credentialLabel, setCredentialLabel] = useState('');
+  const [credentialKind, setCredentialKind] = useState<DeploymentCredentialKind>('api_key');
+  const [credentialSecret, setCredentialSecret] = useState('');
+  const [attachedCredentialIds, setAttachedCredentialIds] = useState<string[]>([]);
+  const [credentialBusy, setCredentialBusy] = useState(false);
 
   const detailKey = selectedJobId
     ? [`/api/agents/${encodedAgentId}/deployments/${encodeURIComponent(selectedJobId)}`, owner] as const
@@ -73,7 +90,28 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
   );
   const detail = detailData?.deployment ?? null;
 
-  const createDisabled = busy || !versionsData || versions.length === 0;
+  // Execution profile pin (D3): optional profile + one of its immutable
+  // versions; the server re-validates ownership before planning.
+  const profilesKey = [`/api/agents/${encodedAgentId}/profiles`, owner] as const;
+  const { data: profilesData } = useSWR<ProfileListResponse>(
+    profilesKey, ([url]) => workspaceFetcher<ProfileListResponse>(url),
+  );
+  const profiles: AgentProfileSummary[] = profilesData?.profiles ?? [];
+  const selectedProfile = profiles.find((entry) => entry.id === profileId) ?? null;
+  const profileVersionsKey = selectedProfile
+    ? [`/api/agents/${encodedAgentId}/profiles/${encodeURIComponent(selectedProfile.id)}/versions`, owner] as const
+    : null;
+  const { data: profileVersionsData } = useSWR<ProfileVersionsResponse>(
+    profileVersionsKey, ([url]) => workspaceFetcher<ProfileVersionsResponse>(url),
+  );
+  const profileVersions = profileVersionsData?.versions ?? [];
+  const effectiveProfileVersionId = profileVersionId
+    || selectedProfile?.latestVersionId
+    || profileVersions[profileVersions.length - 1]?.id
+    || '';
+
+  const createDisabled = busy || !versionsData || versions.length === 0
+    || (!!selectedProfile && !effectiveProfileVersionId);
 
   async function refreshDetailAndList() {
     await mutate(deploymentsKey);
@@ -89,12 +127,18 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
       if (targetKind === 'website_widget' && origin.trim()) targetConfig['origin'] = origin.trim();
       if (targetKind === 'rest_webhook') targetConfig['endpointUrl'] = endpointUrl.trim();
       if (targetKind === 'docker') targetConfig['image'] = image.trim();
+      if (attachedCredentialIds.length > 0) {
+        targetConfig['credentialRefs'] = Object.fromEntries(
+          attachedCredentialIds.map((id, index) => [`credential${index + 1}`, id]),
+        );
+      }
       const body: Record<string, unknown> = {
         targetKind,
         targetConfig,
         idempotencyKey: newIdempotencyKey(),
       };
       if (version !== '') body['version'] = version;
+      if (selectedProfile && effectiveProfileVersionId) body['profileVersionId'] = effectiveProfileVersionId;
       const response = await workspaceMutation<DeploymentResponse>(
         `/api/agents/${encodedAgentId}/deployments`, 'POST', body,
       );
@@ -106,6 +150,50 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
       setError(caught instanceof Error ? caught.message : 'This deployment plan could not be created.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  function toggleAttachedCredential(credentialId: string): void {
+    setAttachedCredentialIds((current) => current.includes(credentialId)
+      ? current.filter((id) => id !== credentialId)
+      : [...current, credentialId]);
+  }
+
+  async function createCredential(): Promise<void> {
+    const label = credentialLabel.trim();
+    if (!label || !credentialSecret) return;
+    setCredentialBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await workspaceMutation<DeploymentCredentialResponse>(
+        '/api/agents/deployment-credentials', 'POST',
+        { label, kind: credentialKind, secret: credentialSecret },
+      );
+      setCredentialLabel('');
+      setCredentialSecret('');
+      setNotice('Credential stored (sealed). Attach it to a plan to reference it at apply time.');
+      await mutate(credentialsKey);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'This credential could not be stored.');
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
+
+  async function deleteCredential(credentialId: string): Promise<void> {
+    setCredentialBusy(true);
+    setError('');
+    try {
+      await workspaceMutation<{ ok: boolean }>(
+        `/api/agents/deployment-credentials/${encodeURIComponent(credentialId)}`, 'DELETE', {},
+      );
+      setAttachedCredentialIds((current) => current.filter((id) => id !== credentialId));
+      await mutate(credentialsKey);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'This credential could not be deleted.');
+    } finally {
+      setCredentialBusy(false);
     }
   }
 
@@ -157,6 +245,71 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
         </p>
       )}
 
+      <div className="studio-deploy-form" aria-label="Deployment credentials">
+        <p className="studio-panel-note">
+          <strong>Deployment credentials.</strong>
+          {' '}
+          Values are sealed server-side and never shown again. Plans reference credentials by
+          id; the values are resolved only when the plan is applied.
+        </p>
+        {credentials.length > 0 && (
+          <ul className="studio-version-list">
+            {credentials.map((credential) => (
+              <li key={credential.id}>
+                <span>{`${credential.label} · ${credential.kind}`}</span>
+                <button
+                  type="button"
+                  disabled={credentialBusy}
+                  onClick={() => { void deleteCredential(credential.id); }}
+                >
+                  Delete credential
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label>
+          Credential label
+          <input
+            aria-label="Credential label"
+            value={credentialLabel}
+            onChange={(event) => setCredentialLabel(event.target.value)}
+            placeholder="e.g. Docker Hub token"
+          />
+        </label>
+        <label>
+          Credential kind
+          <select
+            aria-label="Credential kind"
+            value={credentialKind}
+            onChange={(event) => setCredentialKind(event.target.value as DeploymentCredentialKind)}
+          >
+            <option value="api_key">API key</option>
+            <option value="registry_token">Registry token</option>
+            <option value="webhook_signing_key">Webhook signing key</option>
+            <option value="basic_auth">Basic auth</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label>
+          Credential secret
+          <input
+            aria-label="Credential secret"
+            type="password"
+            autoComplete="off"
+            value={credentialSecret}
+            onChange={(event) => setCredentialSecret(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          disabled={credentialBusy || !credentialLabel.trim() || !credentialSecret}
+          onClick={() => { void createCredential(); }}
+        >
+          Store credential
+        </button>
+      </div>
+
       <div className="studio-deploy-form">
         <label>
           Deployment target
@@ -185,6 +338,35 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
             ))}
           </select>
         </label>
+        <label>
+          Execution profile (optional)
+          <select
+            aria-label="Execution profile"
+            value={profileId}
+            onChange={(event) => { setProfileId(event.target.value); setProfileVersionId(''); }}
+          >
+            <option value="">No profile pin</option>
+            {profiles.map((entry) => (
+              <option key={entry.id} value={entry.id}>{entry.name}</option>
+            ))}
+          </select>
+        </label>
+        {selectedProfile && (
+          <label>
+            Profile version
+            <select
+              aria-label="Profile version"
+              value={effectiveProfileVersionId}
+              onChange={(event) => setProfileVersionId(event.target.value)}
+            >
+              {[...profileVersions].sort((a, b) => b.version - a.version).map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  v{entry.version} · agent v{entry.agentVersion} · {entry.workerType}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {targetKind === 'website_widget' && (
           <label>
             Website origin (optional)
@@ -217,6 +399,22 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
               onChange={(event) => setImage(event.target.value)}
             />
           </label>
+        )}
+        {credentials.length > 0 && (
+          <fieldset>
+            <legend>Attach credentials at apply (optional)</legend>
+            {credentials.map((credential) => (
+              <label key={credential.id} className="studio-compare-toggle">
+                <input
+                  type="checkbox"
+                  aria-label={`Attach ${credential.label}`}
+                  checked={attachedCredentialIds.includes(credential.id)}
+                  onChange={() => toggleAttachedCredential(credential.id)}
+                />
+                {`${credential.label} (${credential.kind})`}
+              </label>
+            ))}
+          </fieldset>
         )}
         <button
           type="button"
@@ -257,6 +455,14 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
             {KIND_LABELS[detail.job.targetKind]} · version {detail.job.version} · plan hash{' '}
             <code className="studio-deploy-hash">{detail.job.planHash}</code>
           </p>
+          {detail.job.profileVersionId && (
+            <p className="studio-panel-note" role="status">
+              Pinned profile version{' '}
+              <code>{detail.job.profileVersionId.slice(0, 12)}…</code>
+              {detail.job.manifestDigest ? <> · manifest digest <code>{detail.job.manifestDigest.slice(0, 12)}…</code></> : null}
+              {' '}— this release executes exactly that snapshot.
+            </p>
+          )}
           <ul className="studio-deploy-steps">
             {detail.steps.map((step) => (
               <li key={step.id}>

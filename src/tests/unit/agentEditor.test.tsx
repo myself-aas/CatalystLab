@@ -151,6 +151,14 @@ function installFakeServer(
         agentVersion: Math.max(1, ...versions.map((entry) => entry.version)),
         manifestDigest: nextDigest(),
         configSha256: nextDigest(),
+        config: {
+          workerType: 'in-process-simulation',
+          model: { provider: 'deterministic', modelId: 'deterministic' },
+          agentVersion: Math.max(1, ...versions.map((entry) => entry.version)),
+          grants: [],
+          mcpPins: [],
+          skillPins: [],
+        },
         createdAt: '2026-12-30T02:00:00.000Z',
       });
     }
@@ -271,6 +279,14 @@ function installFakeServer(
         agentVersion: Math.max(...server.versions.map((entry) => entry.version)),
         manifestDigest: nextDigest(),
         configSha256: nextDigest(),
+        config: {
+          workerType: 'in-process-simulation',
+          model: { provider: 'deterministic', modelId: 'deterministic' },
+          agentVersion: Math.max(...server.versions.map((entry) => entry.version)),
+          grants: [],
+          mcpPins: [],
+          skillPins: [],
+        },
         createdAt: '2026-12-30T03:00:00.000Z',
       };
       server.profileVersions.set(profileId, [...existing, version]);

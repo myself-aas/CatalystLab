@@ -11,6 +11,13 @@ Legend: `[x]` done with evidence in-tree · `[ ]` todo · `[!]` blocked (reason
 inline). A checked item names its evidence; simulation evidence is never
 recorded as live or staging proof.
 
+> **Consolidated open work:** `remaining-todos-checklist.md` (same folder)
+> collects every remaining `[!]` below, the deferred remainders inside
+> `[x]` items, the FA register's Not-run/Blocked rows, and the Phase 0–2
+> DEFERRED items into one prioritised checklist (§A unblockers → §B staging
+> leg → §C live legs → §D code slices → §E evidence. Keep both in sync
+> when an item closes.
+
 ## Analysis and recorded decisions
 
 Per annex A1 ("Do not delete or silently supersede any requirement"), the
@@ -127,8 +134,13 @@ replacement is recorded here rather than silently applied:
   suggestions, model/capability preference controls, locally-validated
   attachments (never uploaded), inline validation + focusable error
   summary, auth handoff with draft preservation and explicit resume.
-  Deferred: server-side attachment scanning and cross-tab
-  restore/replace UI (ledgered rulings in the WS-03 SDD ledger).
+  Cross-tab restore/replace shipped 2027-01-01 (D6): storage-event
+  conflict banner with autosave pause, silent convergence on identical
+  drafts, discard propagation. Server-side attachment scanning shipped
+  2027-01-01 (D5):
+  `POST /api/agents/composer/attachment-scan` — deterministic validation
+  (allowlist/size/content sniffing + SHA-256), bytes never stored, not
+  antivirus; composer gates creation on the verdict.
 - [x] CMP-01…10 executed (`composerDraft` + `promptCreateComposer` suites;
   browser leg in `studio-browser-checks.ts` via CI). Server idempotency
   keys shipped for run creation in follow-on Slice B (keyed start replays
@@ -202,6 +214,14 @@ replacement is recorded here rather than silently applied:
   validation, text-only rendering, typed confirmed actions); accessible
   fallback; stable keys/streaming updates without focus or value loss
   (Plan 07; SCHEMA gate flipped — evidence in current-state).
+- [x] OpenUI opt-in PoC renderer beside v1 (owner-directed amendment
+  2027-01-01, `generative-ui-decision.md`): custom 7-component library
+  over `genui-*` tokens, lazy chunk (studio static 70/90 kB gzip;
+  OpenUI chunk 39.6 kB gzip), strict host pre-validation (parser
+  errors / Query-Mutation / 64 KB bound reject wholesale), confirm-gated
+  `ApprovalDecision` mapped to the v1 action shape; server prompt spec
+  generated (`genui:openui-spec`). v1 remains authoritative; live
+  generation stays `[!]` (C7).
 
 ## WS-08 SaaS and MCP connect-once
 

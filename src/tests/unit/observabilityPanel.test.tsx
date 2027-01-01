@@ -29,9 +29,23 @@ interface FakeAlert {
 
 const state = {
   alerts: [] as FakeAlert[],
+  routes: [] as AlertRouteFake[],
   purged: false,
   erased: false,
 };
+
+interface AlertRouteFake {
+  id: string;
+  workspaceId: string;
+  label: string;
+  channel: 'audit' | 'webhook';
+  destination: string;
+  minSeverity: string;
+  enabled: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 const METRICS = {
   ok: true,
@@ -51,6 +65,7 @@ const METRICS = {
 function fakeFetch(url: string): unknown {
   if (url === '/api/agents/agent-1/observability/metrics') return METRICS;
   if (url === '/api/agents/agent-1/observability/alerts') return { ok: true, alerts: state.alerts };
+  if (url === '/api/agents/agent-1/observability/alert-routes') return { ok: true, routes: state.routes };
   if (url === '/api/agents/agent-1/observability/audit') {
     return {
       ok: true,
@@ -83,7 +98,29 @@ function fakeFetch(url: string): unknown {
   throw new Error(`unexpected GET ${url}`);
 }
 
-function fakeMutation(url: string): unknown {
+function fakeMutation(url: string, body?: unknown): unknown {
+  if (url.endsWith('/observability/alert-routes')) {
+    const input = (body ?? {}) as { label?: string; channel?: string; destination?: string; minSeverity?: string };
+    const route: AlertRouteFake = {
+      id: `route-${state.routes.length + 1}`,
+      workspaceId: 'ws-1',
+      label: input.label ?? 'Pager',
+      channel: input.channel === 'webhook' ? 'webhook' : 'audit',
+      destination: input.destination ?? '',
+      minSeverity: input.minSeverity ?? 'warning',
+      enabled: true,
+      createdBy: 'supabase:a',
+      createdAt: '2026-12-31T12:00:00.000Z',
+      updatedAt: '2026-12-31T12:00:00.000Z',
+    };
+    state.routes = [...state.routes, route];
+    return { ok: true, route };
+  }
+  if (url.includes('/observability/alert-routes/')) {
+    const routeId = url.split('/alert-routes/')[1];
+    state.routes = state.routes.filter((route) => route.id !== routeId);
+    return { ok: true };
+  }
   if (url.endsWith('/observability/alerts/evaluate')) {
     const alert: FakeAlert = {
       id: 'occ-1', ruleId: 'run_error_rate_high', severity: 'critical', state: 'firing',
@@ -119,10 +156,11 @@ function renderPanel() {
 
 beforeEach(() => {
   state.alerts = [];
+  state.routes = [];
   state.purged = false;
   state.erased = false;
   fetcher.mockImplementation(async (url: string) => fakeFetch(url) as never);
-  mutation.mockImplementation(async (url: string) => fakeMutation(url) as never);
+  mutation.mockImplementation(async (url: string, _method: string, body?: unknown) => fakeMutation(url, body) as never);
 });
 
 describe('ObservabilityPanel', () => {
@@ -158,6 +196,19 @@ describe('ObservabilityPanel', () => {
     fireEvent.click(purge);
     await waitFor(() => expect(state.purged).toBe(true));
     expect(await screen.findByText(/3 run events/)).toBeTruthy();
+  });
+
+  it('creates and deletes an audit alert route', async () => {
+    renderPanel();
+    const label = await screen.findByLabelText(/alert route label/i);
+    fireEvent.change(label, { target: { value: 'Ledger' } });
+    fireEvent.click(screen.getByRole('button', { name: /add alert route/i }));
+    expect(await screen.findByText(/Ledger/)).toBeTruthy();
+    expect(state.routes).toHaveLength(1);
+    expect(state.routes[0]?.channel).toBe('audit');
+    const remove = await screen.findByRole('button', { name: /delete route/i });
+    fireEvent.click(remove);
+    await waitFor(() => expect(state.routes).toHaveLength(0));
   });
 
   it('keeps erasure disabled until ERASE is typed, then erases', async () => {

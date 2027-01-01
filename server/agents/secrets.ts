@@ -19,6 +19,9 @@ export interface SecretStore {
   openConnectionSecret(connectionId: string, envelope: unknown): Promise<string>;
   sealOAuthVerifier(stateId: string, verifier: string): Promise<SealedEnvelope>;
   openOAuthVerifier(stateId: string, envelope: unknown): Promise<string>;
+  /** Generic context-bound seal/open (D9 deployment credentials). */
+  sealWithContext(context: string, plaintext: string): Promise<SealedEnvelope>;
+  openWithContext(context: string, envelope: unknown): Promise<string>;
 }
 
 /** The seal context binds each envelope to its row; envelopes cannot be moved between rows. */
@@ -47,6 +50,14 @@ export function createSecretStore(keyring: Keyring | null): SecretStore {
     async openOAuthVerifier(stateId, envelope) {
       if (!keyring) throw new SecretsUnavailableError();
       return openSecret(envelope, keyring, oauthStateContext(stateId));
+    },
+    async sealWithContext(context, plaintext) {
+      if (!keyring) throw new SecretsUnavailableError();
+      return sealSecret(plaintext, keyring, context);
+    },
+    async openWithContext(context, envelope) {
+      if (!keyring) throw new SecretsUnavailableError();
+      return openSecret(envelope, keyring, context);
     },
   };
 }

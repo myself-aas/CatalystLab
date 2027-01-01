@@ -1,0 +1,107 @@
+{
+  "version": "0.2.0-draft",
+  "skills": [
+    {
+      "name": "agent-browser",
+      "path": "agent-browser/SKILL.md",
+      "sha256": "5cd77d86dd53dfac68c20f43c52837db19a1847643e310b8d656b4390e15d876",
+      "bytes": 3575
+    },
+    {
+      "name": "auditing-terraform-infrastructure-for-security",
+      "path": "auditing-terraform-infrastructure-for-security/SKILL.md",
+      "sha256": "0ccb9490f13f53099ac90917cffb98e103efb080409c280c85184e0610c4e95a",
+      "bytes": 11867
+    },
+    {
+      "name": "conducting-api-security-testing",
+      "path": "conducting-api-security-testing/SKILL.md",
+      "sha256": "d7c01bde62507b200c57a34b0d4ba04a520b1a6c0cd02ac2ac1b08fe2852c3ef",
+      "bytes": 11829
+    },
+    {
+      "name": "executing-plans",
+      "path": "executing-plans/SKILL.md",
+      "sha256": "a567f05258a0613e5dce5f00c4e56a0d1be10f58278f8de0855365135890f45e",
+      "bytes": 19928
+    },
+    {
+      "name": "find-skills",
+      "path": "find-skills/SKILL.md",
+      "sha256": "f519e586c7ddcb05ef62f226f09467e2a4beeb948f120ba55b97f6c8bc2c1325",
+      "bytes": 6566
+    },
+    {
+      "name": "frontend-design",
+      "path": "frontend-design/SKILL.md",
+      "sha256": "d91970639e9f5c37682ac7ab60094d35f1c7c1f38d731bd56396563aee10c1d3",
+      "bytes": 9390
+    },
+    {
+      "name": "generative-ui",
+      "path": "generative-ui/SKILL.md",
+      "sha256": "ac49e23d0f34cb0b6bcd15c02423352100695be3fade553dfdc005c1711e7c4c",
+      "bytes": 11773
+    },
+    {
+      "name": "hyperframes",
+      "path": "hyperframes/SKILL.md",
+      "sha256": "aefc547fc49c1965b85109880b7d0f4a9447ee8cf160f3b5e007add32db3c1dc",
+      "bytes": 8585
+    },
+    {
+      "name": "hyperframes-cli",
+      "path": "hyperframes-cli/SKILL.md",
+      "sha256": "881e678d8678609365544211b71a34f9d8d79d530d1a21583b4200dd41f513b7",
+      "bytes": 8203
+    },
+    {
+      "name": "implementing-infrastructure-as-code-security-scanning",
+      "path": "implementing-infrastructure-as-code-security-scanning/SKILL.md",
+      "sha256": "c2183c2a92022dea92582e2aa66a2537bb3e1bb5500434007289d35a73bcc71a",
+      "bytes": 8684
+    },
+    {
+      "name": "integrating-sast-into-github-actions-pipeline",
+      "path": "integrating-sast-into-github-actions-pipeline/SKILL.md",
+      "sha256": "2f71f9f13f78b74907cc804292b92cef5a67d4a10b5b9dde264b1b42b70e1d81",
+      "bytes": 12232
+    },
+    {
+      "name": "openui",
+      "path": "openui/SKILL.md",
+      "sha256": "8fa90ffa7be10aa3273aafe37f68314e2fd676f77aa20449a4149a1846191ba0",
+      "bytes": 23056
+    },
+    {
+      "name": "performing-security-headers-audit",
+      "path": "performing-security-headers-audit/SKILL.md",
+      "sha256": "7467c71ba1d46bb53d41bdc3d46965705550c2d2c2a35d3a94d27c2169f560e8",
+      "bytes": 12923
+    },
+    {
+      "name": "performing-serverless-function-security-review",
+      "path": "performing-serverless-function-security-review/SKILL.md",
+      "sha256": "70b331ce7f8e63e3d868938a31707bbcd156fc2b5a8d6166fa244dc316e01ff5",
+      "bytes": 12489
+    },
+    {
+      "name": "supabase",
+      "path": "supabase/SKILL.md",
+      "sha256": "697e0e949f97621c6fc1784169eb3ccbf673747d6bb8299a52962d3d84d93dc6",
+      "bytes": 14307
+    },
+    {
+      "name": "supabase-postgres-best-practices",
+      "path": "supabase-postgres-best-practices/SKILL.md",
+      "sha256": "ad65e776f45e761bafc609d3f506c77c1032225aa65e0c4c02f241b8071e5855",
+      "bytes": 3231
+    },
+    {
+      "name": "writing-plans",
+      "path": "writing-plans/SKILL.md",
+      "sha256": "8b9dc99f47da6f61983203fe4dc0f47d4ca7bdb75bfe81964b2ccbf3b32e3b3b",
+      "bytes": 10307
+    }
+  ]
+}

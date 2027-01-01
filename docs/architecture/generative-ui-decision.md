@@ -40,10 +40,55 @@ Date: 2026-12-31 · Status: accepted · Scope: Agent Studio generative UI
    form values live in renderer state keyed by form+field, so updates
    preserve typed input and focus (§22.2).
 
+## Amendment 2027-01-01 — OpenUI opt-in PoC renderer (owner-directed)
+
+The owner directed installing the `thesysdev/skills` OpenUI skill and
+adding OpenUI to the existing app. Scope, deliberately narrower than a
+runtime switch:
+
+1. **Run beside, not replace.** Decision 1 stands: schema v1 remains the
+   single authoritative runtime and the panel default. The OpenUI
+   renderer is an opt-in mode in `GenUiPanel` ("OpenUI (opt-in PoC)"),
+   revisiting Decision 2's deferral only under the conditions it named —
+   bundle headroom and licence review are now evidenced below.
+2. **Custom library, not `@openuidev/react-ui`.** `openuiLibrary.tsx`
+   defines 7 components (Stack root, Card, Heading, Text, Metric,
+   Status, Approval) rendering through the existing `genui-*` token
+   classes, so the 0/0 raw-color gate and CSP surface are unchanged.
+   No custom functions, no Query/Mutation tools. One custom action,
+   `ApprovalDecision`, is supplied by the program as an action prop but
+   fired only by the Approval component after its confirmation step
+   (the v1 mutating-action rule); the host re-validates params and maps
+   to the same `GenUiAction` the v1 panel logs. Built-in
+   open_url/continue_conversation events are ignored in simulation.
+3. **Strict pre-validation (host side).** `validateOpenUiProgram`
+   rejects wholesale on any parser error (unknown component/function),
+   rejects Query/Mutation programs, and enforces the v1 64,000-char
+   payload bound; plain-text replies fall back to their text. The
+   renderer never receives an unvalidated program string, mirroring
+   Decision 5.
+4. **Bundle evidence.** `@openuidev/react-lang` + `@openuidev/lang-core`
+   1.4.3 (MIT; lockfile-pinned, versions matched per the OpenUI skill).
+   The renderer loads via `React.lazy`: studio static route stays
+   70/90 kB gzip while the OpenUI chunk is 114 kB raw / 39.6 kB gzip of
+   its own (`npm run check:bundle`, 2027-01-01). Program constants live
+   in a dependency-free module so the panel's static import cannot
+   drag the runtime into the route chunk.
+5. **Server prompt readiness.** `npm run genui:openui-spec` regenerates
+   `src/agents/openui.spec.json` from the same library — the contract
+   a future live route builds its system prompt from. No live route or
+   Gateway wiring ships with this amendment (no `THESYS_API_KEY`/
+   `OPENUI_MODEL` in env templates, no census entries; see C7 in
+   `remaining-todos-checklist.md`).
+6. **Evidence.** `openuiRenderer.test.tsx` (validation matrix, fallback,
+   confirm-gated approval mapping) + 2 new `genuiPanel.test.tsx` cases
+   (lazy mode switch, malformed fallback); typecheck/lint/colors/env/
+   build/bundle green locally 2027-01-01.
+
 ## Deferred / not claimed
 
-- External A2UI/OpenUI runtime adoption (revisit only with bundle/CSP
-  headroom and a licence review; the document model is shaped to migrate).
+- External A2UI runtime adoption (the OpenUI PoC above is the only
+  sanctioned exception; the document model is shaped to migrate).
 - Live model generation of interfaces (no provider credentials/host —
   same `[!]` class as Plan 06): the five §23 reference interfaces are
   generated deterministically in-module.
