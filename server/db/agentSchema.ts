@@ -749,10 +749,20 @@ export const deploymentOutbox = pgTable(
     payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
     publishedAt: timestamp('published_at', { withTimezone: true }),
     attempts: integer('attempts').notNull().default(0),
+    // D8 delivery state: backoff scheduling, last failure, dead-letter,
+    // and multi-instance claim fields (see migration 019).
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+    deadAt: timestamp('dead_at', { withTimezone: true }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    claimToken: text('claim_token'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index('deployment_outbox_aggregate_created_at_idx').on(table.aggregateId, table.createdAt),
+    index('deployment_outbox_claim_idx')
+      .on(table.nextAttemptAt, table.createdAt)
+      .where(sql`${table.publishedAt} IS NULL AND ${table.deadAt} IS NULL`),
   ],
 );
 

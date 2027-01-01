@@ -332,7 +332,7 @@ async function updateStepByKind(
     .where(and(eq(deploymentSteps.jobId, jobId), eq(deploymentSteps.kind, kind)));
 }
 
-function planInputOf(job: typeof deploymentJobs.$inferSelect): AdapterPlanInput {
+export function planInputOf(job: typeof deploymentJobs.$inferSelect): AdapterPlanInput {
   return {
     workspaceId: job.workspaceId,
     agentId: job.agentId,
@@ -343,7 +343,7 @@ function planInputOf(job: typeof deploymentJobs.$inferSelect): AdapterPlanInput 
   };
 }
 
-function resolveDeps(deps?: DeploymentDeps): Required<DeploymentDeps> {
+export function resolveDeps(deps?: DeploymentDeps): Required<DeploymentDeps> {
   return {
     adapters: deps?.adapters ?? deploymentAdapters,
     probe: deps?.probe ?? (async () => ({

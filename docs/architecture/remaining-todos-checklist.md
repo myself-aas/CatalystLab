@@ -239,9 +239,17 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   reviewer, and clones approved listings into the caller's workspace
   without mutating the source. Coverage: `marketplaceListings.test.ts`,
   `marketplaceRoutes.test.ts`, `marketplacePanel.test.tsx`.
-- [ ] **D8 — Deployment outbox publisher + retry/backoff worker +
+- [x] **D8 — Deployment outbox publisher + retry/backoff worker +
   scheduled reconciliation sweeps (WS-09/A9).** Ledger + mock adapters
   shipped; outbox rows sit `published_at = NULL` until a consumer exists.
+  Migration `019` adds delivery state (claim/backoff/dead-letter);
+  `server/agents/deploymentWorkers.ts` claims batches with
+  `FOR UPDATE SKIP LOCKED`, delivers sequentially per aggregate with
+  exponential backoff + dead-lettering, and sweeps active
+  installations for drift (emitting `deployment.drift_detected`
+  through the same outbox). Started from `server.ts` at boot
+  (`DEPLOYMENT_WORKERS=0` disables). Coverage:
+  `deploymentWorkers.test.ts` (11 cases).
 - [ ] **D9 — Credential references for external deployment applies**
   (Plan 04 sealed-store pattern is the seam; mock adapters need none).
 - [x] **D10 — `EvaluationSuite` entity + threshold-per-suite binding**
