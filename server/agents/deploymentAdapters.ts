@@ -19,6 +19,12 @@ export interface AdapterPlanInput {
   manifestDigest: string;
   /** Raw target_config for preflight; normalized config for apply/verify. */
   config: Record<string, unknown>;
+  /**
+   * D9: resolved credential values keyed by ref name, present only at
+   * apply time. Never part of config/plan hash/artifact derivation;
+   * mock adapters ignore it (they need no credentials).
+   */
+  credentials?: Record<string, string>;
 }
 
 export interface DeploymentCapabilityField {

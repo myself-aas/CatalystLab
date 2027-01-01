@@ -766,6 +766,34 @@ export const deploymentOutbox = pgTable(
   ],
 );
 
+export type DeploymentCredentialKind =
+  | 'registry_token' | 'webhook_signing_key' | 'api_key' | 'basic_auth' | 'custom';
+
+/**
+ * D9 credential material for external deployment applies. Only the
+ * sealed AEAD envelope is stored; jobs reference rows by id
+ * (credentialRefs in target_config) and resolution happens at apply.
+ */
+export const deploymentCredentials = pgTable(
+  'deployment_credentials',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    label: varchar('label', { length: 80 }).notNull(),
+    kind: varchar('kind', { length: 40 }).$type<DeploymentCredentialKind>().notNull(),
+    secretSealed: jsonb('secret_sealed').$type<SealedEnvelope>().notNull(),
+    createdBy: text('created_by').notNull(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('deployment_credentials_workspace_created_at_idx')
+      .on(table.workspaceId, table.createdAt)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Plan 09 observability (migration 013). Drizzle mirror of
 // server/db/013_alert_occurrences.sql; the SQL file is authoritative.

@@ -491,6 +491,29 @@ export interface ReviewMarketplaceListingRequest {
   note?: string;
 }
 
+/** D9: sealed deployment credential metadata (never carries the secret). */
+export type DeploymentCredentialKind =
+  | 'registry_token' | 'webhook_signing_key' | 'api_key' | 'basic_auth' | 'custom';
+
+export interface DeploymentCredentialSummary {
+  id: string;
+  workspaceId: string;
+  label: string;
+  kind: DeploymentCredentialKind;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeploymentCredentialsResponse { ok: boolean; credentials: DeploymentCredentialSummary[] }
+export interface DeploymentCredentialResponse { ok: boolean; credential: DeploymentCredentialSummary }
+
+export interface CreateDeploymentCredentialRequest {
+  label: string;
+  kind: DeploymentCredentialKind;
+  secret: string;
+}
+
 // ---------------------------------------------------------------------------
 // Plan 08 deployment control plane (WS-09 mock core). Mirror of the
 // migration-012 ledger; adapters are deterministic simulations, so every

@@ -22,7 +22,7 @@ import type {
   DeploymentDetailResponse, DeploymentInstallationSummary, DeploymentJobSummary,
   DeploymentCenterResponse, DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
   DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
-  DeploymentTargetKind,
+  DeploymentTargetKind, DeploymentCredentialResponse, DeploymentCredentialsResponse,
   AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
   TraceResponse, WorkspacesResponse,
@@ -80,11 +80,15 @@ import {
   submitListing, updateListing, withdrawListing,
   type MarketplaceListingSummary as MarketplaceListingRow,
 } from './marketplace';
+import {
+  createDeploymentCredential, deleteDeploymentCredential, listDeploymentCredentials,
+  type DeploymentCredentialSummary as DeploymentCredentialRow,
+} from './deploymentCredentials';
 import { OutboundUrlError } from './outboundUrl';
 import {
   getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
 } from './providerAdapters';
-import { secretStoreFromEnv, type SecretStore } from './secrets';
+import { secretStoreFromEnv, SecretsUnavailableError, type SecretStore } from './secrets';
 import {
   applyDeployment, approveDeployment, getDeployment, listDeployments, listWorkspaceDeployments,
   planDeployment, reconcileDeployment, rollbackDeployment, uninstallDeployment,
@@ -348,6 +352,12 @@ const reviewListingBodySchema = z.strictObject({
   note: z.string().max(2000).optional(),
 });
 
+const createDeploymentCredentialBodySchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  kind: z.enum(['registry_token', 'webhook_signing_key', 'api_key', 'basic_auth', 'custom']),
+  secret: z.string().min(1).max(4096),
+});
+
 /** URL-shaped connection summary (never carries sealed material). */
 function toConnectionUrl(row: import('./connections').ConnectionSummary): ConnectionSummary {
   return {
@@ -531,6 +541,19 @@ function toListingUrl(row: MarketplaceListingRow) {
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
     reviewNote: row.reviewNote,
     submittedAt: row.submittedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/** Credential metadata only — sealed envelopes and values never leave the server. */
+function toCredentialUrl(row: DeploymentCredentialRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    label: row.label,
+    kind: row.kind,
+    createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -921,6 +944,7 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     adapters: dependencies.deploymentAdapters,
     probe: dependencies.deploymentProbe,
     now: dependencies.deploymentNow ?? dependencies.runtime?.now,
+    secretStore: () => secretsFor(),
   });
   const observabilityDeps = (): ObservabilityDeps => ({
     now: dependencies.observabilityNow ?? dependencies.runtime?.now,
@@ -1339,6 +1363,66 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'connection disconnect');
+    }
+  });
+
+  router.get('/deployment-credentials', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential list');
+      sendConnectionOutcome(res, await listDeploymentCredentials(db, userId, workspaceId), (rows) => {
+        const payload: DeploymentCredentialsResponse = { ok: true, credentials: rows.map(toCredentialUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment credential list');
+    }
+  });
+
+  router.post('/deployment-credentials', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createDeploymentCredentialBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Credential details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential create');
+      sendConnectionOutcome(res, await createDeploymentCredential(
+        db, await secretsFor(), userId, workspaceId, body.data,
+      ), (row) => {
+        const payload: DeploymentCredentialResponse = { ok: true, credential: toCredentialUrl(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      if (error instanceof SecretsUnavailableError) {
+        res.status(503).json({ ok: false, error: 'Secret storage is not configured.' });
+        return;
+      }
+      serverError(res, error, 'deployment credential create');
+    }
+  });
+
+  router.delete('/deployment-credentials/:credentialId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await personalWorkspaceId(db, userId);
+      if (!workspaceId) return serverError(res, new Error('workspace unavailable'), 'deployment credential delete');
+      sendConnectionOutcome(res, await deleteDeploymentCredential(
+        db, userId, workspaceId, pathParam(req, 'credentialId'),
+      ), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment credential delete');
     }
   });
 

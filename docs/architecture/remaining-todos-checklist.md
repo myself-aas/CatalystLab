@@ -250,8 +250,20 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   through the same outbox). Started from `server.ts` at boot
   (`DEPLOYMENT_WORKERS=0` disables). Coverage:
   `deploymentWorkers.test.ts` (11 cases).
-- [ ] **D9 — Credential references for external deployment applies**
+- [x] **D9 — Credential references for external deployment applies**
   (Plan 04 sealed-store pattern is the seam; mock adapters need none).
+  Migration `020` adds `deployment_credentials` (AEAD-sealed values,
+  context-bound per row via `sealWithContext`/`openWithContext` on the
+  Plan 04 store). Jobs carry `credentialRefs` ids in target_config —
+  stripped before any adapter sees config, bound into the plan hash,
+  and resolved fail-closed at apply time into `AdapterPlanInput.credentials`
+  (unresolvable ref or missing keyring fails the apply step + job
+  before the adapter runs; mock adapters ignore the field). Routes:
+  `GET/POST/DELETE /deployment-credentials` (503 when secret storage is
+  unconfigured); DeployPanel lists/stores credentials and attaches
+  them to plans. Coverage: `deploymentCredentials.test.ts`,
+  `deploymentCredentialsApply.test.ts`, `deploymentCredentialRoutes.test.ts`,
+  `deployPanelCredentials.test.tsx`.
 - [x] **D10 — `EvaluationSuite` entity + threshold-per-suite binding**
   (schema decision deferred in the Plan 05 ADR).
   Migration `017` adds `evaluation_suites` + dataset bindings; runs/comparisons

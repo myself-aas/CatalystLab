@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import type {
-  AgentProfileSummary, AgentVersionSummary, DeploymentDetailResponse, DeploymentJobState,
+  AgentProfileSummary, AgentVersionSummary, DeploymentCredentialKind, DeploymentCredentialResponse,
+  DeploymentCredentialsResponse, DeploymentDetailResponse, DeploymentJobState,
   DeploymentListResponse, DeploymentReconcileResponse, DeploymentResponse,
   DeploymentTargetKind, ProfileListResponse, ProfileVersionsResponse,
 } from '../../agents/apiTypes';
@@ -67,6 +68,20 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  // D9: sealed deployment credentials. Values are sealed server-side on
+  // create and never returned; plans carry only credentialRefs (ids),
+  // which the plan hash binds and the apply step resolves.
+  const credentialsKey = ['/api/agents/deployment-credentials', owner] as const;
+  const { data: credentialsData } = useSWR<DeploymentCredentialsResponse>(
+    credentialsKey, ([url]) => workspaceFetcher<DeploymentCredentialsResponse>(url),
+  );
+  const credentials = credentialsData?.credentials ?? [];
+  const [credentialLabel, setCredentialLabel] = useState('');
+  const [credentialKind, setCredentialKind] = useState<DeploymentCredentialKind>('api_key');
+  const [credentialSecret, setCredentialSecret] = useState('');
+  const [attachedCredentialIds, setAttachedCredentialIds] = useState<string[]>([]);
+  const [credentialBusy, setCredentialBusy] = useState(false);
+
   const detailKey = selectedJobId
     ? [`/api/agents/${encodedAgentId}/deployments/${encodeURIComponent(selectedJobId)}`, owner] as const
     : null;
@@ -112,6 +127,11 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
       if (targetKind === 'website_widget' && origin.trim()) targetConfig['origin'] = origin.trim();
       if (targetKind === 'rest_webhook') targetConfig['endpointUrl'] = endpointUrl.trim();
       if (targetKind === 'docker') targetConfig['image'] = image.trim();
+      if (attachedCredentialIds.length > 0) {
+        targetConfig['credentialRefs'] = Object.fromEntries(
+          attachedCredentialIds.map((id, index) => [`credential${index + 1}`, id]),
+        );
+      }
       const body: Record<string, unknown> = {
         targetKind,
         targetConfig,
@@ -130,6 +150,50 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
       setError(caught instanceof Error ? caught.message : 'This deployment plan could not be created.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  function toggleAttachedCredential(credentialId: string): void {
+    setAttachedCredentialIds((current) => current.includes(credentialId)
+      ? current.filter((id) => id !== credentialId)
+      : [...current, credentialId]);
+  }
+
+  async function createCredential(): Promise<void> {
+    const label = credentialLabel.trim();
+    if (!label || !credentialSecret) return;
+    setCredentialBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await workspaceMutation<DeploymentCredentialResponse>(
+        '/api/agents/deployment-credentials', 'POST',
+        { label, kind: credentialKind, secret: credentialSecret },
+      );
+      setCredentialLabel('');
+      setCredentialSecret('');
+      setNotice('Credential stored (sealed). Attach it to a plan to reference it at apply time.');
+      await mutate(credentialsKey);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'This credential could not be stored.');
+    } finally {
+      setCredentialBusy(false);
+    }
+  }
+
+  async function deleteCredential(credentialId: string): Promise<void> {
+    setCredentialBusy(true);
+    setError('');
+    try {
+      await workspaceMutation<{ ok: boolean }>(
+        `/api/agents/deployment-credentials/${encodeURIComponent(credentialId)}`, 'DELETE', {},
+      );
+      setAttachedCredentialIds((current) => current.filter((id) => id !== credentialId));
+      await mutate(credentialsKey);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'This credential could not be deleted.');
+    } finally {
+      setCredentialBusy(false);
     }
   }
 
@@ -180,6 +244,71 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
           Publish an agent version before creating a deployment plan.
         </p>
       )}
+
+      <div className="studio-deploy-form" aria-label="Deployment credentials">
+        <p className="studio-panel-note">
+          <strong>Deployment credentials.</strong>
+          {' '}
+          Values are sealed server-side and never shown again. Plans reference credentials by
+          id; the values are resolved only when the plan is applied.
+        </p>
+        {credentials.length > 0 && (
+          <ul className="studio-version-list">
+            {credentials.map((credential) => (
+              <li key={credential.id}>
+                <span>{`${credential.label} · ${credential.kind}`}</span>
+                <button
+                  type="button"
+                  disabled={credentialBusy}
+                  onClick={() => { void deleteCredential(credential.id); }}
+                >
+                  Delete credential
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <label>
+          Credential label
+          <input
+            aria-label="Credential label"
+            value={credentialLabel}
+            onChange={(event) => setCredentialLabel(event.target.value)}
+            placeholder="e.g. Docker Hub token"
+          />
+        </label>
+        <label>
+          Credential kind
+          <select
+            aria-label="Credential kind"
+            value={credentialKind}
+            onChange={(event) => setCredentialKind(event.target.value as DeploymentCredentialKind)}
+          >
+            <option value="api_key">API key</option>
+            <option value="registry_token">Registry token</option>
+            <option value="webhook_signing_key">Webhook signing key</option>
+            <option value="basic_auth">Basic auth</option>
+            <option value="custom">Custom</option>
+          </select>
+        </label>
+        <label>
+          Credential secret
+          <input
+            aria-label="Credential secret"
+            type="password"
+            autoComplete="off"
+            value={credentialSecret}
+            onChange={(event) => setCredentialSecret(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          disabled={credentialBusy || !credentialLabel.trim() || !credentialSecret}
+          onClick={() => { void createCredential(); }}
+        >
+          Store credential
+        </button>
+      </div>
 
       <div className="studio-deploy-form">
         <label>
@@ -270,6 +399,22 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
               onChange={(event) => setImage(event.target.value)}
             />
           </label>
+        )}
+        {credentials.length > 0 && (
+          <fieldset>
+            <legend>Attach credentials at apply (optional)</legend>
+            {credentials.map((credential) => (
+              <label key={credential.id} className="studio-compare-toggle">
+                <input
+                  type="checkbox"
+                  aria-label={`Attach ${credential.label}`}
+                  checked={attachedCredentialIds.includes(credential.id)}
+                  onChange={() => toggleAttachedCredential(credential.id)}
+                />
+                {`${credential.label} (${credential.kind})`}
+              </label>
+            ))}
+          </fieldset>
         )}
         <button
           type="button"
