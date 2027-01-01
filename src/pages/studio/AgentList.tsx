@@ -5,7 +5,7 @@ import type { User } from '@supabase/auth-js';
 import { AppIcon } from '../../components/AppIcon';
 import { AGENT_TEMPLATES, type AgentTemplate } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
-import type { AgentSummary } from '../../agents/apiTypes';
+import type { AgentSummary, WorkspacesResponse } from '../../agents/apiTypes';
 import { workspaceFetcher, workspaceMutation } from '../workspaceApi';
 import { PromptCreatePanel } from './PromptCreate';
 
@@ -56,6 +56,12 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
   const [templateQuery, setTemplateQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [templateCategory, setTemplateCategory] = useState<string | null>(null);
+  const { data: workspacesData } = useSWR<WorkspacesResponse>(
+    ['/api/agents/workspaces', user.id] as const,
+    ([url]) => workspaceFetcher<WorkspacesResponse>(url),
+  );
+  const [selectedWorkspace, setSelectedWorkspace] = useState('all');
+  const [agentQuery, setAgentQuery] = useState('');
 
   // Debounce the search query (300ms, spec range 250–350ms) so typing never
   // remounts the input or steals focus while filtering (TMP-01).
@@ -65,6 +71,11 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
   }, [templateQuery]);
 
   const agents = data?.agents ?? [];
+  const agentNeedle = agentQuery.trim().toLowerCase();
+  const visibleAgents = agents.filter((agent) =>
+    (selectedWorkspace === 'all' || agent.workspaceId === selectedWorkspace)
+    && (agentNeedle === '' || agent.name.toLowerCase().includes(agentNeedle)),
+  );
 
   const needle = debouncedQuery.trim().toLowerCase();
   const visibleTemplates = AGENT_TEMPLATES.filter(
@@ -391,6 +402,33 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
         <span>{agents.length} saved</span>
       </div>
 
+      {(workspacesData?.workspaces.length ?? 0) > 0 && (
+        <div className="studio-list-controls">
+          <label>
+            Workspace{' '}
+            <select
+              aria-label="Workspace"
+              value={selectedWorkspace}
+              onChange={(event) => setSelectedWorkspace(event.target.value)}
+            >
+              <option value="all">All workspaces</option>
+              {workspacesData!.workspaces.map((workspace) => (
+                <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Search agents{' '}
+            <input
+              type="search"
+              value={agentQuery}
+              placeholder="Filter by name"
+              onChange={(event) => setAgentQuery(event.target.value)}
+            />
+          </label>
+        </div>
+      )}
+
       {isLoading ? (
         <p className="studio-loading-copy" role="status">Loading agents…</p>
       ) : error ? (
@@ -401,7 +439,10 @@ export function AgentList({ user, compilerEnabled = false }: { user: User; compi
         </div>
       ) : agents.length ? (
         <div className="studio-agent-list">
-          {agents.map((agent) => (
+          {visibleAgents.length === 0 && (
+            <p className="studio-panel-note" role="status">No agents match the current workspace or search filters.</p>
+          )}
+          {visibleAgents.map((agent) => (
             <div key={agent.id}>
               <article className="studio-agent-row">
                 <Link className="studio-agent-name" to={`/studio/${encodeURIComponent(agent.id)}`}>{agent.name}</Link>

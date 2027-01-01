@@ -8,6 +8,7 @@ import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import { BrandSplashMark } from '../components/BrandSplashMark';
 import { WorkspaceAuthPanel } from './WorkspaceAuthPanel';
 import { CapabilityOverview } from './CapabilityOverview';
+import { StatusFooter } from '../components/StatusFooter';
 import { workspaceFetcher, workspaceMutation } from './workspaceApi';
 import { isWorkspaceStarterTemplateId, WORKSPACE_STARTER_TEMPLATES, starterFilesForTemplate, type WorkspaceStarterTemplateId } from './workspaceStarterTemplates';
 import { exportProjectArchive, importProjectArchive, validateArchiveReferenceUrl } from './projectArchive';
@@ -57,6 +58,7 @@ export function WorkspacePage() {
     robots: publicHome ? 'index, follow' : 'noindex, nofollow',
   });
 
+  const [projectQuery, setProjectQuery] = useState('');
   const [pageError, setPageError] = useState('');
   const [creating, setCreating] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -237,6 +239,10 @@ export function WorkspacePage() {
   }
 
   const projects = projectList?.projects ?? [];
+  const projectNeedle = projectQuery.trim().toLowerCase();
+  const visibleProjects = projectNeedle === ''
+    ? projects
+    : projects.filter((item) => item.name.toLowerCase().includes(projectNeedle));
   return (
     <div className="workspace-home">
       <header className="workspace-home-header">
@@ -246,6 +252,8 @@ export function WorkspacePage() {
         </Link>
         <div className="workspace-home-user">
           {agentCapabilities && <Link className="workspace-home-agents-link" to="/studio">Agents</Link>}
+          {agentCapabilities && <Link className="workspace-home-agents-link" to="/studio/integrations">Integrations</Link>}
+          {agentCapabilities && <Link className="workspace-home-agents-link" to="/studio/deployments">Deployments</Link>}
           <span>{[supabaseUser.user_metadata?.full_name, supabaseUser.user_metadata?.name, supabaseUser.user_metadata?.display_name, supabaseUser.email].find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in'}</span>
           <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
         </div>
@@ -289,6 +297,16 @@ export function WorkspacePage() {
         <div className="workspace-projects-heading">
           <div><h2 id="workspace-projects" className="type-heading-2" tabIndex={-1}>Your projects</h2><span>{projects.length} saved</span></div>
           <div className="workspace-project-actions">
+            <label className="workspace-project-search">
+              <span className="sr-only">Search projects</span>
+              <input
+                type="search"
+                value={projectQuery}
+                placeholder="Search projects"
+                aria-label="Search projects"
+                onChange={(event) => setProjectQuery(event.target.value)}
+              />
+            </label>
             <label className={`workspace-archive-import-button ${creating ? 'is-disabled' : ''}`}>
               Import ZIP
               <input type="file" accept=".zip,application/zip" disabled={creating} onChange={(event) => { void importArchive(event.target.files?.[0]); event.currentTarget.value = ''; }} />
@@ -305,8 +323,12 @@ export function WorkspacePage() {
         ) : listError ? (
           <div className="workspace-empty-state"><AppIcon name="cloud_off" /><h3>Projects aren&apos;t available yet</h3><p>{listError.message}</p></div>
         ) : projects.length ? (
+          <>
+            {visibleProjects.length === 0 && (
+              <p className="workspace-home-note" role="status">No projects match “{projectQuery.trim()}”.</p>
+            )}
           <div className="workspace-project-grid">
-            {projects.map((item) => (
+            {visibleProjects.map((item) => (
               <article key={item.id} className="workspace-project-card-shell workspace-project-card-wrap">
                 <Link className="workspace-project-card" to={`/workspace/${encodeURIComponent(item.id)}`} state={PROJECTS_ORIGIN_STATE}>
                   <span className="workspace-project-card-art"><span className="workspace-card-art-window"><span /><span /><span /><i /></span><span className="workspace-project-card-framework">REACT / SANDPACK</span></span>
@@ -326,6 +348,7 @@ export function WorkspacePage() {
               </article>
             ))}
           </div>
+          </>
         ) : (
           <div className="workspace-empty-state">
             <span className="workspace-empty-icon"><AppIcon name="deployed_code" /></span>
@@ -343,6 +366,7 @@ export function WorkspacePage() {
           Private projects · Revisioned autosave · Sandboxed live preview · <Link to="/chat">Conversation demo</Link>
         </p>
         <p className="workspace-home-legal"><Link to="/blog">Guides</Link><span aria-hidden="true">·</span><Link to="/about">About</Link><span aria-hidden="true">·</span><Link to="/contact">Contact</Link><span aria-hidden="true">·</span><Link to="/privacy">Privacy</Link><span aria-hidden="true">·</span><Link to="/terms">Terms</Link></p>
+        <StatusFooter status={agentCapabilities?.mode === 'simulation' ? 'Agent Studio · Simulation mode' : agentCapabilities ? 'Agent Studio · Live mode' : 'Projects only'} />
       </section>
     </div>
   );

@@ -7,8 +7,10 @@ import { usePageSEO } from '../../components/common/SEOHead';
 import { WorkspaceApiError, workspaceFetcher } from '../workspaceApi';
 import { useSupabaseUser } from '../useSupabaseUser';
 import type { AgentDetail, CapabilitiesResponse } from '../../agents/apiTypes';
+import { StatusFooter } from '../../components/StatusFooter';
 import { AgentEditor } from './AgentEditor';
 import { AgentList } from './AgentList';
+import { StudioNotifications } from './StudioNotifications';
 import { ConnectionsPanel } from './ConnectionsPanel';
 import { EvaluationPanel } from './EvaluationPanel';
 import { GenUiPanel } from './GenUiPanel';
@@ -25,7 +27,7 @@ function displayNameFor(user: User): string {
     .find((value): value is string => typeof value === 'string' && value.trim().length > 0) ?? 'Signed in';
 }
 
-function StudioHeader({ user }: { user: User }) {
+export function StudioHeader({ user }: { user: User }) {
   function handleSignOut() {
     void import('../../lib/supabase')
       .then(({ signOutSupabase }) => signOutSupabase())
@@ -39,6 +41,9 @@ function StudioHeader({ user }: { user: User }) {
       </Link>
       <div className="workspace-home-user studio-header-user">
         <Link className="studio-header-link" to="/workspace">Projects</Link>
+        <Link className="studio-header-link studio-header-link--hub" to="/studio/integrations">Integrations</Link>
+        <Link className="studio-header-link studio-header-link--hub" to="/studio/deployments">Deployments</Link>
+        <StudioNotifications />
         <span>{displayNameFor(user)}</span>
         <md-outlined-button onclick={handleSignOut}>Sign out</md-outlined-button>
       </div>
@@ -46,7 +51,7 @@ function StudioHeader({ user }: { user: User }) {
   );
 }
 
-function StudioLoading() {
+export function StudioLoading() {
   return (
     <div className="workspace-loading" role="status">
       <BrandSplashMark />
@@ -126,11 +131,20 @@ export function StudioPage() {
               <Link className="studio-back-link" to="/studio">Back to agents</Link>
             </div>
           ) : detailData ? (
-            <AgentEditor
-              owner={user.id}
-              agent={detailData.agent}
-              compilerEnabled={capabilities.compiler === 'deterministic'}
-            />
+            <>
+              <nav aria-label="Breadcrumb" className="studio-breadcrumb">
+                <ol>
+                  <li><Link to="/studio">Studio</Link></li>
+                  <li aria-hidden="true">/</li>
+                  <li aria-current="page">{detailData.agent.name}</li>
+                </ol>
+              </nav>
+              <AgentEditor
+                owner={user.id}
+                agent={detailData.agent}
+                compilerEnabled={capabilities.compiler === 'deterministic'}
+              />
+            </>
           ) : (
             <StudioLoading />
           )}
@@ -144,6 +158,7 @@ export function StudioPage() {
           <GenUiPanel />
         </div>
       )}
+      <StatusFooter status={capabilities.mode === 'simulation' ? 'Agent Studio · Simulation mode' : 'Agent Studio · Live mode'} />
     </div>
   );
 }
