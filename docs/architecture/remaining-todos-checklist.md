@@ -11,7 +11,7 @@ Plan: §§1–13, workstreams WS-01…WS-14, annexes A1–A16, Appendices 1–11
 | Spec analysed | `docs/CatalystLab Technical Specification.md` (6,232 lines) |
 | Cross-checked against | `docs/architecture/master-plan-checklist.md`, `phase-gates.md`, `current-state.md`, `authority-decision.md`, `inventory.json`, all `*-decision.md` ADRs, `docs/release/final-acceptance.md`, `docs/phase-0-1-2-status.md`, `docs/current-state.md`, `docs/quality/load-test-plan.md` |
 | Live probe (2027-01-01, read-only) | Supabase project `kkmexaevkpwdobxbzbff` `ACTIVE_HEALTHY`; migrations applied = only `0001 keepalive`; `public` schema tables = 0. Matches `inventory.json` (2026-12-31) — the hosted-staging gap below is still open. |
-| Plan revision (2027-01-01) | Six agent skills installed via Skills CLI into `.agents/skills` (+ Claude Code symlinks); §G maps each skill onto existing items. See the substitution note for item 5 in §G. Later same day: `openui` skill installed (`thesysdev/skills`) and OpenUI added to the app as an opt-in GenUI renderer (G1; ADR amendment in `generative-ui-decision.md`). Same day: §D execution-profiles cluster implemented — D1 compare UI, D2 pinned badges, D3 Deploy selector, D4 mandatory run pins (migration 016 + backfill script). |
+| Plan revision (2027-01-01) | Six agent skills installed via Skills CLI into `.agents/skills` (+ Claude Code symlinks); §G maps each skill onto existing items. See the substitution note for item 5 in §G. Later same day: `openui` skill installed (`thesysdev/skills`) and OpenUI added to the app as an opt-in GenUI renderer (G1; ADR amendment in `generative-ui-decision.md`). Same day: §D execution-profiles cluster implemented — D1 compare UI, D2 pinned badges, D3 Deploy selector, D4 mandatory run pins (migration 016 + backfill script). Later same day: D5 server-side attachment scanning shipped (endpoint + composer lifecycle; not antivirus — see D5). |
 
 Legend (same as `master-plan-checklist.md`):
 
@@ -204,9 +204,18 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   live application rides the A2 migration run). Evidence:
   `src/tests/server/runProfilePins.test.ts` (6 cases) +
   `agentProfileRoutes.test.ts` auto-pin case.
-- [ ] **D5 — Server-side attachment scanning for the WS-03 composer.**
-  Today attachments are validated locally and never uploaded; server-side
-  scanning is the ledgered deferral.
+- [x] **D5 — Server-side attachment scanning for the WS-03 composer.**
+  Shipped 2027-01-01: `POST /api/agents/composer/attachment-scan`
+  (own capped parser via the requestGuards skip, mirroring knowledge
+  ingest) validates one base64 file — extension allowlist, 2MB cap,
+  strict decode, SHA-256, per-type content sniffing (PDF header/EOF,
+  JSON parse, UTF-8 text without binary noise) — and returns a
+  clean/rejected verdict; bytes are never stored. Honest scope: this is
+  deterministic validation, **not antivirus**, and the UI says so.
+  Composer lifecycle is now selecting → checking → clean/rejected with
+  retry/remove, and creation is gated until verdicts land; drafts carry
+  metadata + verdict only. Evidence: `attachmentScan.test.ts` (8 cases)
+  + `promptCreateComposer.test.tsx` scan-flow cases.
 - [ ] **D6 — Cross-tab draft restore/replace UI (WS-03 deferral).**
   Single-tab draft preservation + resume shipped; cross-tab conflict
   surface is not.

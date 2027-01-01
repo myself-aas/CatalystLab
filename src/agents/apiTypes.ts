@@ -191,6 +191,31 @@ export interface CompileResponse {
   result: CompileResult;
 }
 
+/** `POST /api/agents/composer/attachment-scan` request body (D5). */
+export interface AttachmentScanRequest {
+  name: string;
+  type?: string;
+  /** Base64-encoded file bytes; the server stores nothing. */
+  dataBase64: string;
+}
+
+export type AttachmentScanStatus = 'clean' | 'rejected';
+
+/** Server-side scan verdict: deterministic validation, not antivirus. */
+export interface AttachmentScanResult {
+  name: string;
+  size: number;
+  sha256: string | null;
+  status: AttachmentScanStatus;
+  issues: string[];
+}
+
+/** `POST /api/agents/composer/attachment-scan` response body. */
+export interface AttachmentScanResponse {
+  ok: boolean;
+  scan: AttachmentScanResult;
+}
+
 // ---------------------------------------------------------------------------
 // Plan 04: connections, MCP servers and per-agent grants. Wire shapes only —
 // secrets never leave the server (`hasSecret` is the strongest signal sent).

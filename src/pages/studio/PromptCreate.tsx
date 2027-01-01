@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CompileResult, CompileResponse } from '../../agents/apiTypes';
+import type { AttachmentScanResponse, CompileResult, CompileResponse } from '../../agents/apiTypes';
 import { AGENT_TEMPLATES } from '../../agents/templates';
 import { toolMeta } from '../../agents/toolCatalog';
 import { WorkspaceApiError, workspaceMutation } from '../workspaceApi';
@@ -13,6 +13,23 @@ import {
 
 interface CreatedResponse { ok: boolean; agent: { id: string } }
 
+/** Mirrors KnowledgePanel's chunked encoder (2MB files overflow naive spread). */
+function fileToBase64(file: File): Promise<string> {
+  return file.arrayBuffer().then((buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let index = 0; index < bytes.length; index += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + CHUNK));
+    }
+    return btoa(binary);
+  });
+}
+
+function attachmentKey(entry: ComposerAttachmentMeta): string {
+  return `${entry.name}::${entry.size}`;
+}
+
 /**
  * Agent composer for the studio home (Plan 03 compiler surface, WS-03
  * interaction contract). The prompt goes to `POST /api/agents/compile`;
@@ -20,7 +37,9 @@ interface CreatedResponse { ok: boolean; agent: { id: string } }
  * clarifying questions, or a refusal. Creating posts the compiled
  * manifest through the existing create endpoint — the compiler itself
  * writes nothing. Model/capability selections are preferences recorded
- * in the draft; attachments are validated locally and never sent.
+ * in the draft; attachments are validated locally, then sent to the
+ * server scan endpoint for a deterministic check (D5) — bytes are never
+ * stored server-side and never enter the draft.
  * Mounted only when capabilities advertise the compiler, so the flag-off
  * deployment shows no prompt entry point.
  */
@@ -44,6 +63,9 @@ export function PromptCreatePanel() {
   // 'pending' = a saved draft awaits explicit Restore/Discard (CMP-06);
   // autosave stays off until the user decides, so nothing is overwritten.
   const [draftDecision, setDraftDecision] = useState<'pending' | 'resolved'>(storedDraft ? 'pending' : 'resolved');
+  // Live File handles for scan retries, keyed like the list items. Never
+  // persisted — a restored draft has metadata only.
+  const fileHandlesRef = useRef(new Map<string, File>());
   const attemptRef = useRef(0);
   const busyRef = useRef(false);
   const creatingRef = useRef(false);
@@ -52,6 +74,11 @@ export function PromptCreatePanel() {
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const validation = useMemo(() => validateComposerPrompt(prompt), [prompt]);
+  // D5 gate: submission waits for server verdicts — a file still checking
+  // or rejected upstream must not ride along unchecked.
+  const attachmentBlock = attachments.some(
+    (entry) => entry.scanStatus === 'checking' || entry.scanStatus === 'rejected',
+  );
   const liveModel = COMPOSER_MODELS.find((model) => model.id === 'live-model');
 
   useEffect(() => {
@@ -77,7 +104,13 @@ export function PromptCreatePanel() {
     setPrompt(storedDraft.prompt);
     setModelPreference(storedDraft.modelPreference);
     setCapabilities(storedDraft.capabilities);
-    setAttachments(storedDraft.attachments);
+    // Only durable verdicts survive a reload: 'clean' (with its digest)
+    // and legacy local-only entries. 'checking'/'rejected' entries lost
+    // their bytes with the tab, so they are dropped rather than restored
+    // as if checked.
+    setAttachments(storedDraft.attachments.filter(
+      (entry) => entry.scanStatus === undefined || entry.scanStatus === 'clean',
+    ));
     setDraftDecision('resolved');
   }
 
@@ -87,6 +120,7 @@ export function PromptCreatePanel() {
   }
 
   function attemptSubmit() {
+    if (attachmentBlock) return;
     if (!validation.meaningful) {
       setSubmitAttempted(true);
       window.requestAnimationFrame(() => summaryRef.current?.focus());
@@ -167,24 +201,78 @@ export function PromptCreatePanel() {
     promptRef.current?.focus();
   }
 
+  // Attachment lifecycle (spec Appendix: selecting → checking → attached /
+  // failed): local validation first (fast, offline), then the server scan
+  // (D5). A failed scan never silently passes — the entry stays listed as
+  // rejected with its issues until removed or retried.
+  async function scanAttachment(entry: ComposerAttachmentMeta): Promise<void> {
+    const key = attachmentKey(entry);
+    const patch = (next: Partial<ComposerAttachmentMeta>) => {
+      setAttachments((current) => current.map(
+        (item) => (attachmentKey(item) === key ? { ...item, ...next } : item),
+      ));
+    };
+    const file = fileHandlesRef.current.get(key);
+    if (!file) {
+      patch({ scanStatus: 'rejected', scanIssues: ['This file is no longer available to check. Remove it and attach it again.'] });
+      return;
+    }
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const response = await workspaceMutation<AttachmentScanResponse>('/api/agents/composer/attachment-scan', 'POST', {
+        name: file.name,
+        type: file.type || undefined,
+        dataBase64,
+      });
+      patch({
+        scanStatus: response.scan.status,
+        sha256: response.scan.sha256 ?? undefined,
+        scanIssues: response.scan.issues,
+      });
+    } catch {
+      patch({ scanStatus: 'rejected', scanIssues: ['The server check failed. Remove the file and try again.'] });
+    }
+  }
+
   function addAttachments(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const metas = [...files].map((file) => ({ name: file.name, size: file.size, type: file.type }));
+    const picked = [...files];
     const issues: string[] = [];
     const accepted: ComposerAttachmentMeta[] = [];
-    for (const meta of metas) {
+    for (const file of picked) {
+      const meta: ComposerAttachmentMeta = { name: file.name, size: file.size, type: file.type };
       const metaIssues = validateAttachments([meta]);
-      if (metaIssues.length > 0) issues.push(...metaIssues);
-      else accepted.push(meta);
+      if (metaIssues.length > 0) {
+        issues.push(...metaIssues);
+      } else {
+        fileHandlesRef.current.set(attachmentKey(meta), file);
+        accepted.push({ ...meta, scanStatus: 'checking' });
+      }
     }
     const combined = [...attachments, ...accepted];
+    const kept = combined.slice(0, MAX_ATTACHMENTS);
     if (combined.length > MAX_ATTACHMENTS) {
       issues.push(`Attach at most ${MAX_ATTACHMENTS} files.`);
-      setAttachments(combined.slice(0, MAX_ATTACHMENTS));
-    } else {
-      setAttachments(combined);
     }
+    setAttachments(kept);
     setAttachmentIssues(issues);
+    for (const entry of kept) {
+      if (entry.scanStatus === 'checking' && accepted.some((item) => attachmentKey(item) === attachmentKey(entry))) {
+        void scanAttachment(entry);
+      }
+    }
+  }
+
+  function retryAttachment(entry: ComposerAttachmentMeta) {
+    setAttachments((current) => current.map(
+      (item) => (attachmentKey(item) === attachmentKey(entry) ? { ...item, scanStatus: 'checking' as const, scanIssues: undefined } : item),
+    ));
+    void scanAttachment({ ...entry, scanStatus: 'checking' });
+  }
+
+  function removeAttachment(entry: ComposerAttachmentMeta) {
+    fileHandlesRef.current.delete(attachmentKey(entry));
+    setAttachments((current) => current.filter((item) => item !== entry));
   }
 
   function toggleCapability(id: string) {
@@ -292,7 +380,8 @@ export function PromptCreatePanel() {
               onChange={(event) => addAttachments(event.target.files)}
             />
             <p className="studio-panel-note">
-              Attachments are checked on this device and are not sent anywhere.
+              Attachments are sent to the server for a security check (type, size and
+              content) and are not stored there. This check is not an antivirus scan.
             </p>
             {attachmentIssues.map((issue) => (
               <p key={issue} className="studio-field-error">{issue}</p>
@@ -302,16 +391,46 @@ export function PromptCreatePanel() {
                 {attachments.map((attachment) => (
                   <li key={`${attachment.name}-${attachment.size}`}>
                     <span>{attachment.name}</span>
+                    {attachment.scanStatus === 'checking' && (
+                      <span className="studio-panel-note">Checking…</span>
+                    )}
+                    {attachment.scanStatus === 'clean' && (
+                      <span className="studio-panel-note">
+                        Checked by the server{(attachment.sha256 ? ` · SHA-256 ${attachment.sha256.slice(0, 12)}…` : '')}
+                      </span>
+                    )}
+                    {attachment.scanStatus === 'rejected' && (
+                      <>
+                        <span className="studio-panel-note">Not accepted:</span>
+                        {(attachment.scanIssues ?? []).map((issue) => (
+                          <span key={issue} className="studio-field-error">{issue}</span>
+                        ))}
+                        {fileHandlesRef.current.has(attachmentKey(attachment)) && (
+                          <button
+                            type="button"
+                            aria-label={`Retry check for ${attachment.name}`}
+                            onClick={() => retryAttachment(attachment)}
+                          >
+                            Retry check
+                          </button>
+                        )}
+                      </>
+                    )}
                     <button
                       type="button"
                       aria-label={`Remove ${attachment.name}`}
-                      onClick={() => setAttachments((current) => current.filter((entry) => entry !== attachment))}
+                      onClick={() => removeAttachment(attachment)}
                     >
                       Remove
                     </button>
                   </li>
                 ))}
               </ul>
+            )}
+            {attachmentBlock && (
+              <p className="studio-panel-note" role="status">
+                Wait for attachment checks to finish, or remove files that were not accepted, before creating the agent.
+              </p>
             )}
           </div>
         </div>
@@ -332,7 +451,7 @@ export function PromptCreatePanel() {
           ))}
         </fieldset>
 
-        <button type="submit" disabled={busy || !validation.meaningful}>
+        <button type="submit" disabled={busy || !validation.meaningful || attachmentBlock}>
           {busy ? 'Building…' : 'Create agent'}
         </button>
         {busy && (

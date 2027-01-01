@@ -25,6 +25,13 @@ function installMutation() {
     if (method === 'POST' && url === '/api/agents') {
       return { ok: true, agent: { id: 'agent-created' } };
     }
+    if (method === 'POST' && url === '/api/agents/composer/attachment-scan') {
+      const payload = body as { name: string };
+      return {
+        ok: true,
+        scan: { name: payload.name, size: 6, sha256: 'a'.repeat(64), status: 'clean', issues: [] },
+      };
+    }
     throw new WorkspaceApiError('Unexpected mutation in test.', 404);
   }) as typeof workspaceMutation);
 }
@@ -127,11 +134,12 @@ describe('WS-03 composer surface', () => {
     expect(within(region).getByText(/Read-only/)).toBeInTheDocument();
   });
 
-  it('attachments are validated locally, listed, removable, and never sent', async () => {
+  it('attachments are validated locally, server-checked, listed, and removable (D5)', async () => {
     render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
     const region = await panel();
     const fileInput = within(region).getByLabelText('Attach knowledge files');
-    expect(within(region).getByText(/not sent anywhere/i)).toBeInTheDocument();
+    expect(within(region).getByText(/not stored/i)).toBeInTheDocument();
+    expect(within(region).getByText(/not an antivirus scan/i)).toBeInTheDocument();
 
     fireEvent.change(fileInput, { target: { files: [new File(['x'], 'photo.png', { type: 'image/png' })] } });
     expect(await within(region).findByText(/photo\.png.*not supported/i)).toBeInTheDocument();
@@ -139,9 +147,74 @@ describe('WS-03 composer surface', () => {
 
     fireEvent.change(fileInput, { target: { files: [new File(['# FAQ'], 'faq.md', { type: 'text/markdown' })] } });
     expect(await within(region).findByText('faq.md')).toBeInTheDocument();
+    expect(await within(region).findByText(/Checked by the server/)).toBeInTheDocument();
     fireEvent.click(within(region).getByRole('button', { name: 'Remove faq.md' }));
     await waitFor(() => expect(within(region).queryByText('faq.md')).not.toBeInTheDocument());
     expect(compileCalls).toEqual([]);
+  });
+
+  it('a rejected server scan shows its issues and blocks creation until removed or retried', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), {
+      target: { value: 'Create an agent that searches hotels for a city and books one for a guest' },
+    });
+    const create = within(region).getByRole('button', { name: 'Create agent' }) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+
+    mutation.mockImplementationOnce((async (url: string, method: string, body?: unknown) => {
+      if (method === 'POST' && url === '/api/agents/composer/attachment-scan') {
+        const payload = body as { name: string };
+        return {
+          ok: true,
+          scan: {
+            name: payload.name, size: 8, sha256: 'b'.repeat(64), status: 'rejected',
+            issues: ['"fake.pdf" does not look like a valid PDF file.'],
+          },
+        };
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+
+    const fileInput = within(region).getByLabelText('Attach knowledge files');
+    fireEvent.change(fileInput, { target: { files: [new File(['not a pdf'], 'fake.pdf', { type: 'application/pdf' })] } });
+    expect(await within(region).findByText(/does not look like a valid PDF/)).toBeInTheDocument();
+    await waitFor(() => expect(create.disabled).toBe(true));
+
+    // Retry with a clean verdict clears the block.
+    fireEvent.click(within(region).getByRole('button', { name: 'Retry check for fake.pdf' }));
+    expect(await within(region).findByText(/Checked by the server/)).toBeInTheDocument();
+    await waitFor(() => expect(create.disabled).toBe(false));
+    expect(compileCalls).toEqual([]);
+  });
+
+  it('creation stays disabled while a scan is in flight', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), {
+      target: { value: 'Create an agent that searches hotels for a city and books one for a guest' },
+    });
+    const create = within(region).getByRole('button', { name: 'Create agent' }) as HTMLButtonElement;
+
+    let release: (value: unknown) => void = () => undefined;
+    const gate = new Promise<unknown>((resolve) => { release = resolve; });
+    mutation.mockImplementationOnce((async (url: string, method: string, body?: unknown) => {
+      if (method === 'POST' && url === '/api/agents/composer/attachment-scan') {
+        await gate;
+        const payload = body as { name: string };
+        return { ok: true, scan: { name: payload.name, size: 6, sha256: 'a'.repeat(64), status: 'clean', issues: [] } };
+      }
+      throw new WorkspaceApiError('Unexpected mutation in test.', 404);
+    }) as typeof workspaceMutation);
+
+    const fileInput = within(region).getByLabelText('Attach knowledge files');
+    fireEvent.change(fileInput, { target: { files: [new File(['# FAQ'], 'faq.md', { type: 'text/markdown' })] } });
+    expect(await within(region).findByText(/Checking…/)).toBeInTheDocument();
+    await waitFor(() => expect(create.disabled).toBe(true));
+
+    release(undefined);
+    expect(await within(region).findByText(/Checked by the server/)).toBeInTheDocument();
+    await waitFor(() => expect(create.disabled).toBe(false));
   });
 });
 

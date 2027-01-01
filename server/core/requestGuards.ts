@@ -55,10 +55,11 @@ export async function requireVerifiedOwner(
 /**
  * Guards shared by workspace routers, in order: private/no-store responses,
  * same-origin checks for writes, JSON-only writes, then the 256kb body parser.
- * The knowledge-ingest route is the one exception: binary pdf/docx payloads
- * (base64) legitimately exceed 256kb, so the parser skips that router-relative
- * path and the route mounts its own 2mb parser instead. The same-origin and
- * JSON-only checks above still apply to ingest requests.
+ * Two routes are exceptions: knowledge ingest (binary pdf/docx payloads)
+ * and the composer attachment scan (one base64 file). Both legitimately
+ * exceed 256kb, so the parser skips those router-relative paths and the
+ * routes mount their own capped parsers instead. The same-origin and
+ * JSON-only checks above still apply to both.
  */
 export function workspaceGuards(): RequestHandler[] {
   return [
@@ -98,7 +99,12 @@ export function workspaceGuards(): RequestHandler[] {
       next();
     },
     (req, res, next) => {
-      if (req.method === 'POST' && /^\/knowledge-sources\/[^/]+\/ingest$/.test(req.path)) {
+      // D5: composer attachment scans carry one base64 file (≤2MB decoded),
+      // like knowledge ingest; the route mounts its own capped parser.
+      if (req.method === 'POST' && (
+        /^\/knowledge-sources\/[^/]+\/ingest$/.test(req.path)
+        || req.path === '/composer/attachment-scan'
+      )) {
         next();
         return;
       }

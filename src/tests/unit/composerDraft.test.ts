@@ -30,6 +30,28 @@ describe('composer draft store', () => {
     expect(storage.map.has(COMPOSER_DRAFT_KEY)).toBe(true);
   });
 
+  it('round-trips server scan verdicts on attachments (D5) and legacy entries', () => {
+    const storage = fakeStorage();
+    const saved = saveComposerDraft({
+      prompt: 'Build a support agent',
+      modelPreference: 'deterministic-simulator',
+      capabilities: [],
+      attachments: [
+        { name: 'faq.md', size: 1200, type: 'text/markdown', scanStatus: 'clean', sha256: 'a'.repeat(64), scanIssues: [] },
+        { name: 'legacy.txt', size: 10, type: 'text/plain' },
+      ],
+    }, storage, 1_700_000_000_000);
+    expect(loadComposerDraft(storage)).toEqual(saved);
+    // A corrupted scan verdict invalidates the record rather than loading
+    // an attachment as if it had been checked.
+    const corrupt = fakeStorage();
+    corrupt.setItem(COMPOSER_DRAFT_KEY, JSON.stringify({
+      ...saved,
+      attachments: [{ name: 'faq.md', size: 1, type: 'text/markdown', scanStatus: 'spotless' }],
+    }));
+    expect(loadComposerDraft(corrupt)).toBeNull();
+  });
+
   it('loads nothing for missing, malformed, or wrong-version records', () => {
     expect(loadComposerDraft(fakeStorage())).toBeNull();
     expect(loadComposerDraft(fakeStorage({ [COMPOSER_DRAFT_KEY]: 'not json' }))).toBeNull();

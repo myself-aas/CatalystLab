@@ -3,9 +3,9 @@
  *
  * The draft lives only in same-origin localStorage under a versioned key.
  * It never enters a URL, a log, or analytics payload, and it holds no file
- * contents — attachments are metadata validated locally and never sent in
- * this slice (server-side scanning needs an API host; see the ADR rulings
- * in the WS-03 plan ledger).
+ * contents — attachment entries are metadata plus the server scan verdict
+ * (D5): file bytes go only to the scan endpoint for the check itself and
+ * are never stored server-side or in the draft.
  */
 
 export const COMPOSER_DRAFT_KEY = 'clab-agent-composer-draft-v1';
@@ -14,10 +14,17 @@ export const MAX_ATTACHMENTS = 5;
 export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_ATTACHMENT_EXTENSIONS = ['.md', '.txt', '.json', '.pdf'] as const;
 
+/** Server scan lifecycle (D5): checking → clean | rejected. Absent = legacy local-only check. */
+export type ComposerAttachmentScanStatus = 'checking' | 'clean' | 'rejected';
+
 export interface ComposerAttachmentMeta {
   name: string;
   size: number;
   type: string;
+  scanStatus?: ComposerAttachmentScanStatus;
+  /** SHA-256 from the server scan; only meaningful when scanStatus is 'clean'. */
+  sha256?: string;
+  scanIssues?: string[];
 }
 
 export interface ComposerDraft {
@@ -47,7 +54,12 @@ function browserStorage(): ComposerDraftStorage | null {
 function isAttachmentMeta(value: unknown): value is ComposerAttachmentMeta {
   if (!value || typeof value !== 'object') return false;
   const meta = value as Partial<ComposerAttachmentMeta>;
-  return typeof meta.name === 'string' && typeof meta.size === 'number' && typeof meta.type === 'string';
+  if (typeof meta.name !== 'string' || typeof meta.size !== 'number' || typeof meta.type !== 'string') return false;
+  if (meta.scanStatus !== undefined && meta.scanStatus !== 'checking' && meta.scanStatus !== 'clean' && meta.scanStatus !== 'rejected') return false;
+  if (meta.sha256 !== undefined && typeof meta.sha256 !== 'string') return false;
+  if (meta.scanIssues !== undefined
+    && (!Array.isArray(meta.scanIssues) || !meta.scanIssues.every((issue) => typeof issue === 'string'))) return false;
+  return true;
 }
 
 function isDraft(value: unknown): value is ComposerDraft {

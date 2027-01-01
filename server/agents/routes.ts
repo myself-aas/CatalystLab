@@ -24,7 +24,9 @@ import type {
   AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
   TraceResponse, WorkspacesResponse,
+  AttachmentScanResponse,
 } from '../../src/agents/apiTypes';
+import { scanAttachment } from './attachmentScan';
 import {
   archiveAgent, createAgent, getAgent, listAgents, listUserWorkspaces, listVersions, publishAgent,
   restoreVersion, saveDraft, type AgentRow, type Outcome,
@@ -179,6 +181,14 @@ const compileBodySchema = z.strictObject({
   base: z.unknown().optional(),
   answers: z.record(z.string(), z.string().max(200)).optional(),
   selectionNodeId: z.string().min(1).max(80).optional(),
+});
+
+// D5: one composer attachment per request. The 2MB decoded cap mirrors
+// attachmentScan; base64 inflates by 4/3, hence the parser's 4mb ceiling.
+const attachmentScanBodySchema = z.strictObject({
+  name: z.string().min(1).max(255),
+  type: z.string().max(200).optional(),
+  dataBase64: z.string().min(1).max(3_000_000),
 });
 
 const profileBodySchema = z.strictObject({
@@ -908,6 +918,28 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'agent creation');
+    }
+  });
+
+  // Composer attachment scan (D5, WS-03): deterministic server-side
+  // validation of one file (type/size/content sniffing + SHA-256). The
+  // bytes are never stored and this is not antivirus. Mounts its own
+  // capped parser (the guards skip this path — see requestGuards).
+  // Registered before '/:id' alongside '/compile'.
+  router.post('/composer/attachment-scan', express.json({ limit: '4mb' }), async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = attachmentScanBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Attachment check details are invalid.');
+      return;
+    }
+    try {
+      const scan = scanAttachment(body.data);
+      const payload: AttachmentScanResponse = { ok: true, scan };
+      res.json(payload);
+    } catch (error) {
+      serverError(res, error, 'attachment scan');
     }
   });
 
