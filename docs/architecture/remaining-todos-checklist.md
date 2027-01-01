@@ -185,13 +185,17 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   run detail shows a pinned-profile note with the manifest digest;
   recent-runs list carries a "pinned" marker. Evidence:
   `agentRunPanel.test.tsx` badge case.
-- [ ] **D3 — Profile selector in composer and Test/Deploy flows** (A11).
+- [x] **D3 — Profile selector in composer and Test/Deploy flows** (A11).
   Test (Run panel) shipped earlier; Deploy flow selector shipped
   2027-01-01 (profile + version selects, sends `profileVersionId`;
-  evidence `deployPanel.test.tsx`). Remainder: composer leg — no
-  profile surface exists in the agent-creation composer yet; "latest"
-  remains a UI convenience at creation, exact pin shown in
-  traces/releases.
+  evidence `deployPanel.test.tsx`). Composer leg resolved 2027-01-01:
+  the run-start composer already carries the selector (latest-only
+  default, exact pin recorded); the agent-*creation* composer cannot
+  pin a profile because profiles are per-agent identities created from
+  published versions after creation — a selector there would have
+  nothing to select. Exact pinned version is now shown in run detail /
+  traces (D2) and in deployment release detail (DeployPanel detail
+  view). "Latest" remains a creation-time convenience only.
 - [x] **D4 — `profile_version_id NOT NULL` tightening (A3).** Shipped
   2027-01-01 (ADR ruling 6, `execution-profiles-decision.md`):
   `runtime.startRun` now resolves/auto-creates the pin (latest version,

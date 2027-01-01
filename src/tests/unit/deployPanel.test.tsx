@@ -230,6 +230,8 @@ describe('DeployPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Create deployment plan' }));
     await waitFor(() => expect(state.jobs).toHaveLength(1));
     expect(state.jobs[0].profileVersionId).toBe('pv-2');
+    // Release detail shows the exact pin (A11/D3 remainder).
+    expect(await screen.findByText(/Pinned profile version/)).toBeTruthy();
   });
 
   it('omits profileVersionId when no profile is pinned', async () => {

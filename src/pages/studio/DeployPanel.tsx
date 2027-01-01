@@ -310,6 +310,14 @@ export function DeployPanel({ agentId, owner }: { agentId: string; owner: string
             {KIND_LABELS[detail.job.targetKind]} · version {detail.job.version} · plan hash{' '}
             <code className="studio-deploy-hash">{detail.job.planHash}</code>
           </p>
+          {detail.job.profileVersionId && (
+            <p className="studio-panel-note" role="status">
+              Pinned profile version{' '}
+              <code>{detail.job.profileVersionId.slice(0, 12)}…</code>
+              {detail.job.manifestDigest ? <> · manifest digest <code>{detail.job.manifestDigest.slice(0, 12)}…</code></> : null}
+              {' '}— this release executes exactly that snapshot.
+            </p>
+          )}
           <ul className="studio-deploy-steps">
             {detail.steps.map((step) => (
               <li key={step.id}>
