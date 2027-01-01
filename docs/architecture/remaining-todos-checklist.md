@@ -306,8 +306,15 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   guard; routes under `/workspaces/:workspaceId/{observability,
   usage-meters,members}` (CSV export is editor+). `WorkspacePanel`
   renders summary, meters, and member controls in the studio home.
-- [ ] **D15 — DuckDB/Parquet analytics decision (WS-10/A2).** Only when
+- [x] **D15 — DuckDB/Parquet analytics decision (WS-10/A2).** Only when
   ledger-read volume justifies it; record the trigger metrics either way.
+  Resolved 2027-01-01 in `analytics-decision.md`: stay on Postgres
+  ledger reads (all surfaces are bounded windowed aggregates over
+  indexed ledgers); five measurable triggers (T1–T5: rows scanned per
+  summary call, summary/metrics latency p95, ledger growth, ad-hoc
+  query demand) gate any future OLAP pilot, whose shape (tenant-
+  partitioned Parquet export, derived copy, re-proven isolation) is
+  pre-agreed in the ADR.
 - [ ] **D16 — A2A pilot (A5/A7)** behind the protocol-order entry
   criteria: allowlisted Agent Cards, delegated scope/budget, trace
   propagation, A2A-01…03 tests. Design may start now; live peers stay
