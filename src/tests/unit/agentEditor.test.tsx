@@ -91,6 +91,7 @@ function makeDetail(manifest: AgentManifest): AgentDetail {
   return {
     id: 'agent-1',
     name: manifest.name,
+    workspaceId: 'ws-1',
     revision: 3,
     latestVersion: 2,
     updatedAt: '2026-12-30T00:00:00.000Z',

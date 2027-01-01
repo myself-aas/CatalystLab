@@ -177,6 +177,29 @@ export async function listAgents(db: AgentDb, userId: string): Promise<AgentRow[
   return rows.map((row) => toAgentRow(row));
 }
 
+export interface WorkspaceRow {
+  id: string;
+  name: string;
+  organizationName: string;
+  role: Role;
+}
+
+/** Every workspace the user belongs to (drives the workspace selector). */
+export async function listUserWorkspaces(db: AgentDb, userId: string): Promise<WorkspaceRow[]> {
+  return db
+    .select({
+      id: workspaces.id,
+      name: workspaces.name,
+      organizationName: organizations.name,
+      role: memberships.role,
+    })
+    .from(memberships)
+    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
+    .innerJoin(organizations, eq(organizations.id, workspaces.organizationId))
+    .where(eq(memberships.userId, userId))
+    .orderBy(asc(workspaces.name));
+}
+
 export async function getAgent(db: AgentDb, userId: string, agentId: string): Promise<Outcome<AgentRow>> {
   const access = await findAccess(db, userId, agentId);
   if (!access) return { kind: 'missing' };

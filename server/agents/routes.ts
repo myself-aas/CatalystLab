@@ -18,15 +18,15 @@ import type {
   RunDetail, RunSummary,
   DeploymentApprovalResponse, DeploymentApprovalSummary, DeploymentDetailPayload,
   DeploymentDetailResponse, DeploymentInstallationSummary, DeploymentJobSummary,
-  DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
+  DeploymentCenterResponse, DeploymentListItem, DeploymentListResponse, DeploymentReconcileReport,
   DeploymentReconcileResponse, DeploymentResponse, DeploymentStepSummary,
   DeploymentTargetKind,
   AlertEvaluationResponse, AlertResponse, AlertsResponse, AuditResponse,
   ErasureResponse, ExportResponse, MetricsResponse, RetentionResponse,
-  TraceResponse,
+  TraceResponse, WorkspacesResponse,
 } from '../../src/agents/apiTypes';
 import {
-  archiveAgent, createAgent, getAgent, listAgents, listVersions, publishAgent,
+  archiveAgent, createAgent, getAgent, listAgents, listUserWorkspaces, listVersions, publishAgent,
   restoreVersion, saveDraft, type AgentRow, type Outcome,
 } from './repository';
 import { stubModel } from './models';
@@ -75,11 +75,12 @@ import {
 } from './providerAdapters';
 import { secretStoreFromEnv, type SecretStore } from './secrets';
 import {
-  applyDeployment, approveDeployment, getDeployment, listDeployments,
+  applyDeployment, approveDeployment, getDeployment, listDeployments, listWorkspaceDeployments,
   planDeployment, reconcileDeployment, rollbackDeployment, uninstallDeployment,
   type DeploymentApprovalRow, type DeploymentDeps, type DeploymentDetail,
   type DeploymentInstallationRow, type DeploymentJobRow, type DeploymentOutcome,
   type DeploymentStepRow, type DeploymentListItem as DeploymentListRow,
+  type DeploymentCenterRow,
 } from './deployments';
 import type { DeploymentAdapter, WebhookProbe } from './deploymentAdapters';
 import {
@@ -440,6 +441,7 @@ function summary(row: AgentRow): AgentSummary {
   return {
     id: row.id,
     name: row.manifest.name,
+    workspaceId: row.workspaceId,
     revision: row.revision,
     latestVersion: row.latestVersion,
     updatedAt: row.updatedAt.toISOString(),
@@ -834,6 +836,37 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
     const userId = await resolveUser(req, res);
     if (!userId) return;
     res.json({ ok: true, mode: 'simulation', compiler: 'deterministic' });
+  });
+
+  router.get('/workspaces', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const rows = await listUserWorkspaces(database(), userId);
+      const payload: WorkspacesResponse = { ok: true, workspaces: rows };
+      res.json(payload);
+    } catch (error) {
+      serverError(res, error, 'workspace list');
+    }
+  });
+
+  router.get('/deployments', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      sendDeploymentOutcome(res, await listWorkspaceDeployments(database(), userId), (rows) => {
+        const deployments = rows.map((row: DeploymentCenterRow) => ({
+          job: deploymentJobSummary(row.job),
+          installation: row.installation ? deploymentInstallationSummary(row.installation) : null,
+          agentId: row.agentId,
+          agentName: row.agentName,
+        }));
+        const payload: DeploymentCenterResponse = { ok: true, deployments };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'deployment center');
+    }
   });
 
   router.get('/', async (req: Request, res: Response) => {

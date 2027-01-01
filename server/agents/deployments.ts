@@ -918,6 +918,40 @@ export async function listDeployments(
   };
 }
 
+export interface DeploymentCenterRow extends DeploymentListItem {
+  agentId: string;
+  agentName: string;
+}
+
+/** Recent deployment jobs across every workspace the user belongs to (Deployment Center). */
+export async function listWorkspaceDeployments(
+  db: AgentDb, userId: string, limit = 50,
+): Promise<DeploymentOutcome<DeploymentCenterRow[]>> {
+  const rows = await db
+    .select({ job: deploymentJobs, agentName: agents.name })
+    .from(deploymentJobs)
+    .innerJoin(agents, eq(agents.id, deploymentJobs.agentId))
+    .innerJoin(
+      memberships,
+      and(eq(memberships.workspaceId, deploymentJobs.workspaceId), eq(memberships.userId, userId)),
+    )
+    .orderBy(desc(deploymentJobs.createdAt))
+    .limit(limit);
+  if (rows.length === 0) return { kind: 'ok', value: [] };
+  const installations = await db.select().from(deploymentInstallations)
+    .where(inArray(deploymentInstallations.jobId, rows.map((row) => row.job.id)));
+  const byJob = new Map(installations.map((row) => [row.jobId, toInstallationRow(row)]));
+  return {
+    kind: 'ok',
+    value: rows.map((row) => ({
+      job: toJobRow(row.job),
+      installation: byJob.get(row.job.id) ?? null,
+      agentId: row.job.agentId,
+      agentName: row.agentName,
+    })),
+  };
+}
+
 export async function getDeployment(
   db: AgentDb, userId: string, agentId: string, jobId: string,
 ): Promise<DeploymentOutcome<DeploymentDetail>> {
