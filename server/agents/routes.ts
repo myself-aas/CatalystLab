@@ -15,6 +15,7 @@ import type {
   EvaluationCasesResponse, EvaluationComparisonResponse, EvaluationDatasetResponse,
   EvaluationDatasetsResponse, EvaluationRunResponse, EvaluationResultsResponse,
   EvaluationSuiteResponse, EvaluationSuitesResponse,
+  MarketplaceListingResponse, MarketplaceListingsResponse,
   KnowledgeSourceResponse, KnowledgeSourcesResponse, MemoriesResponse, MemoryResponse,
   RunDetail, RunSummary,
   DeploymentApprovalResponse, DeploymentApprovalSummary, DeploymentDetailPayload,
@@ -74,6 +75,11 @@ import {
   type EvaluationRunSummary as EvaluationRunRow,
   type EvaluationSuiteSummary as EvaluationSuiteRow,
 } from './evaluations';
+import {
+  cloneListing, createListing, deleteListing, getListing, listListings, reviewListing,
+  submitListing, updateListing, withdrawListing,
+  type MarketplaceListingSummary as MarketplaceListingRow,
+} from './marketplace';
 import { OutboundUrlError } from './outboundUrl';
 import {
   getProviderAdapter, ProviderCallbackError, ProviderNotConfiguredError, type ProviderAdapter,
@@ -323,6 +329,25 @@ const reviewComparisonBodySchema = z.strictObject({
   note: z.string().max(2000).optional(),
 });
 
+const createListingBodySchema = z.strictObject({
+  version: z.number().int().min(1).optional(),
+  title: z.string().trim().min(1).max(120),
+  description: z.string().max(2000).optional(),
+  category: z.string().trim().min(1).max(60).optional(),
+});
+
+const updateListingBodySchema = z.strictObject({
+  title: z.string().trim().min(1).max(120).optional(),
+  description: z.string().max(2000).optional(),
+  category: z.string().trim().min(1).max(60).optional(),
+  version: z.number().int().min(1).optional(),
+});
+
+const reviewListingBodySchema = z.strictObject({
+  decision: z.enum(['approved', 'rejected']),
+  note: z.string().max(2000).optional(),
+});
+
 /** URL-shaped connection summary (never carries sealed material). */
 function toConnectionUrl(row: import('./connections').ConnectionSummary): ConnectionSummary {
   return {
@@ -483,6 +508,29 @@ function toSuiteUrl(row: EvaluationSuiteRow) {
     description: row.description,
     passThreshold: row.passThreshold,
     datasetIds: row.datasetIds,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toListingUrl(row: MarketplaceListingRow) {
+  return {
+    id: row.id,
+    workspaceId: row.workspaceId,
+    publisherId: row.publisherId,
+    sourceAgentId: row.sourceAgentId,
+    sourceVersion: row.sourceVersion,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    status: row.status,
+    costTier: row.costTier,
+    usesConsequentialTools: row.usesConsequentialTools,
+    costDisclosure: row.costDisclosure,
+    reviewerId: row.reviewerId,
+    reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    reviewNote: row.reviewNote,
+    submittedAt: row.submittedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -1956,6 +2004,175 @@ export function createAgentRouter(dependencies: AgentRouterDependencies = {}): R
       });
     } catch (error) {
       serverError(res, error, 'suite delete');
+    }
+  });
+
+  router.get('/:agentId/marketplace-listings', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await listListings(db, userId, workspaceId, pathParam(req, 'agentId')), (rows) => {
+        const payload: MarketplaceListingsResponse = { ok: true, listings: rows.map(toListingUrl) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace list');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = createListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Listing details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await createListing(
+        db, userId, workspaceId, { agentId: pathParam(req, 'agentId'), ...body.data },
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.status(201).json(payload);
+      }, { conflict: 'This version already has a marketplace listing.' });
+    } catch (error) {
+      serverError(res, error, 'marketplace create');
+    }
+  });
+
+  router.get('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await getListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace load');
+    }
+  });
+
+  router.put('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = updateListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Listing details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await updateListing(
+        db, userId, workspaceId, pathParam(req, 'listingId'), body.data,
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace update');
+    }
+  });
+
+  router.delete('/:agentId/marketplace-listings/:listingId', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = archiveBodySchema.safeParse(req.body ?? {});
+    if (!body.success) {
+      badBody(res, 'Listing delete details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await deleteListing(db, userId, workspaceId, pathParam(req, 'listingId')), () => {
+        res.json({ ok: true });
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace delete');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/submit', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await submitListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace submit');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/withdraw', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await withdrawListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace withdraw');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/review', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    const body = reviewListingBodySchema.safeParse(req.body);
+    if (!body.success) {
+      badBody(res, 'Review details are invalid.');
+      return;
+    }
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await reviewListing(
+        db, userId, workspaceId, pathParam(req, 'listingId'), body.data,
+      ), (row) => {
+        const payload: MarketplaceListingResponse = { ok: true, listing: toListingUrl(row) };
+        res.json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace review');
+    }
+  });
+
+  router.post('/:agentId/marketplace-listings/:listingId/clone', async (req: Request, res: Response) => {
+    const userId = await resolveUser(req, res);
+    if (!userId) return;
+    try {
+      const db = database();
+      const workspaceId = await workspaceForAgent(db, userId, pathParam(req, 'agentId'), res);
+      if (!workspaceId) return;
+      sendConnectionOutcome(res, await cloneListing(db, userId, workspaceId, pathParam(req, 'listingId')), (row) => {
+        const payload: { ok: boolean; agent: AgentDetail } = { ok: true, agent: detail(row) };
+        res.status(201).json(payload);
+      });
+    } catch (error) {
+      serverError(res, error, 'marketplace clone');
     }
   });
 

@@ -487,6 +487,41 @@ export const evaluationSuiteDatasets = pgTable(
   ],
 );
 
+export type MarketplaceListingStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'withdrawn';
+export type MarketplaceCostTier = 'none' | 'model' | 'consequential';
+
+export const marketplaceListings = pgTable(
+  'marketplace_listings',
+  {
+    id: text('id').primaryKey(),
+    workspaceId: text('workspace_id').notNull().references(() => workspaces.id, { onDelete: 'restrict' }),
+    publisherId: text('publisher_id').notNull(),
+    sourceAgentId: text('source_agent_id').notNull().references(() => agents.id, { onDelete: 'restrict' }),
+    sourceVersion: integer('source_version').notNull(),
+    title: varchar('title', { length: 120 }).notNull(),
+    description: text('description').notNull().default(''),
+    category: varchar('category', { length: 60 }).notNull().default('General'),
+    status: varchar('status', { length: 20 }).$type<MarketplaceListingStatus>().notNull().default('draft'),
+    costTier: varchar('cost_tier', { length: 20 }).$type<MarketplaceCostTier>().notNull().default('model'),
+    usesConsequentialTools: boolean('uses_consequential_tools').notNull().default(false),
+    costDisclosure: text('cost_disclosure').notNull().default(''),
+    reviewerId: text('reviewer_id'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    reviewNote: text('review_note').notNull().default(''),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('marketplace_listings_agent_created_at_idx').on(table.sourceAgentId, table.createdAt),
+    index('marketplace_listings_workspace_status_idx').on(table.workspaceId, table.status, table.updatedAt),
+    uniqueIndex('marketplace_listings_one_live_per_version_idx')
+      .on(table.workspaceId, table.sourceAgentId, table.sourceVersion)
+      .where(sql`${table.deletedAt} IS NULL`),
+  ],
+);
+
 export const evaluationDatasets = pgTable(
   'evaluation_datasets',
   {

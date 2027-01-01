@@ -229,9 +229,16 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   other-tab discard resolves a pending offer instead of resurrecting it.
   Evidence: `promptCreateComposer.test.tsx` cross-tab describe (5 cases)
   + `composerDraft` parse/match units.
-- [ ] **D7 — Marketplace persistence leg (WS-04/Plan 06 remainder):**
+- [x] **D7 — Marketplace persistence leg (WS-04/Plan 06 remainder):**
   marketplace tables, publisher-review flow, and cost disclosure beyond
   scope/approval labels. Registry/gallery/clone-to-draft shipped.
+  Migration `018` adds `marketplace_listings` pinning a published agent
+  version; `server/agents/marketplace.ts` derives the cost snapshot
+  (consequential tools / model use / neither) from the pinned manifest,
+  runs draft → pending_review → approved/rejected with publisher ≠
+  reviewer, and clones approved listings into the caller's workspace
+  without mutating the source. Coverage: `marketplaceListings.test.ts`,
+  `marketplaceRoutes.test.ts`, `marketplacePanel.test.tsx`.
 - [ ] **D8 — Deployment outbox publisher + retry/backoff worker +
   scheduled reconciliation sweeps (WS-09/A9).** Ledger + mock adapters
   shipped; outbox rows sit `published_at = NULL` until a consumer exists.

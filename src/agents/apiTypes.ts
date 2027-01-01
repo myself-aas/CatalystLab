@@ -444,6 +444,53 @@ export interface EvaluationComparisonSummary {
 
 export interface EvaluationComparisonResponse { ok: boolean; comparison: EvaluationComparisonSummary }
 
+/** D7: persisted marketplace listing pinning a published agent version. */
+export type MarketplaceListingStatus = 'draft' | 'pending_review' | 'approved' | 'rejected' | 'withdrawn';
+export type MarketplaceCostTier = 'none' | 'model' | 'consequential';
+
+export interface MarketplaceListingSummary {
+  id: string;
+  workspaceId: string;
+  publisherId: string;
+  sourceAgentId: string;
+  sourceVersion: number;
+  title: string;
+  description: string;
+  category: string;
+  status: MarketplaceListingStatus;
+  costTier: MarketplaceCostTier;
+  usesConsequentialTools: boolean;
+  costDisclosure: string;
+  reviewerId: string | null;
+  reviewedAt: string | null;
+  reviewNote: string;
+  submittedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceListingsResponse { ok: boolean; listings: MarketplaceListingSummary[] }
+export interface MarketplaceListingResponse { ok: boolean; listing: MarketplaceListingSummary }
+
+export interface CreateMarketplaceListingRequest {
+  version?: number;
+  title: string;
+  description?: string;
+  category?: string;
+}
+
+export interface UpdateMarketplaceListingRequest {
+  title?: string;
+  description?: string;
+  category?: string;
+  version?: number;
+}
+
+export interface ReviewMarketplaceListingRequest {
+  decision: 'approved' | 'rejected';
+  note?: string;
+}
+
 // ---------------------------------------------------------------------------
 // Plan 08 deployment control plane (WS-09 mock core). Mirror of the
 // migration-012 ledger; adapters are deterministic simulations, so every
