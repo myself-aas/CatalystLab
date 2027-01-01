@@ -14,7 +14,13 @@ export interface AgentDraft {
   issues: ManifestIssue[];
   /** Transient UI selection; never saved into the manifest or storage. */
   selectedId: string | null;
+  /** Full multi-selection (item 174); selectedId is its active member. */
+  selectedIds: string[];
   select(id: string | null): void;
+  /** Shift-click semantics: add/remove one node, keeping the rest. */
+  toggleSelected(id: string): void;
+  /** Replace the selection (e.g. select a whole group); unknown ids drop. */
+  setSelection(ids: string[]): void;
   dispatch(op: ManifestOp): void;
   undo(): void;
   redo(): void;
@@ -89,6 +95,8 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
   const manifestRef = useRef(manifest);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedIdsRef = useRef<string[]>([]);
   const [past, setPast] = useState<AgentManifest[]>([]);
   const [future, setFuture] = useState<AgentManifest[]>([]);
   const [notice, setNotice] = useState('');
@@ -101,10 +109,42 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
     saveRef.current.enqueue(next);
   }, []);
 
-  const select = useCallback((id: string | null) => {
-    selectedRef.current = id;
-    setSelectedId(id);
+  const applySelection = useCallback((ids: string[], activeId: string | null) => {
+    selectedIdsRef.current = ids;
+    setSelectedIds(ids);
+    selectedRef.current = activeId;
+    setSelectedId(activeId);
   }, []);
+
+  const select = useCallback((id: string | null) => {
+    applySelection(id ? [id] : [], id);
+  }, [applySelection]);
+
+  const toggleSelected = useCallback((id: string) => {
+    const current = selectedIdsRef.current;
+    if (current.includes(id)) {
+      const rest = current.filter((entry) => entry !== id);
+      applySelection(rest, rest[rest.length - 1] ?? null);
+    } else {
+      applySelection([...current, id], id);
+    }
+  }, [applySelection]);
+
+  const setSelection = useCallback((ids: string[]) => {
+    const existing = new Set(manifestRef.current.workflow.nodes.map((node) => node.id));
+    const deduped = [...new Set(ids)].filter((id) => existing.has(id));
+    applySelection(deduped, deduped[deduped.length - 1] ?? null);
+  }, [applySelection]);
+
+  /** Drops selection members whose nodes no longer exist in `nodes`. */
+  const pruneSelection = useCallback((nodes: AgentManifest['workflow']['nodes']) => {
+    const alive = new Set(nodes.map((node) => node.id));
+    const kept = selectedIdsRef.current.filter((id) => alive.has(id));
+    if (kept.length === selectedIdsRef.current.length) return;
+    applySelection(kept, selectedRef.current && alive.has(selectedRef.current)
+      ? selectedRef.current
+      : kept[kept.length - 1] ?? null);
+  }, [applySelection]);
 
   const dispatch = useCallback((op: ManifestOp) => {
     const current = manifestRef.current;
@@ -129,10 +169,13 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
     if (op.type === 'removeNode') {
       const removed = current.workflow.nodes.find((node) => node.id === op.nodeId);
       setNotice(`Removed “${removed?.label ?? op.nodeId}”. Undo restores it.`);
-      if (selectedRef.current === op.nodeId) select(null);
+    }
+    if (op.type === 'removeNodes') {
+      setNotice(`Removed ${op.nodeIds.length} steps. Undo restores them.`);
     }
     applyManifest(next);
-  }, [applyManifest, select]);
+    pruneSelection(next.workflow.nodes);
+  }, [applyManifest, pruneSelection]);
 
   const undo = useCallback(() => {
     lastEdit.current = null;
@@ -140,12 +183,12 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
       if (entries.length === 0) return entries;
       const previous = entries[entries.length - 1];
       setFuture((later) => [...later.slice(-(HISTORY_LIMIT - 1)), manifestRef.current]);
-      if (selectedRef.current && !previous.workflow.nodes.some((node) => node.id === selectedRef.current)) select(null);
       applyManifest(previous);
+      pruneSelection(previous.workflow.nodes);
       return entries.slice(0, -1);
     });
     setNotice('');
-  }, [applyManifest, select]);
+  }, [applyManifest, pruneSelection]);
 
   const redo = useCallback(() => {
     lastEdit.current = null;
@@ -153,12 +196,12 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
       if (entries.length === 0) return entries;
       const following = entries[entries.length - 1];
       setPast((earlier) => [...earlier.slice(-(HISTORY_LIMIT - 1)), manifestRef.current]);
-      if (selectedRef.current && !following.workflow.nodes.some((node) => node.id === selectedRef.current)) select(null);
       applyManifest(following);
+      pruneSelection(following.workflow.nodes);
       return entries.slice(0, -1);
     });
     setNotice('');
-  }, [applyManifest, select]);
+  }, [applyManifest, pruneSelection]);
 
   const reloadFromServer = useCallback(async (): Promise<boolean> => {
     const loaded = await saveRef.current.discard();
@@ -168,11 +211,11 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
     setManifest(loaded.value);
     setPast([]);
     setFuture([]);
-    if (selectedRef.current && !loaded.value.workflow.nodes.some((node) => node.id === selectedRef.current)) select(null);
+    pruneSelection(loaded.value.workflow.nodes);
     setNotice('');
     setError('');
     return true;
-  }, [select]);
+  }, [pruneSelection]);
 
   const overwrite = useCallback(async (): Promise<boolean> => {
     setError('');
@@ -185,7 +228,10 @@ export function useAgentDraft(owner: string, agent: AgentDetail): AgentDraft {
     manifest,
     issues,
     selectedId,
+    selectedIds,
     select,
+    toggleSelected,
+    setSelection,
     dispatch,
     undo,
     redo,

@@ -813,3 +813,12 @@ what is actually unblockable from code:
   status footer; `studioNav` suite 5/5.
 - **Remaining `[ ]`:** 158 (studio demo sizing), 174 (selection-aware
   commands), 316 (load/soak/spike/fault-injection execution).
+- **Item 174 selection-aware commands shipped** (`selection-groups-decision.md`):
+  optional `groupId` node data (compiler-ignored), multi-selection via
+  shift-click, selection toolbar (Duplicate/Group/Ungroup/Select group/
+  Delete), Ctrl/Cmd+D + Delete shortcuts, Alt+arrow group move, batch ops
+  in `ops.ts` with trigger protections. Group drag and named groups are
+  recorded non-goals.
+- **Item 158 studio demo shipped**: §7-sized (≤1400×620–760px) static
+  Agent Studio preview section on the signed-out landing, honestly
+  labelled, linking into the real studio.

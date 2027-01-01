@@ -7,6 +7,7 @@ import { IssueList } from './IssueList';
 import { NodeInspector } from './NodeInspector';
 import { OutlineEditor, newNodeForKind, primaryPort } from './OutlineEditor';
 import type { NodeKind } from '../../agents/manifest';
+import { copyIdsFor } from '../../agents/ops';
 import { ConversationPanel } from './ConversationPanel';
 
 import { DependencyView, MindMapView, TreeView } from './StudioViews';
@@ -162,13 +163,26 @@ export function AgentEditor({
 
   // Ctrl/Cmd+K opens the command palette from anywhere in the editor except
   // while typing in a field (where the shortcut stays the browser's).
+  // Ctrl/Cmd+D duplicates the selection; Delete/Backspace removes it.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
-      event.preventDefault();
-      setPaletteOpen(true);
+      const editing = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable));
+      if (editing) return;
+      const key = event.key.toLowerCase();
+      if ((event.ctrlKey || event.metaKey) && key === 'k') {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if ((event.ctrlKey || event.metaKey) && key === 'd') {
+        event.preventDefault();
+        selectionShortcutRef.current.duplicate();
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        selectionShortcutRef.current.remove();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -218,6 +232,40 @@ export function AgentEditor({
     setPanel('outline');
   }
 
+  // Selection-aware commands (item 174): act on the whole multi-selection.
+  function duplicateSelection() {
+    const ids = draft.selectedIds;
+    if (ids.length === 0) return;
+    const mapping = copyIdsFor(draft.manifest, ids);
+    draft.dispatch({ type: 'duplicateNodes', nodeIds: ids });
+    draft.setSelection(ids.map((id) => mapping[id]));
+  }
+
+  function deleteSelection() {
+    if (draft.selectedIds.length === 0) return;
+    draft.dispatch({ type: 'removeNodes', nodeIds: draft.selectedIds });
+  }
+
+  function groupSelection() {
+    if (draft.selectedIds.length < 2) return;
+    const taken = new Set(draft.manifest.workflow.nodes.map((node) => node.groupId).filter((id): id is string => Boolean(id)));
+    let counter = 1;
+    while (taken.has(`g-${counter}`)) counter += 1;
+    draft.dispatch({ type: 'groupNodes', nodeIds: draft.selectedIds, groupId: `g-${counter}` });
+  }
+
+  function selectActiveGroup() {
+    const active = draft.manifest.workflow.nodes.find((node) => node.id === draft.selectedId);
+    if (!active?.groupId) return;
+    const members = draft.manifest.workflow.nodes
+      .filter((node) => node.groupId === active.groupId && node.id !== active.id)
+      .map((node) => node.id);
+    draft.setSelection([...members, active.id]);
+  }
+
+  const selectionShortcutRef = useRef({ duplicate: duplicateSelection, remove: deleteSelection });
+  selectionShortcutRef.current = { duplicate: duplicateSelection, remove: deleteSelection };
+
   function closePalette() {
     setPaletteOpen(false);
     commandsButtonRef.current?.focus();
@@ -241,6 +289,24 @@ export function AgentEditor({
     })),
     { id: 'undo', label: 'Undo', hint: draft.canUndo ? undefined : 'Nothing to undo', run: () => draft.undo() },
     { id: 'redo', label: 'Redo', hint: draft.canRedo ? undefined : 'Nothing to redo', run: () => draft.redo() },
+    {
+      id: 'duplicate-selection',
+      label: 'Duplicate selected steps',
+      hint: draft.selectedIds.length > 0 ? `${draft.selectedIds.length} selected` : 'Select steps first (Shift-click)',
+      run: () => duplicateSelection(),
+    },
+    {
+      id: 'group-selection',
+      label: 'Group selected steps',
+      hint: draft.selectedIds.length >= 2 ? `${draft.selectedIds.length} selected` : 'Select at least two steps (Shift-click)',
+      run: () => groupSelection(),
+    },
+    {
+      id: 'delete-selection',
+      label: 'Delete selected steps',
+      hint: draft.selectedIds.length > 0 ? `${draft.selectedIds.length} selected` : 'Select steps first (Shift-click)',
+      run: () => deleteSelection(),
+    },
     {
       id: 'publish',
       label: 'Publish version',
@@ -335,6 +401,35 @@ export function AgentEditor({
     </>
   );
 
+  const selectedNodesForBar = draft.manifest.workflow.nodes.filter((node) => draft.selectedIds.includes(node.id));
+  const barActiveNode = selectedNodesForBar.find((node) => node.id === draft.selectedId);
+  const barHasTrigger = selectedNodesForBar.some((node) => node.kind === 'trigger');
+  const barHasGroup = selectedNodesForBar.some((node) => Boolean(node.groupId));
+  const selectionBar = draft.selectedIds.length > 0 ? (
+    <div className="studio-selection-bar" role="toolbar" aria-label="Selection commands">
+      <span className="studio-selection-count">{draft.selectedIds.length} selected</span>
+      <button type="button" onClick={duplicateSelection} disabled={barHasTrigger} title={barHasTrigger ? 'The trigger cannot be duplicated' : undefined}>
+        Duplicate
+      </button>
+      <button type="button" onClick={groupSelection} disabled={draft.selectedIds.length < 2}>
+        Group
+      </button>
+      <button
+        type="button"
+        disabled={!barHasGroup}
+        onClick={() => draft.dispatch({ type: 'ungroupNodes', nodeIds: draft.selectedIds })}
+      >
+        Ungroup
+      </button>
+      {barActiveNode?.groupId && (
+        <button type="button" onClick={selectActiveGroup}>Select group</button>
+      )}
+      <button type="button" onClick={deleteSelection} disabled={barHasTrigger} title={barHasTrigger ? 'The trigger cannot be removed' : undefined}>
+        Delete
+      </button>
+    </div>
+  ) : null;
+
   const tabbedPanel = (name: StudioPanel, content: React.ReactNode) => (
     <div
       key={name}
@@ -394,6 +489,8 @@ export function AgentEditor({
 
       {draft.notice && <p className="studio-notice" role="status">{draft.notice}</p>}
       {draft.error && <p className="studio-op-error" role="alert">{draft.error}</p>}
+
+      {selectionBar}
 
       {draft.save.status === 'error' && (
         <div className="studio-save-error" role="alert">

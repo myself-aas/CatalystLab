@@ -1175,3 +1175,49 @@ describe('execution profiles panel', () => {
     expect(server.profiles).toEqual([]);
   });
 });
+
+describe('selection-aware commands (item 174)', () => {
+  it('shift-selects steps, groups them as data, duplicates the selection, and deletes it by keyboard', async () => {
+    renderEditor();
+    await screen.findByRole('button', { name: 'Draft reply Model step' });
+    const searchRow = outlineRow('search');
+    const draftRow = outlineRow('draft');
+
+    fireEvent.click(searchRow);
+    expect(await screen.findByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(draftRow, { shiftKey: true });
+    expect(await screen.findByText('2 selected')).toBeInTheDocument();
+    expect(searchRow).toHaveAttribute('aria-pressed', 'true');
+    expect(draftRow).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Group' }));
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(0), { timeout: 4000 });
+    let saved = server.putCalls[server.putCalls.length - 1].manifest;
+    expect(saved.workflow.nodes.find((node) => node.id === 'search')?.groupId).toBe('g-1');
+    expect(saved.workflow.nodes.find((node) => node.id === 'draft')?.groupId).toBe('g-1');
+    expect(await screen.findAllByText(/Group g-1/)).toHaveLength(2);
+
+    const putsBeforeDuplicate = server.putCalls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(server.putCalls.length).toBeGreaterThan(putsBeforeDuplicate), { timeout: 4000 });
+    saved = server.putCalls[server.putCalls.length - 1].manifest;
+    expect(saved.workflow.nodes.some((node) => node.id === 'search-copy')).toBe(true);
+    expect(saved.workflow.nodes.some((node) => node.id === 'draft-copy')).toBe(true);
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Delete' });
+    await waitFor(() => expect(document.getElementById('studio-node-row-search-copy')).toBeNull());
+    expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+  });
+
+  it('disables Duplicate and Delete when the selection includes the trigger', async () => {
+    renderEditor();
+    await screen.findByRole('button', { name: 'Draft reply Model step' });
+    fireEvent.click(outlineRow('start'));
+    fireEvent.click(outlineRow('search'), { shiftKey: true });
+    expect(await screen.findByText('2 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Group' })).toBeEnabled();
+  });
+});

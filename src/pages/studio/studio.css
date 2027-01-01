@@ -2578,3 +2578,38 @@
 @media (max-width: 760px) {
   .studio-header-link--hub { display: none; }
 }
+
+/* Item 174 selection commands. */
+.studio-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.6rem;
+  background: var(--color-paper-deep);
+  font-size: 0.8125rem;
+}
+.studio-selection-count { font-weight: 600; color: var(--color-ink); margin-right: 0.25rem; }
+.studio-selection-bar button {
+  min-height: 2rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 0.5rem;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.studio-selection-bar button:disabled { opacity: 0.5; cursor: not-allowed; }
+.studio-group-chip {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--color-bench-raise);
+  color: var(--color-mist);
+  font-size: 0.68rem;
+  font-weight: 600;
+}

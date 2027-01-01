@@ -60,8 +60,9 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
 
   const [showGroups, setShowGroups] = useState(false);
   // Visual grouping surface (Plan 02 Task 7): one outline per mind-map
-  // branch. Grouping is view-only — schema v1 has no group field, so nothing
-  // here is written into the manifest.
+  // branch. These outlines are view-only and never written into the
+  // manifest. (Item 174 selection groups are separate, data-backed
+  // node.groupId memberships targeted by the selection toolbar.)
   const groups = useMemo(() => {
     if (!showGroups) return [];
     return mindMapBranches(manifest).branches.flatMap((branch) => {
@@ -287,10 +288,15 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
     setNotice(`Choose a target step for the ${port} port of “${node.label}”. Press Escape to cancel.`);
   }
 
-  function handleNodeClick(node: AgentNode) {
+  function handleNodeClick(node: AgentNode, event?: React.MouseEvent) {
     if (connectFrom) {
       completeConnect(connectFrom.nodeId, connectFrom.port, node.id);
       draft.select(node.id);
+      return;
+    }
+    // Shift-click builds a multi-selection for selection-aware commands.
+    if (event?.shiftKey) {
+      draft.toggleSelected(node.id);
       return;
     }
     draft.select(node.id);
@@ -399,6 +405,19 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
       const step = event.shiftKey ? 1 : CANVAS_SNAP;
       const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
       const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+      // Selection-aware: moving one member of a multi-selection moves all.
+      if (draft.selectedIds.length > 1 && draft.selectedIds.includes(id)) {
+        const positions: Record<string, { x: number; y: number }> = {};
+        for (const selectedId of draft.selectedIds) {
+          const placedEntry = placedById.get(selectedId);
+          if (placedEntry) positions[selectedId] = { x: placedEntry.x + dx, y: placedEntry.y + dy };
+        }
+        if (Object.keys(positions).length > 1) {
+          draft.dispatch({ type: 'moveNodes', positions });
+          setNotice(`Moved ${Object.keys(positions).length} selected steps.`);
+          return;
+        }
+      }
       const next = { x: entry.x + dx, y: entry.y + dy };
       draft.dispatch({ type: 'moveNode', nodeId: id, position: next });
       setNotice(`Moved “${entry.node.label}” to ${next.x}, ${next.y}.`);
@@ -531,7 +550,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
           {placed.map((entry) => {
             const node = entry.node;
             const state = states.get(node.id) ?? { status: 'pending' as const };
-            const selected = draft.selectedId === node.id;
+            const selected = draft.selectedIds.includes(node.id);
             const pos = positionOf(entry);
             return (
               <div
@@ -564,7 +583,7 @@ export function StudioCanvas({ draft, run }: StudioCanvasProps) {
                   tabIndex={node.id === tabStopId ? 0 : -1}
                   className={`studio-canvas-node-button${selected ? ' is-selected' : ''}`}
                   onFocus={() => setFocusId(node.id)}
-                  onClick={() => handleNodeClick(node)}
+                  onClick={(event) => handleNodeClick(node, event)}
                   onKeyDown={(event) => handleNodeKeyDown(event, entry)}
                 >
                   <TaskStatusGlyph status={state.status} />

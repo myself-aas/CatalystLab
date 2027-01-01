@@ -181,8 +181,16 @@ replacement is recorded here rather than silently applied:
 - [!] Live model provider token streaming — deferred until an API host
   and provider credentials exist (roadmap conflicts 2–3); the streaming
   compiler port is where it lands.
-- [ ] Selection-aware commands beyond node targeting (e.g. region/group
+- [x] Selection-aware commands beyond node targeting (e.g. region/group
   aware) when grouping becomes data (schema decision, not started).
+  Schema decision taken and implemented (`docs/architecture/
+  selection-groups-decision.md`): optional `groupId` on workflow nodes
+  (same id schema; compiler-ignored editor data). Shipped multi-selection
+  (shift-click canvas/outline), selection toolbar + Ctrl/Cmd+D/Delete
+  shortcuts, group-move via Alt+arrow, and batch ops `duplicateNodes` /
+  `removeNodes` / `moveNodes` / `groupNodes` / `ungroupNodes` with
+  trigger protections; covered by agentOps + agentEditor selection tests.
+  Deferred non-goals: group drag, named groups, spatial region select.
 
 ## WS-07 Generative UI
 
