@@ -134,8 +134,10 @@ replacement is recorded here rather than silently applied:
   suggestions, model/capability preference controls, locally-validated
   attachments (never uploaded), inline validation + focusable error
   summary, auth handoff with draft preservation and explicit resume.
-  Deferred: cross-tab restore/replace UI (ledgered rulings in the WS-03
-  SDD ledger). Server-side attachment scanning shipped 2027-01-01 (D5):
+  Cross-tab restore/replace shipped 2027-01-01 (D6): storage-event
+  conflict banner with autosave pause, silent convergence on identical
+  drafts, discard propagation. Server-side attachment scanning shipped
+  2027-01-01 (D5):
   `POST /api/agents/composer/attachment-scan` — deterministic validation
   (allowlist/size/content sniffing + SHA-256), bytes never stored, not
   antivirus; composer gates creation on the verdict.

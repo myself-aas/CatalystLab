@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   ALLOWED_ATTACHMENT_EXTENSIONS, CAPABILITY_OPTIONS, COMPOSER_DRAFT_KEY, COMPOSER_MODELS,
   MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, PROMPT_SUGGESTIONS, clearComposerDraft,
-  loadComposerDraft, saveComposerDraft, validateAttachments, validateComposerPrompt,
+  composerDraftMatchesForm, loadComposerDraft, parseComposerDraft, saveComposerDraft,
+  validateAttachments, validateComposerPrompt,
   type ComposerDraftStorage,
 } from '../../pages/studio/composerDraft';
 
@@ -61,6 +62,44 @@ describe('composer draft store', () => {
     expect(loadComposerDraft(fakeStorage({
       [COMPOSER_DRAFT_KEY]: JSON.stringify({ version: 1, prompt: 42 }),
     }))).toBeNull();
+  });
+
+  it('parseComposerDraft accepts raw storage values and rejects junk (D6)', () => {
+    const saved = saveComposerDraft({
+      prompt: 'Build a support agent',
+      modelPreference: 'deterministic-simulator',
+      capabilities: [],
+      attachments: [],
+    }, fakeStorage(), 1_700_000_000_000);
+    expect(parseComposerDraft(JSON.stringify(saved))).toEqual(saved);
+    expect(parseComposerDraft(null)).toBeNull();
+    expect(parseComposerDraft('')).toBeNull();
+    expect(parseComposerDraft('not json')).toBeNull();
+    expect(parseComposerDraft(JSON.stringify({ ...saved, version: 99 }))).toBeNull();
+  });
+
+  it('composerDraftMatchesForm implements silent cross-tab convergence (D6)', () => {
+    const draft = {
+      version: 1 as const,
+      prompt: 'Build a support agent',
+      modelPreference: 'deterministic-simulator',
+      capabilities: ['knowledge-search'],
+      attachments: [{ name: 'faq.md', size: 5, type: 'text/markdown', scanStatus: 'clean' as const, sha256: 'a'.repeat(64) }],
+      savedAt: 1_700_000_000_000,
+    };
+    const sameForm = {
+      prompt: draft.prompt,
+      modelPreference: draft.modelPreference,
+      capabilities: [...draft.capabilities],
+      attachments: [{ ...draft.attachments[0], scanIssues: ['display only'] }],
+    };
+    expect(composerDraftMatchesForm(draft, sameForm)).toBe(true);
+    expect(composerDraftMatchesForm(draft, { ...sameForm, prompt: 'Other' })).toBe(false);
+    expect(composerDraftMatchesForm(draft, { ...sameForm, capabilities: [] })).toBe(false);
+    expect(composerDraftMatchesForm(draft, {
+      ...sameForm,
+      attachments: [{ ...draft.attachments[0], scanStatus: 'checking' as const }],
+    })).toBe(false);
   });
 
   it('clear removes the record', () => {

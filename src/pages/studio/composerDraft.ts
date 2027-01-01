@@ -78,13 +78,58 @@ function isDraft(value: unknown): value is ComposerDraft {
 export function loadComposerDraft(storage: ComposerDraftStorage | null = browserStorage()): ComposerDraft | null {
   if (!storage) return null;
   try {
-    const raw = storage.getItem(COMPOSER_DRAFT_KEY);
-    if (!raw) return null;
+    return parseComposerDraft(storage.getItem(COMPOSER_DRAFT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses a raw stored value (e.g. from a cross-tab `storage` event).
+ * Anything malformed or wrong-version loads as nothing — never throws.
+ */
+export function parseComposerDraft(raw: string | null): ComposerDraft | null {
+  if (!raw) return null;
+  try {
     const parsed: unknown = JSON.parse(raw);
     return isDraft(parsed) ? parsed : null;
   } catch {
     return null;
   }
+}
+
+export interface ComposerFormState {
+  prompt: string;
+  modelPreference: string;
+  capabilities: string[];
+  attachments: ComposerAttachmentMeta[];
+}
+
+function attachmentsMatch(
+  a: ComposerAttachmentMeta[],
+  b: ComposerAttachmentMeta[],
+): boolean {
+  return a.length === b.length && a.every((entry, index) => {
+    const other = b[index];
+    return entry.name === other.name
+      && entry.size === other.size
+      && entry.type === other.type
+      && entry.scanStatus === other.scanStatus
+      && entry.sha256 === other.sha256;
+  });
+}
+
+/**
+ * Cross-tab convergence check (D6): true when the form already shows
+ * exactly what the other tab saved, so adopting it would change nothing.
+ * Scan issues are display-only and intentionally ignored.
+ */
+export function composerDraftMatchesForm(draft: ComposerDraft, form: ComposerFormState): boolean {
+  return draft.prompt === form.prompt
+    && draft.modelPreference === form.modelPreference
+    && draft.capabilities.length === form.capabilities.length
+    && draft.capabilities.every((capability, index) => capability === form.capabilities[index])
+    && attachmentsMatch(draft.attachments, form.attachments);
 }
 
 export function saveComposerDraft(

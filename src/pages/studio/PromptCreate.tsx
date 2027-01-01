@@ -6,8 +6,9 @@ import { toolMeta } from '../../agents/toolCatalog';
 import { WorkspaceApiError, workspaceMutation } from '../workspaceApi';
 import { CompilerQuestions } from './CompilerQuestions';
 import {
-  CAPABILITY_OPTIONS, COMPOSER_MODELS, MAX_ATTACHMENTS, PROMPT_SUGGESTIONS,
-  clearComposerDraft, loadComposerDraft, saveComposerDraft, validateAttachments, validateComposerPrompt,
+  CAPABILITY_OPTIONS, COMPOSER_DRAFT_KEY, COMPOSER_MODELS, MAX_ATTACHMENTS, PROMPT_SUGGESTIONS,
+  clearComposerDraft, composerDraftMatchesForm, loadComposerDraft, parseComposerDraft, saveComposerDraft,
+  validateAttachments, validateComposerPrompt,
   type ComposerAttachmentMeta, type ComposerDraft,
 } from './composerDraft';
 
@@ -59,10 +60,21 @@ export function PromptCreatePanel() {
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [canceled, setCanceled] = useState(false);
   const [authHandoff, setAuthHandoff] = useState(false);
-  const [storedDraft] = useState<ComposerDraft | null>(() => loadComposerDraft());
+  const [storedDraft, setStoredDraft] = useState<ComposerDraft | null>(() => loadComposerDraft());
   // 'pending' = a saved draft awaits explicit Restore/Discard (CMP-06);
   // autosave stays off until the user decides, so nothing is overwritten.
   const [draftDecision, setDraftDecision] = useState<'pending' | 'resolved'>(storedDraft ? 'pending' : 'resolved');
+  // D6: a newer draft saved by another tab while this tab had divergent
+  // unsaved edits. Autosave pauses until the user picks a side.
+  const [crossTabDraft, setCrossTabDraft] = useState<ComposerDraft | null>(null);
+  // savedAt of the newest draft this tab has loaded or written; storage
+  // events at or below it are stale echoes and ignored.
+  const ownSavedAtRef = useRef<number | null>(storedDraft?.savedAt ?? null);
+  // Latest-value mirrors for the (stable) storage-event handler.
+  const formRef = useRef({ prompt, modelPreference, capabilities, attachments });
+  const draftDecisionRef = useRef(draftDecision);
+  formRef.current = { prompt, modelPreference, capabilities, attachments };
+  draftDecisionRef.current = draftDecision;
   // Live File handles for scan retries, keyed like the list items. Never
   // persisted — a restored draft has metadata only.
   const fileHandlesRef = useRef(new Map<string, File>());
@@ -85,38 +97,99 @@ export function PromptCreatePanel() {
     if (result) resultRef.current?.focus();
   }, [result]);
 
-  // Draft autosave (continuity across navigation/auth). Suspended while a
-  // saved draft awaits an explicit Restore/Discard decision.
-  useEffect(() => {
-    if (draftDecision === 'pending') return;
-    const timer = window.setTimeout(() => {
-      if (prompt.trim() === '' && attachments.length === 0 && capabilities.length === 0) {
-        clearComposerDraft();
-        return;
-      }
-      saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [prompt, modelPreference, capabilities, attachments, draftDecision]);
+  // Single write path for the draft: autosave, keep-mine (D6) and the
+  // auth handoff all land here so the cross-tab clock stays truthful.
+  function persistDraft(): void {
+    if (prompt.trim() === '' && attachments.length === 0 && capabilities.length === 0) {
+      clearComposerDraft();
+      ownSavedAtRef.current = null;
+      return;
+    }
+    const saved = saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
+    ownSavedAtRef.current = saved.savedAt;
+  }
 
-  function restoreStoredDraft() {
-    if (!storedDraft) return;
-    setPrompt(storedDraft.prompt);
-    setModelPreference(storedDraft.modelPreference);
-    setCapabilities(storedDraft.capabilities);
+  // Draft autosave (continuity across navigation/auth). Suspended while a
+  // saved draft awaits an explicit Restore/Discard decision, and while a
+  // cross-tab conflict (D6) awaits Keep mine / Use theirs.
+  useEffect(() => {
+    if (draftDecision === 'pending' || crossTabDraft) return;
+    const timer = window.setTimeout(() => persistDraft(), 300);
+    return () => window.clearTimeout(timer);
+  }, [prompt, modelPreference, capabilities, attachments, draftDecision, crossTabDraft]);
+
+  function applyDraft(draft: ComposerDraft) {
+    setPrompt(draft.prompt);
+    setModelPreference(draft.modelPreference);
+    setCapabilities(draft.capabilities);
     // Only durable verdicts survive a reload: 'clean' (with its digest)
     // and legacy local-only entries. 'checking'/'rejected' entries lost
     // their bytes with the tab, so they are dropped rather than restored
     // as if checked.
-    setAttachments(storedDraft.attachments.filter(
+    setAttachments(draft.attachments.filter(
       (entry) => entry.scanStatus === undefined || entry.scanStatus === 'clean',
     ));
+  }
+
+  function restoreStoredDraft() {
+    if (!storedDraft) {
+      setDraftDecision('resolved');
+      return;
+    }
+    applyDraft(storedDraft);
     setDraftDecision('resolved');
   }
 
   function discardStoredDraft() {
     clearComposerDraft();
+    ownSavedAtRef.current = null;
     setDraftDecision('resolved');
+  }
+
+  // Cross-tab reconciliation (D6). The `storage` event fires only in tabs
+  // other than the writer, so own writes never echo back here.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== COMPOSER_DRAFT_KEY) return;
+      if (event.newValue === null) {
+        // Another tab discarded the saved draft.
+        ownSavedAtRef.current = null;
+        setCrossTabDraft(null);
+        if (draftDecisionRef.current === 'pending') {
+          setStoredDraft(null);
+          setDraftDecision('resolved');
+        }
+        return;
+      }
+      const incoming = parseComposerDraft(event.newValue);
+      if (!incoming) return;
+      if (ownSavedAtRef.current !== null && incoming.savedAt <= ownSavedAtRef.current) return;
+      if (draftDecisionRef.current === 'pending') {
+        // Not yet decided here: the offer simply becomes the newest draft.
+        setStoredDraft(incoming);
+        ownSavedAtRef.current = incoming.savedAt;
+        return;
+      }
+      ownSavedAtRef.current = incoming.savedAt;
+      if (composerDraftMatchesForm(incoming, formRef.current)) {
+        setCrossTabDraft(null);
+        return;
+      }
+      setCrossTabDraft(incoming);
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  function useCrossTabDraft() {
+    if (!crossTabDraft) return;
+    applyDraft(crossTabDraft);
+    setCrossTabDraft(null);
+  }
+
+  function keepMyDraft() {
+    persistDraft();
+    setCrossTabDraft(null);
   }
 
   function attemptSubmit() {
@@ -151,7 +224,7 @@ export function PromptCreatePanel() {
       if (caught instanceof WorkspaceApiError && caught.status === 401) {
         // CMP-06 auth handoff: persist the draft on this device and send
         // the user to sign-in. The prompt never enters the URL.
-        saveComposerDraft({ prompt, modelPreference, capabilities, attachments });
+        persistDraft();
         setAuthHandoff(true);
         return;
       }
@@ -184,6 +257,7 @@ export function PromptCreatePanel() {
         manifest: result.manifest,
       });
       clearComposerDraft();
+      ownSavedAtRef.current = null;
       navigate(`/studio/${encodeURIComponent(response.agent.id)}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Agent could not be created.');
@@ -302,6 +376,20 @@ export function PromptCreatePanel() {
           <div className="studio-confirm-actions">
             <button type="button" onClick={restoreStoredDraft}>Restore my description</button>
             <button type="button" onClick={discardStoredDraft}>Discard my description</button>
+          </div>
+        </div>
+      )}
+
+      {crossTabDraft && (
+        <div className="studio-confirm-box" role="group" aria-label="Draft updated in another tab">
+          <p>
+            <strong>This description was updated in another tab:</strong>{' '}
+            “{crossTabDraft.prompt.slice(0, 120)}{crossTabDraft.prompt.length > 120 ? '…' : ''}”
+            {' '}Your current text is kept untouched until you choose.
+          </p>
+          <div className="studio-confirm-actions">
+            <button type="button" onClick={useCrossTabDraft}>Use the other tab&apos;s draft</button>
+            <button type="button" onClick={keepMyDraft}>Keep mine</button>
           </div>
         </div>
       )}

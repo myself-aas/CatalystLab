@@ -427,3 +427,115 @@ describe('WS-03 auth handoff and draft continuity', () => {
     expect(await within(region).findByRole('region', { name: 'Compiled draft preview' })).toBeInTheDocument();
   });
 });
+
+describe('cross-tab draft conflicts (D6)', () => {
+  const DRAFT_KEY = 'clab-agent-composer-draft-v1';
+  const myPrompt = 'Create an agent that searches hotels for a city and books one for a guest';
+  const theirPrompt = 'Create a multilingual support agent that answers from my docs';
+
+  // Simulates another tab saving (or clearing) the draft: writes the same
+  // localStorage record, then fires the storage event a real second tab
+  // would receive here. savedAt is pushed into the future so the write is
+  // unconditionally newer than anything this tab has saved.
+  async function otherTabSave(prompt: string) {
+    const { saveComposerDraft } = await import('../../pages/studio/composerDraft');
+    saveComposerDraft({
+      prompt,
+      modelPreference: 'deterministic-simulator',
+      capabilities: [],
+      attachments: [],
+    }, undefined, Date.now() + 60_000);
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: DRAFT_KEY,
+      newValue: window.localStorage.getItem(DRAFT_KEY),
+    }));
+  }
+
+  function otherTabClear() {
+    window.localStorage.removeItem(DRAFT_KEY);
+    window.dispatchEvent(new StorageEvent('storage', { key: DRAFT_KEY, newValue: null }));
+  }
+
+  async function typeMyPrompt(region: HTMLElement) {
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), { target: { value: myPrompt } });
+    // Let the 300ms autosave land so this tab's own clock is established.
+    await waitFor(() => {
+      expect(window.localStorage.getItem(DRAFT_KEY)).toContain('searches hotels');
+    });
+  }
+
+  it('a newer other-tab draft surfaces a conflict, pauses autosave, and Keep mine overwrites', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeMyPrompt(region);
+
+    await otherTabSave(theirPrompt);
+    const conflict = await within(region).findByRole('group', { name: 'Draft updated in another tab' });
+    expect(within(conflict).getByText(/another tab/)).toBeInTheDocument();
+
+    // Autosave is paused while the conflict is undecided: further typing
+    // must not clobber the other tab's saved draft.
+    fireEvent.change(within(region).getByLabelText('Describe the agent you want'), { target: { value: `${myPrompt} with parking search` } });
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(window.localStorage.getItem(DRAFT_KEY)).toContain('multilingual support');
+
+    fireEvent.click(within(conflict).getByRole('button', { name: 'Keep mine' }));
+    await waitFor(() => expect(within(region).queryByRole('group', { name: 'Draft updated in another tab' })).not.toBeInTheDocument());
+    expect(window.localStorage.getItem(DRAFT_KEY)).toContain('parking search');
+  });
+
+  it('Use the other tab\'s draft replaces the local text', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeMyPrompt(region);
+
+    await otherTabSave(theirPrompt);
+    const conflict = await within(region).findByRole('group', { name: 'Draft updated in another tab' });
+    fireEvent.click(within(conflict).getByRole('button', { name: "Use the other tab's draft" }));
+
+    const input = within(region).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    await waitFor(() => expect(input.value).toBe(theirPrompt));
+    expect(within(region).queryByRole('group', { name: 'Draft updated in another tab' })).not.toBeInTheDocument();
+  });
+
+  it('an other-tab discard resolves a pending resume offer instead of resurrecting it', async () => {
+    const { saveComposerDraft } = await import('../../pages/studio/composerDraft');
+    saveComposerDraft({ prompt: myPrompt, modelPreference: 'deterministic-simulator', capabilities: [], attachments: [] });
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    expect(await within(region).findByText(/Continue creating this agent\?/i)).toBeInTheDocument();
+
+    otherTabClear();
+    await waitFor(() => expect(within(region).queryByText(/Continue creating this agent\?/i)).not.toBeInTheDocument());
+    // The composer is usable and autosaves fresh text again.
+    await typeMyPrompt(region);
+  });
+
+  it('a newer other-tab save updates the pending resume offer', async () => {
+    const { saveComposerDraft } = await import('../../pages/studio/composerDraft');
+    saveComposerDraft({ prompt: myPrompt, modelPreference: 'deterministic-simulator', capabilities: [], attachments: [] });
+
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    expect(await within(region).findByText(/Continue creating this agent\?/i)).toBeInTheDocument();
+
+    await otherTabSave(theirPrompt);
+    expect(await within(region).findByText(/multilingual support/)).toBeInTheDocument();
+    expect(within(region).queryByRole('group', { name: 'Draft updated in another tab' })).not.toBeInTheDocument();
+
+    fireEvent.click(within(region).getByRole('button', { name: 'Restore my description' }));
+    const input = within(region).getByLabelText('Describe the agent you want') as HTMLTextAreaElement;
+    await waitFor(() => expect(input.value).toBe(theirPrompt));
+  });
+
+  it('an identical other-tab save converges silently with no conflict banner', async () => {
+    render(<MemoryRouter><PromptCreatePanel /></MemoryRouter>);
+    const region = await panel();
+    await typeMyPrompt(region);
+
+    await otherTabSave(myPrompt);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(within(region).queryByRole('group', { name: 'Draft updated in another tab' })).not.toBeInTheDocument();
+  });
+});

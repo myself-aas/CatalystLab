@@ -11,7 +11,7 @@ Plan: §§1–13, workstreams WS-01…WS-14, annexes A1–A16, Appendices 1–11
 | Spec analysed | `docs/CatalystLab Technical Specification.md` (6,232 lines) |
 | Cross-checked against | `docs/architecture/master-plan-checklist.md`, `phase-gates.md`, `current-state.md`, `authority-decision.md`, `inventory.json`, all `*-decision.md` ADRs, `docs/release/final-acceptance.md`, `docs/phase-0-1-2-status.md`, `docs/current-state.md`, `docs/quality/load-test-plan.md` |
 | Live probe (2027-01-01, read-only) | Supabase project `kkmexaevkpwdobxbzbff` `ACTIVE_HEALTHY`; migrations applied = only `0001 keepalive`; `public` schema tables = 0. Matches `inventory.json` (2026-12-31) — the hosted-staging gap below is still open. |
-| Plan revision (2027-01-01) | Six agent skills installed via Skills CLI into `.agents/skills` (+ Claude Code symlinks); §G maps each skill onto existing items. See the substitution note for item 5 in §G. Later same day: `openui` skill installed (`thesysdev/skills`) and OpenUI added to the app as an opt-in GenUI renderer (G1; ADR amendment in `generative-ui-decision.md`). Same day: §D execution-profiles cluster implemented — D1 compare UI, D2 pinned badges, D3 Deploy selector, D4 mandatory run pins (migration 016 + backfill script). Later same day: D5 server-side attachment scanning shipped (endpoint + composer lifecycle; not antivirus — see D5). |
+| Plan revision (2027-01-01) | Six agent skills installed via Skills CLI into `.agents/skills` (+ Claude Code symlinks); §G maps each skill onto existing items. See the substitution note for item 5 in §G. Later same day: `openui` skill installed (`thesysdev/skills`) and OpenUI added to the app as an opt-in GenUI renderer (G1; ADR amendment in `generative-ui-decision.md`). Same day: §D execution-profiles cluster implemented — D1 compare UI, D2 pinned badges, D3 Deploy selector, D4 mandatory run pins (migration 016 + backfill script). Later same day: D5 server-side attachment scanning shipped (endpoint + composer lifecycle; not antivirus — see D5). Same day: D6 cross-tab draft conflict UI shipped (see D6). |
 
 Legend (same as `master-plan-checklist.md`):
 
@@ -216,9 +216,15 @@ Short, unblocked, and mostly small. Ordered roughly by value/effort.
   retry/remove, and creation is gated until verdicts land; drafts carry
   metadata + verdict only. Evidence: `attachmentScan.test.ts` (8 cases)
   + `promptCreateComposer.test.tsx` scan-flow cases.
-- [ ] **D6 — Cross-tab draft restore/replace UI (WS-03 deferral).**
-  Single-tab draft preservation + resume shipped; cross-tab conflict
-  surface is not.
+- [x] **D6 — Cross-tab draft restore/replace UI (WS-03 deferral).**
+  Shipped 2027-01-01: the composer listens for `storage` events on the
+  draft key. A newer other-tab draft while this tab is undecided updates
+  the resume offer; while this tab has divergent edits it raises a
+  conflict banner (Use the other tab's draft / Keep mine) and pauses
+  autosave until decided; an identical save converges silently; an
+  other-tab discard resolves a pending offer instead of resurrecting it.
+  Evidence: `promptCreateComposer.test.tsx` cross-tab describe (5 cases)
+  + `composerDraft` parse/match units.
 - [ ] **D7 — Marketplace persistence leg (WS-04/Plan 06 remainder):**
   marketplace tables, publisher-review flow, and cost disclosure beyond
   scope/approval labels. Registry/gallery/clone-to-draft shipped.
