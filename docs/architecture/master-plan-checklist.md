@@ -325,8 +325,17 @@ replacement is recorded here rather than silently applied:
 
 ## Annexes A2–A13 (cross-cutting remainder)
 
-- [ ] A2: per-domain authority ADR finalized (MP-5 verify items above);
-  outbox for cross-store consistency where WS-09 lands.
+- [x] A2: per-domain authority ADR finalized (MP-5 verify items above);
+  outbox for cross-store consistency where WS-09 lands — shipped as
+  `docs/architecture/authority-decision.md`: one authority per domain
+  (Supabase Auth identity; Postgres designated application data, not yet
+  applied live; Cloudflare Workers/D1 edge with D1 id still placeholder;
+  Supabase Storage assets; env templates + secret stores configuration;
+  commerce authority none per MP-4), app-layer tenancy now with DB RLS
+  policies as a stated precondition for hosted migration application,
+  and all MP-5 verify items dispositioned (inventory, probe, env/seed
+  shipped; hosted staging + D1 provisioning + OAuth secret rotation
+  remain `[!]`/owner actions recorded in the ADR).
 - [x] A3: AgentProfile/AgentProfileVersion/ProfilePin schema + lifecycle
   shipped in Plan 03b (migration 009, ADR
   `execution-profiles-decision.md`): immutable DB-enforced versions,
