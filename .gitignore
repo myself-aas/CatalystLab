@@ -15,10 +15,12 @@ dist/
 .output/
 
 # Secrets — never commit real env files. The templates (.env.example,
-# .env.staging.example, .env.production.example) are tracked because they contain no credentials.
+# .env.local.example, .env.staging.example, .env.production.example) are
+# tracked because they contain no credentials.
 .env
 .env.*
 !.env.example
+!.env.local.example
 !.env.staging.example
 !.env.production.example
 !.env.devops.example
